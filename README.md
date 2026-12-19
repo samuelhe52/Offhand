@@ -1,6 +1,16 @@
 # SayIt Local
 
-A voice typing app for macOS and Windows, rewritten from [SayIt](https://github.com/crosswk/SayIt). Dictate into the current editor. Recognition can run offline; optional AI cleanup sends the transcript to a provider you choose. Cloud recognition and a self-hosted service are separate options that receive audio.
+Press a shortcut, speak, and SayIt Local types into the app you’re using on macOS or Windows. With local recognition, audio stays on your computer. Optional AI cleanup sends the transcript to a provider you choose. If you use cloud or self-hosted recognition instead, that service receives the audio.
+
+## About the rewrite
+
+[**crosswk**](https://github.com/crosswk) created the original [SayIt](https://github.com/crosswk/SayIt). SayIt Local is an independently maintained rewrite based on SayIt v0.2.7. It keeps the original dictation workflow, English and Chinese interface, and Git history.
+
+The rewrite focuses on local transcription with optional cloud cleanup. Rust handles audio capture, shortcuts, recognition, saved credentials and pasting. The desktop interface was rebuilt in Svelte 5 on Tauri 2. You don’t need to run a server to dictate locally.
+
+The cleanup threshold now counts speech rather than the full recording, so a long pause won’t trigger an AI request. You can also set exactly how long an idle model stays in memory and choose a bell instead of a transcript window when pasting fails.
+
+SayIt Local has its own data directory and update feed. See [Moving from SayIt](#moving-from-sayit) to bring over settings, History and recordings.
 
 ## Run the desktop app
 
@@ -69,7 +79,7 @@ For HTTPS, set both `TLS_CERT_FILE` and `TLS_KEY_FILE`. Use host paths when runn
 
 `npm run build` and `npm run check:site` check the two interfaces. Run `cargo test --workspace` for the Rust checks. Model-backed checks require the paths named by their ignore messages. With the Python environment active, install `pytest` and `pytest-asyncio` and run `python -m pytest trial/tests`. See the [validation scope](docs-ai/013-compatibility/002-validation.md) and [design records](docs-ai/README.md).
 
-`npm run bundle` makes a local desktop build. Updates require the fork’s signing key and its own GitHub feed. Do not publish debug packages or private keys. Platform signing and notarization are separate from updater signatures.
+`npm run bundle` makes a local desktop build. Updates require SayIt Local’s signing key and GitHub release feed. Do not publish debug packages or private keys. Platform signing and notarization are separate from updater signatures.
 
 1. Use a clean checkout of the matching version tag. The versions in `desktop/Cargo.toml` and `desktop/tauri.conf.json` must match the tag. Set `SAYIT_SOURCE_REVISION` to the full commit ID and `SAYIT_UPDATE_PUBLIC_KEY` to the public key contents. Only signing hosts need `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. On macOS, set `APPLE_SIGNING_IDENTITY` to your Developer ID Application identity. Ad hoc signing is only for debug builds.
 2. Run `npm run release:build -- v0.3.0` on Apple silicon macOS and x64 Windows. Each build produces a directory containing `platform.json`, an updater package and its signature.
