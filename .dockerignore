@@ -1,0 +1,14 @@
+**
+!package*.json
+!tsconfig.json
+!site/
+!trial/
+!LICENSE
+site/dist
+trial/tests
+**/config.yaml
+**/.env*
+**/__pycache__
+**/certs
+**/*.key
+**/*.pem

@@ -1,0 +1,31 @@
+services:
+  trial:
+    build:
+      context: .
+      dockerfile: trial/Dockerfile
+      args:
+        SAYIT_SITE_ORIGIN: ${SAYIT_SITE_ORIGIN:-http://localhost:8000}
+        SAYIT_SOURCE_REVISION: ${SAYIT_SOURCE_REVISION:-}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SAYIT_CONFIG: /srv/trial/config.yaml
+      SAYIT_BIND: 0.0.0.0
+      PORT: 8000
+      HTTPS_PORT: 8443
+      SAYIT_OPENAI_API_KEY: ${SAYIT_OPENAI_API_KEY:-}
+      SAYIT_GROQ_API_KEY: ${SAYIT_GROQ_API_KEY:-}
+      SAYIT_AZURE_API_KEY: ${SAYIT_AZURE_API_KEY:-}
+      SAYIT_SENSEVOICE_GGUF: /srv/recognizer/SenseVoiceSmall-Q8_0.gguf
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - trial-data:/srv/runtime
+      - ${SAYIT_CERT_DIR:-./runtime/certs}:/srv/certs:ro
+      - ${SAYIT_RECOGNIZER_DIR:-./runtime/recognizer}:/srv/recognizer:ro
+      - ${SAYIT_CONFIG:-./trial/config.example.yaml}:/srv/trial/config.yaml:ro
+    init: true
+volumes:
+  trial-data:
