@@ -1,7 +1,7 @@
 use crate::{
     policy::{self, Plan},
     preferences::Preferences,
-    recorder::Message,
+    recorder::{runtime, Message},
     store::message,
     Core,
 };
@@ -32,7 +32,7 @@ mod tests {
             .insert("cloudAsr.activeProfileId".into(), "file".into());
         p.extra.insert(
             "cloudAsr.profiles".into(),
-            serde_json::json!([{"id":"file","provider":"openai","model":"gpt-live-transcribe"}]),
+            serde_json::json!([{"id":"file","provider":"openai","model":"gpt-live-transcribe","apiKey":"fixture-only"}]),
         );
         let mut session = Session::new(&core, &p, Plan::new(&p, "dictate", None), None).unwrap();
         assert!(session.cloud.as_ref().unwrap().model.live);
@@ -52,7 +52,7 @@ type Response = Result<Recognized, String>;
 struct Live {
     tx: Option<mpsc::UnboundedSender<Vec<i16>>>,
     stop: Option<oneshot::Sender<Stop>>,
-    task: tauri::async_runtime::JoinHandle<Response>,
+    task: tokio::task::JoinHandle<Response>,
 }
 impl Drop for Live {
     fn drop(&mut self) {
@@ -148,7 +148,7 @@ impl Session {
                 let (end, stop) = oneshot::channel();
                 (
                     Some(end),
-                    tauri::async_runtime::spawn(async move {
+                    runtime().spawn(async move {
                         managed::transcribe(request, rx, stop, caption)
                             .await
                             .map(Recognized::Managed)
@@ -158,7 +158,7 @@ impl Session {
                 let client = self.cloud.clone().unwrap();
                 (
                     None,
-                    tauri::async_runtime::spawn(async move {
+                    runtime().spawn(async move {
                         live::transcribe(&client, rx, caption)
                             .await
                             .map(Recognized::Asr)

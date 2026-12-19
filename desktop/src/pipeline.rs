@@ -2,7 +2,7 @@ use crate::{
     policy::Plan,
     preferences::Preferences,
     recognition::{Recognized, Session},
-    recorder::{TurnClock, ANSWER_LIMIT},
+    recorder::{runtime, TurnClock, ANSWER_LIMIT},
     store::Record,
     text, Core,
 };
@@ -78,7 +78,7 @@ impl Job {
             })?;
             (raw, config.model, "local".to_owned())
         } else {
-            let response = tauri::async_runtime::block_on(async {
+            let response = runtime().block_on(async {
                 tokio::select! { biased;
                     _=self.cancel.cancelled()=>Err("Canceled".to_owned()),
                     result=self.session.remote(&self.samples,skip.is_some(),self.hold_ms)=>result,
@@ -166,30 +166,33 @@ impl Job {
                     writing::generate(profile, &plan.prompt, &text, plan.context.as_ref()).await
                 }
             };
-            let result = tauri::async_runtime::block_on(async {
-                // The editor still needs its transcript when optional writing stalls.
-                // Explicit actions may wait through grace, but may never insert the raw selection.
-                let limit = match plan.action {
-                    "dictate" => clock.map(|c| c.deadline().0),
-                    "ask" => Some(clock.map_or_else(|| started + ANSWER_LIMIT, |c| c.deadline().0)),
-                    _ => None,
-                };
-                let expired = async {
-                    if let Some(t) = limit {
-                        if t > Instant::now() {
-                            tokio::time::sleep_until(t.into()).await
+            let result = runtime()
+                .block_on(async {
+                    // The editor still needs its transcript when optional writing stalls.
+                    // Explicit actions may wait through grace, but may never insert the raw selection.
+                    let limit = match plan.action {
+                        "dictate" => clock.map(|c| c.deadline().0),
+                        "ask" => {
+                            Some(clock.map_or_else(|| started + ANSWER_LIMIT, |c| c.deadline().0))
                         }
-                    } else {
-                        std::future::pending::<()>().await
+                        _ => None,
+                    };
+                    let expired = async {
+                        if let Some(t) = limit {
+                            if t > Instant::now() {
+                                tokio::time::sleep_until(t.into()).await
+                            }
+                        } else {
+                            std::future::pending::<()>().await
+                        }
+                    };
+                    tokio::select! {biased;
+                        _=self.cancel.cancelled()=>None,
+                        _=expired=>Some(Err("Cleanup timed out".into())),
+                        r=request=>Some(r),
                     }
-                };
-                tokio::select! {biased;
-                    _=self.cancel.cancelled()=>None,
-                    _=expired=>Some(Err("Cleanup timed out".into())),
-                    r=request=>Some(r),
-                }
-            })
-            .ok_or("Canceled")?;
+                })
+                .ok_or("Canceled")?;
             meta.insert("llmMs".into(), json!(started.elapsed().as_millis()));
             meta.insert("aiProvider".into(), json!(profile.provider));
             meta.insert("aiModel".into(), json!(profile.model));

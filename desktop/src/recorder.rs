@@ -1,12 +1,16 @@
+mod native;
+
+pub(crate) use native::runtime;
+pub use native::start;
+
 use crate::{
     delivery::{timeout, Outcome, Permit, GRACE},
-    panel::View,
     pipeline::{Job, ResultText},
     policy::Plan,
     preferences::Preferences,
     recognition::Session,
     store::Record,
-    State,
+    Core,
 };
 use sayit_input::{Event as InputEvent, Stream};
 use sayit_keys::{Edge, Event as Key};
@@ -22,7 +26,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::RwLock;
 
 const LIMIT: usize = 300 * 16_000;
 const MINIMUM: usize = 8_000;
@@ -39,6 +43,66 @@ pub enum Message {
     Control(Turn, Key),
     Copied(Turn),
     Exit(Sender<()>),
+}
+
+enum Feedback {
+    Interrupted,
+    Muted,
+    Timeout,
+    Empty,
+    Error(String),
+    Paste {
+        text: String,
+        detail: String,
+    },
+    TranslationError {
+        text: String,
+        detail: String,
+    },
+    Answer {
+        text: String,
+        question: String,
+        sources: Vec<String>,
+    },
+}
+
+enum Update<'a> {
+    Turn {
+        id: Turn,
+        action: &'static str,
+        prefs: &'a Preferences,
+    },
+    Idle,
+    Preparing,
+    Recording {
+        elapsed_ms: u64,
+        level: f32,
+    },
+    Caption(String),
+    Processing,
+    Writing,
+    Grace(u64),
+    Inserting,
+    Feedback(Feedback),
+    CopyFailed(String),
+}
+
+enum History {
+    Changed,
+    Removed,
+    RecordingFailed,
+    ResultFailed,
+}
+
+trait Host {
+    fn recognition_settings(&self) -> Result<(Preferences, Option<sayit_speech::Lease>), String>;
+    fn choose_preset(&self, id: &str) -> Result<(), String>;
+    fn toggle_ai(&self) -> Result<(), String>;
+    fn copy_result(&self, turn: Turn) -> Result<(), String>;
+    fn availability(&self, prefs: &Preferences, available: bool);
+    fn log(&self, level: &str, event: &str);
+    fn history(&self, change: History);
+    fn present(&mut self, update: Update<'_>);
 }
 
 struct Request {
@@ -238,9 +302,9 @@ enum Phase {
     Opening(bool),
     Recording(Box<Capture>),
     Processing,
-    Grace,
+    Grace(u64),
     Inserting(Delivery),
-    Feedback(Option<Instant>),
+    Feedback { paste: bool, until: Option<Instant> },
 }
 
 #[derive(PartialEq, Debug)]
@@ -266,7 +330,7 @@ fn gesture(phase: &Phase, key: &Key) -> Gesture {
             Stop
         }
         Phase::Opening(held) if name == "stop" || (if *held { release } else { toggle }) => Cancel,
-        Phase::Idle | Phase::Grace | Phase::Feedback(_) | Phase::Inserting(_)
+        Phase::Idle | Phase::Grace(_) | Phase::Feedback { .. } | Phase::Inserting(_)
             if toggle || (name == "hold" && key.edge == Edge::Down) =>
         {
             Start
@@ -275,28 +339,35 @@ fn gesture(phase: &Phase, key: &Key) -> Gesture {
     }
 }
 
-struct Driver {
-    app: AppHandle,
+struct Driver<H> {
+    host: H,
+    core: Arc<Core>,
+    maintenance: Arc<RwLock<()>>,
     tx: Sender<Message>,
+    turn: Turn,
     phase: Phase,
     pending: BTreeMap<Turn, Pending>,
-    view: View,
     last_display: Instant,
     last_tick: SystemTime,
     opening: Arc<AtomicBool>,
 }
 
-pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
+fn spawn(
+    host: impl Host + Send + 'static,
+    core: Arc<Core>,
+    maintenance: Arc<RwLock<()>>,
+    rx: Receiver<Message>,
+    tx: Sender<Message>,
+) {
     thread::spawn(move || {
         let mut driver = Driver {
-            app,
+            host,
+            core,
+            maintenance,
             tx,
+            turn: 0,
             phase: Phase::Idle,
             pending: BTreeMap::new(),
-            view: View {
-                phase: "idle",
-                ..View::default()
-            },
             last_display: Instant::now(),
             last_tick: SystemTime::now(),
             opening: Arc::default(),
@@ -304,7 +375,7 @@ pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
         loop {
             let delay = match driver.phase {
                 Phase::Recording(_) => Duration::from_millis(16),
-                Phase::Idle | Phase::Feedback(None) if driver.pending.is_empty() => {
+                Phase::Idle | Phase::Feedback { until: None, .. } if driver.pending.is_empty() => {
                     Duration::from_secs(3600)
                 }
                 _ => Duration::from_millis(50),
@@ -323,44 +394,43 @@ pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Ok(Message::Control(turn, key)) => {
-                    if turn == driver.view.turn {
+                    if turn == driver.turn {
                         driver.key(key)
                     }
                 }
                 Ok(Message::Copied(turn)) => {
-                    if turn == driver.view.turn && matches!(driver.phase, Phase::Feedback(_)) {
-                        driver.phase =
-                            Phase::Feedback(Some(Instant::now() + Duration::from_millis(1500)));
+                    if turn == driver.turn {
+                        if let Phase::Feedback { until, .. } = &mut driver.phase {
+                            *until = Some(Instant::now() + Duration::from_millis(1500));
+                        }
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => (),
                 Ok(Message::Key(key)) => driver.key(key),
                 Ok(Message::Caption(id, s)) => {
-                    if id == driver.view.turn
+                    if id == driver.turn
                         && matches!(driver.phase, Phase::Recording(_) | Phase::Processing)
                     {
-                        driver.view.caption = s;
-                        if matches!(driver.phase, Phase::Processing) {
-                            driver.display("processing");
-                        }
+                        driver.host.present(Update::Caption(s));
                     }
                 }
                 Ok(Message::Writing(id)) => {
-                    if id == driver.view.turn {
-                        if driver.view.action == "ask" && matches!(driver.phase, Phase::Grace) {
-                            driver.phase = Phase::Processing;
-                            driver.view.remaining = 0;
-                            driver.display("processing");
-                        } else if driver.view.action == "dictate"
-                            && matches!(driver.phase, Phase::Processing)
-                        {
-                            driver.view.detail = "ai".into();
-                            driver.display("processing");
+                    if id == driver.turn {
+                        let action = driver.pending.get(&id).map(|p| p.request.action);
+                        match (&driver.phase, action) {
+                            (Phase::Grace(_), Some("ask")) => {
+                                driver.phase = Phase::Processing;
+                                driver.host.present(Update::Processing);
+                            }
+                            (Phase::Processing, Some("dictate")) => {
+                                driver.host.present(Update::Writing);
+                            }
+                            _ => (),
                         }
                     }
                 }
                 Ok(Message::Opened(id, result))
-                    if id == driver.view.turn && matches!(driver.phase, Phase::Opening(_)) =>
+                    if id == driver.turn && matches!(driver.phase, Phase::Opening(_)) =>
                 {
                     match result {
                         Ok(c) => {
@@ -372,65 +442,39 @@ pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
                 }
                 Ok(Message::Opened(..)) => (),
                 Ok(Message::Final(id, result)) => driver.complete(id, result),
-                Ok(Message::Inserted(id, ok)) if id == driver.view.turn => driver.inserted(ok),
+                Ok(Message::Inserted(id, ok)) if id == driver.turn => driver.inserted(ok),
                 Ok(Message::Inserted(..)) => (),
             }
         }
     });
 }
 
-impl Driver {
-    fn display(&mut self, phase: &'static str) {
-        let state = self.app.state::<State>();
-        if self.view.phase != phase {
-            if let Some(listener) = state.keys.lock().unwrap().as_ref() {
-                listener.set_cancel_enabled(phase != "idle");
-                listener.set_copy_enabled(phase == "paste");
-            }
-            self.view.phase = phase;
-            state.busy.store(
-                matches!(
-                    phase,
-                    "preparing" | "recording" | "processing" | "grace" | "inserting"
-                ),
-                Ordering::Release,
-            );
-        }
-        state.panel.send(&self.app, self.view.clone());
-        self.last_display = Instant::now();
-    }
+impl<H: Host> Driver<H> {
     fn idle(&mut self) {
         self.phase = Phase::Idle;
-        self.view.text.clear();
-        self.view.detail.clear();
-        self.view.caption.clear();
-        self.view.sources.clear();
-        self.view.remaining = 0;
-        self.view.level = 0.;
-        self.view.elapsed_ms = 0;
-        self.display("idle");
+        self.host.present(Update::Idle);
     }
-    fn notice(&mut self, kind: &'static str, text: String, detail: String) {
-        self.phase = Phase::Feedback(if text.is_empty() {
-            Some(Instant::now() + Duration::from_secs(5))
-        } else {
-            None
-        });
-        self.view.text = text;
-        self.view.detail = detail;
-        self.display(kind);
+    fn notice(&mut self, feedback: Feedback) {
+        let persistent = matches!(
+            feedback,
+            Feedback::Paste { .. } | Feedback::TranslationError { .. } | Feedback::Answer { .. }
+        );
+        self.phase = Phase::Feedback {
+            paste: matches!(feedback, Feedback::Paste { .. }),
+            until: (!persistent).then(|| Instant::now() + Duration::from_secs(5)),
+        };
+        self.host.present(Update::Feedback(feedback));
     }
     fn fault(&mut self, detail: String) {
-        crate::reports::log(
-            &self.app,
+        self.host.log(
             "error",
-            if matches!(self.phase, Phase::Processing | Phase::Grace) {
+            if matches!(self.phase, Phase::Processing | Phase::Grace(_)) {
                 "recognition_error"
             } else {
                 "capture_error"
             },
         );
-        self.notice("error", String::new(), detail)
+        self.notice(Feedback::Error(detail))
     }
     fn cancel(&mut self) {
         self.opening.store(true, Ordering::Release);
@@ -439,11 +483,11 @@ impl Driver {
         }
         // Abandoning only during the grace period still lets a successful late final enter History.
         if matches!(self.phase, Phase::Processing) {
-            if let Some(p) = self.pending.remove(&self.view.turn) {
+            if let Some(p) = self.pending.remove(&self.turn) {
                 p.cancel.cancel();
                 if p.archived {
-                    let _ = self.app.state::<State>().core.store.delete(&p.original.id);
-                    let _ = self.app.emit("history-changed", ());
+                    let _ = self.core.store.delete(&p.original.id);
+                    self.host.history(History::Removed);
                 }
             }
         }
@@ -451,19 +495,16 @@ impl Driver {
     }
     fn key(&mut self, key: Key) {
         if key.action == "copy" {
-            if key.edge == Edge::Down && self.view.phase == "paste" {
-                if let Err(err) =
-                    crate::copy_result(self.app.clone(), self.app.state::<State>(), self.view.turn)
-                {
-                    self.view.detail = err;
-                    self.display("paste");
+            if key.edge == Edge::Down && matches!(self.phase, Phase::Feedback { paste: true, .. }) {
+                if let Err(err) = self.host.copy_result(self.turn) {
+                    self.host.present(Update::CopyFailed(err));
                 }
             }
             return;
         }
         if let Some(id) = key.action.strip_prefix("preset:") {
             if key.edge == Edge::Down {
-                if let Err(err) = crate::choose_preset(&self.app, id) {
+                if let Err(err) = self.host.choose_preset(id) {
                     if matches!(self.phase, Phase::Idle) {
                         self.fault(err);
                     }
@@ -472,7 +513,7 @@ impl Driver {
             return;
         }
         if key.action == "toggle-ai" && key.edge == Edge::Down {
-            if let Err(err) = crate::toggle_ai(&self.app) {
+            if let Err(err) = self.host.toggle_ai() {
                 if matches!(self.phase, Phase::Idle) {
                     self.fault(err)
                 }
@@ -484,19 +525,13 @@ impl Driver {
             Gesture::Cancel => self.cancel(),
             Gesture::Stop => self.stop(),
             Gesture::Start => {
-                let Ok(guard) = self
-                    .app
-                    .state::<State>()
-                    .maintenance
-                    .clone()
-                    .try_read_owned()
-                else {
+                let Ok(guard) = self.maintenance.clone().try_read_owned() else {
                     return self.fault("Please finish the current operation first".into());
                 };
                 if let Phase::Inserting(d) = &self.phase {
                     d.permit.revoke();
                 }
-                let (prefs, lease) = match self.app.state::<State>().recognition_settings() {
+                let (prefs, lease) = match self.host.recognition_settings() {
                     Ok((p, lease)) => (Arc::new(p), lease),
                     Err(e) => return self.fault(e),
                 };
@@ -505,19 +540,13 @@ impl Driver {
                     "translate" => "translate",
                     _ => "dictate",
                 };
-                let id = self.view.turn + 1;
-                self.view = View {
-                    turn: id,
+                self.turn += 1;
+                let id = self.turn;
+                self.host.present(Update::Turn {
+                    id,
                     action,
-                    locale: prefs.locale.clone(),
-                    theme: prefs.theme.clone(),
-                    detail: if action == "translate" { prefs.text("translate.targetLanguage","en").into() } else {String::new()},
-                    wave: prefs.text("overlayWaveTheme","black-rainbow").into(),
-                    width: prefs.text("overlayWidth","short").into(),
-                    custom: prefs.extra.get("overlayWaveCustom").cloned().unwrap_or_else(||serde_json::json!({"mode":"gradient","from":"#60a5fa","to":"#e879f9"})),
-                    show_time: prefs.flag("overlayShowDuration",true),
-                    ..View::default()
-                };
+                    prefs: &prefs,
+                });
                 let hold = key.action == "hold";
                 let request = Request {
                     prefs,
@@ -526,26 +555,24 @@ impl Driver {
                     lease,
                     _guard: guard,
                 };
-                if let Err(e) = self
-                    .app
-                    .state::<State>()
-                    .core
-                    .models
-                    .ready_for_capture(&request.prefs)
-                {
+                if let Err(e) = self.core.models.ready_for_capture(&request.prefs) {
                     return self.fault(e);
                 }
                 self.opening = Arc::default();
                 self.phase = Phase::Opening(hold);
-                self.display("preparing");
+                self.host.present(Update::Preparing);
+                self.last_display = Instant::now();
                 let target = Capture::target(&request);
                 let plan = Plan::new(&request.prefs, action, target.as_ref());
-                let core = self.app.state::<State>().core.clone();
-                let session =
-                    match Session::new(&core, &request.prefs, plan, Some((self.tx.clone(), id))) {
-                        Ok(session) => session,
-                        Err(e) => return self.fault(e),
-                    };
+                let session = match Session::new(
+                    &self.core,
+                    &request.prefs,
+                    plan,
+                    Some((self.tx.clone(), id)),
+                ) {
+                    Ok(session) => session,
+                    Err(e) => return self.fault(e),
+                };
                 let cancel = self.opening.clone();
                 let tx = self.tx.clone();
                 thread::spawn(move || {
@@ -562,7 +589,7 @@ impl Driver {
         let last = mem::replace(&mut self.last_tick, SystemTime::now());
         if let Phase::Recording(c) = &mut self.phase {
             if last.elapsed().is_ok_and(|d| d > Duration::from_secs(6)) {
-                self.notice("interrupted", String::new(), String::new());
+                self.notice(Feedback::Interrupted);
                 return;
             }
             if let Err(err) = c.drain() {
@@ -582,7 +609,7 @@ impl Driver {
                     .and_then(|s| s.device_id.as_deref())
                     .is_some_and(platform::input_muted)
                 {
-                    return self.notice("muted", String::new(), String::new());
+                    return self.notice(Feedback::Muted);
                 }
                 c.zeros = 32_000;
             }
@@ -590,24 +617,25 @@ impl Driver {
                 return self.stop();
             }
             if !c.samples.is_empty() && self.last_display.elapsed() >= Duration::from_millis(45) {
-                self.view.elapsed_ms = c.started.elapsed().as_millis() as u64;
-                self.view.level = c.level;
-                self.display("recording");
+                self.host.present(Update::Recording {
+                    elapsed_ms: c.started.elapsed().as_millis() as u64,
+                    level: c.level,
+                });
+                self.last_display = Instant::now();
             }
         }
         match &self.phase {
             Phase::Processing
-                if self.pending.get(&self.view.turn).is_some_and(|p| {
+                if self.pending.get(&self.turn).is_some_and(|p| {
                     let (grace_at, wall_grace) = p.clock.deadline();
                     now >= grace_at || SystemTime::now() >= wall_grace
                 }) =>
             {
-                self.phase = Phase::Grace;
-                self.view.remaining = GRACE.as_secs();
-                self.display("grace");
+                self.phase = Phase::Grace(GRACE.as_secs());
+                self.host.present(Update::Grace(GRACE.as_secs()));
             }
-            Phase::Grace => {
-                if let Some(p) = self.pending.get(&self.view.turn) {
+            Phase::Grace(previous) => {
+                if let Some(p) = self.pending.get(&self.turn) {
                     let (grace_at, wall_grace) = p.clock.deadline();
                     let remaining = (grace_at + GRACE)
                         .saturating_duration_since(now)
@@ -618,14 +646,16 @@ impl Driver {
                         )
                         .as_millis()
                         .div_ceil(1000) as u64;
-                    if remaining != self.view.remaining {
-                        self.view.remaining = remaining;
-                        self.display("grace");
+                    if remaining != *previous {
+                        self.phase = Phase::Grace(remaining);
+                        self.host.present(Update::Grace(remaining));
                     }
                 }
             }
             Phase::Inserting(d) if d.permit.expired(now) => self.inserted(false),
-            Phase::Feedback(Some(until)) if now >= *until => self.idle(),
+            Phase::Feedback {
+                until: Some(until), ..
+            } if now >= *until => self.idle(),
             _ => (),
         }
         while let Some((&id, _)) = self
@@ -649,22 +679,19 @@ impl Driver {
             return self.idle();
         }
         self.phase = Phase::Processing;
-        self.display("processing");
-        let core = self.app.state::<State>().core.clone();
+        self.host.present(Update::Processing);
+        let core = self.core.clone();
         let prefs = capture.request.prefs.clone();
         let mut record = Record::new(&prefs, count, capture.request.action);
         let stored = core.store.begin(&prefs, &mut record, &capture.samples);
         let archived = prefs.history_enabled && stored.is_ok();
         if stored.is_err() {
-            crate::reports::log(&self.app, "error", "storage_error");
-            let _ = self
-                .app
-                .emit_to("main", "storage-error", "Could not save this recording");
+            self.host.history(History::RecordingFailed);
         }
         if archived {
-            let _ = self.app.emit_to("main", "history-changed", ());
+            self.host.history(History::Changed);
         }
-        let id = self.view.turn;
+        let id = self.turn;
         let cancel = tokio_util::sync::CancellationToken::new();
         let clock = Arc::new(TurnClock::new(timeout(count, &prefs.work_mode)));
         let job = Job {
@@ -699,7 +726,7 @@ impl Driver {
         let Some(mut p) = self.pending.remove(&id) else {
             return;
         };
-        let active = self.view.turn == id && matches!(self.phase, Phase::Processing | Phase::Grace);
+        let active = self.turn == id && matches!(self.phase, Phase::Processing | Phase::Grace(_));
         let decision = p.disposition(active, Instant::now());
         let result = if decision == Disposition::Timeout {
             p.cancel.cancel();
@@ -709,7 +736,7 @@ impl Driver {
         };
         if let Ok(r) = &result {
             if r.record.meta.get("aiStatus").is_some_and(|v| v == "failed") {
-                crate::reports::log(&self.app, "warn", "ai_error");
+                self.host.log("warn", "ai_error");
             }
             if let Some(available) = r
                 .record
@@ -717,7 +744,7 @@ impl Driver {
                 .get("serverAiAvailable")
                 .and_then(|v| v.as_bool())
             {
-                let _ = crate::services::availability(&self.app, &p.request.prefs, available);
+                self.host.availability(&p.request.prefs, available);
             }
         }
         if let Err(e) = &result {
@@ -731,25 +758,21 @@ impl Driver {
         }
         if p.archived {
             let record = result.as_ref().map(|r| &r.record).unwrap_or(&p.original);
-            if self.app.state::<State>().core.store.finish(record).is_err() {
-                let _ = self
-                    .app
-                    .emit_to("main", "storage-error", "Could not save the result");
+            if self.core.store.finish(record).is_err() {
+                self.host.history(History::ResultFailed);
             }
-            let _ = self.app.emit_to("main", "history-changed", ());
+            self.host.history(History::Changed);
         }
         if !active {
             return;
         }
         let final_text = match result {
             Err(_) if decision == Disposition::Timeout => {
-                crate::reports::log(&self.app, "warn", "timeout");
-                return self.notice("timeout", String::new(), String::new());
+                self.host.log("warn", "timeout");
+                return self.notice(Feedback::Timeout);
             }
             Err(err) => return self.fault(err),
-            Ok(r) if r.text.is_empty() => {
-                return self.notice("empty", String::new(), String::new())
-            }
+            Ok(r) if r.text.is_empty() => return self.notice(Feedback::Empty),
             Ok(r) if r.record.status == "translation_error" => {
                 let msg = if r
                     .record
@@ -761,7 +784,10 @@ impl Driver {
                 } else {
                     "translate_failed"
                 };
-                return self.notice("translation_error", r.text, msg.into());
+                return self.notice(Feedback::TranslationError {
+                    text: r.text,
+                    detail: msg.into(),
+                });
             }
             Ok(r) if r.record.status == "ask_error" => {
                 return self.fault(
@@ -778,11 +804,17 @@ impl Driver {
                 )
             }
             Ok(r) if r.record.status == "selection_error" => {
-                return self.notice("paste", r.text, "selection_error".into())
+                return self.notice(Feedback::Paste {
+                    text: r.text,
+                    detail: "selection_error".into(),
+                })
             }
             Ok(r) if p.request.action == "ask" => {
-                self.view.sources = r.sources;
-                return self.notice("answer", r.text, r.record.asr_text);
+                return self.notice(Feedback::Answer {
+                    text: r.text,
+                    question: r.record.asr_text,
+                    sources: r.sources,
+                });
             }
             Ok(r) => r.text,
         };
@@ -795,7 +827,7 @@ impl Driver {
         let Some(target) = p.target else {
             return self.inserted(false);
         };
-        self.display("inserting");
+        self.host.present(Update::Inserting);
         let protect = p.request.prefs.protect_clipboard;
         let tx = self.tx.clone();
         thread::spawn(move || {
@@ -820,11 +852,14 @@ impl Driver {
             unreachable!()
         };
         if !confirmed {
-            crate::reports::log(&self.app, "warn", "paste_failed");
+            self.host.log("warn", "paste_failed");
         }
         match d.permit.finish(confirmed, d.show_card) {
             Outcome::Silent => self.idle(),
-            Outcome::Card => self.notice("paste", d.text, String::new()),
+            Outcome::Card => self.notice(Feedback::Paste {
+                text: d.text,
+                detail: String::new(),
+            }),
             Outcome::Bell => {
                 self.idle();
                 platform::bell()
@@ -896,7 +931,7 @@ mod tests {
             Gesture::Ignore
         );
         assert_eq!(
-            gesture(&Phase::Grace, &key("toggle", Edge::Down)),
+            gesture(&Phase::Grace(GRACE.as_secs()), &key("toggle", Edge::Down)),
             Gesture::Start
         );
     }
