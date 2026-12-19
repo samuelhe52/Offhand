@@ -112,6 +112,16 @@ pub struct Installed {
     pub partial: u64,
 }
 
+impl crate::Core {
+    pub(super) fn delete_model(&self, active: &str, id: &str) -> Result<(), String> {
+        self.models.delete(id, || {
+            if active == id || self.engine.loaded().as_deref() == Some(id) {
+                self.engine.unload();
+            }
+        })
+    }
+}
+
 impl crate::State {
     pub(super) fn recognition_settings(
         &self,
@@ -133,10 +143,9 @@ pub(super) fn preload(
     state: &crate::State,
     id: &str,
 ) -> Result<tauri::async_runtime::JoinHandle<Result<(), String>>, String> {
-    let guard = state
+    let _starting = state
         .maintenance
-        .clone()
-        .try_read_owned()
+        .try_read()
         .map_err(|_| "Please finish the current operation")?;
     let core = state.core.clone();
     // Take the ticket before reading settings: any intervening selection
@@ -149,8 +158,16 @@ pub(super) fn preload(
     if !can_preload(&prefs, id) {
         return Err("Preload is disabled for this model".into());
     }
+    // A warmup reads model files, not History. Keep moves and deletion out,
+    // but let replay queue behind this same decoder instead of rejecting it.
+    let files = core
+        .models
+        .warming
+        .clone()
+        .try_read_owned()
+        .map_err(|_| "Model files are changing")?;
     Ok(tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
+        let _files = files;
         core.engine.preload(ticket, &core.models.config(&prefs)?)
     }))
 }
@@ -165,6 +182,7 @@ pub struct Models {
     dir: Mutex<PathBuf>,
     verified: Mutex<Option<(&'static str, SystemTime)>>,
     transfer: Mutex<Option<Arc<AtomicBool>>>,
+    warming: Arc<tokio::sync::RwLock<()>>,
 }
 
 impl Models {
@@ -174,6 +192,7 @@ impl Models {
             dir: Mutex::new(dir),
             verified: Mutex::new(None),
             transfer: Mutex::new(None),
+            warming: Arc::default(),
         })
     }
     pub fn list(&self) -> Vec<Installed> {
@@ -231,12 +250,17 @@ impl Models {
             device: p.device.clone(),
         })
     }
-    pub fn delete(&self, id: &str) -> Result<(), String> {
+    fn delete(&self, id: &str, release: impl FnOnce()) -> Result<(), String> {
+        let _files = self
+            .warming
+            .try_write()
+            .map_err(|_| "Wait until model loading finishes")?;
         let transfer = self.transfer.lock().unwrap();
         if transfer.is_some() {
             return Err("Stop the download first".into());
         }
         let path = self.dir.lock().unwrap().join(weight(id)?.file);
+        release();
         for file in [path.with_extension("part"), path] {
             if let Err(e) = fs::remove_file(file) {
                 if e.kind() != io::ErrorKind::NotFound {
@@ -441,6 +465,11 @@ pub async fn model_folder(
             };
             tauri::async_runtime::spawn_blocking(move || {
                 let _guard = guard;
+                let _files = core
+                    .models
+                    .warming
+                    .try_write()
+                    .map_err(|_| "Wait until model loading finishes")?;
                 let transfer = core.models.transfer.lock().unwrap();
                 if transfer.is_some() {
                     return Err("Pause the download first".to_string());
@@ -564,12 +593,35 @@ mod tests {
         file.set_len(w.bytes).unwrap();
         models.ready_for_capture(&prefs).unwrap();
         drop(file);
-        models.delete(w.id).unwrap();
+        models.delete(w.id, || ()).unwrap();
         assert!(models.ready_for_capture(&prefs).is_err());
         for mode in ["server", "cloud_api"] {
             prefs.work_mode = mode.into();
             models.ready_for_capture(&prefs).unwrap();
         }
+    }
+
+    #[test]
+    #[ignore = "SAYIT_TEST_MODELS points at local SenseVoice weights"]
+    fn rejected_deletion_does_not_cancel_an_existing_preload() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = crate::Core {
+            store: crate::store::Store::open(dir.path()).unwrap(),
+            models: Models::new(dir.path().join("models")).unwrap(),
+            engine: sayit_speech::Engine::new(),
+        };
+        let weights = Models::new(std::env::var_os("SAYIT_TEST_MODELS").unwrap().into()).unwrap();
+        let prefs = Preferences {
+            accelerator: "cpu".into(),
+            ..Default::default()
+        };
+        let ticket = core.engine.begin_preload().unwrap();
+        let _warming = core.models.warming.try_read().unwrap();
+        assert!(core.delete_model(&prefs.model, &prefs.model).is_err());
+        core.engine
+            .preload(ticket, &weights.config(&prefs).unwrap())
+            .unwrap();
+        assert_eq!(core.engine.loaded().as_ref(), Some(&prefs.model));
     }
 
     #[test]
@@ -612,7 +664,10 @@ mod tests {
         assert!(models.resume(w, &part, &path, &cancel).await.is_err());
         assert!(part.exists() && !path.exists());
         cancel.store(false, Ordering::Release);
-        assert_eq!(models.resume(w, &part, &path, &cancel).await.unwrap(), w.bytes);
+        assert_eq!(
+            models.resume(w, &part, &path, &cancel).await.unwrap(),
+            w.bytes
+        );
         assert_eq!(fs::read(path).unwrap(), b"abc");
         assert!(!part.exists());
     }
@@ -629,8 +684,12 @@ mod tests {
         fs::write(&path, b"not weights").unwrap();
         assert!(models.config(&prefs).is_err());
         assert!(verify(&path, Weight { bytes: 11, ..w }).is_err());
-        assert!(models.delete("../profile.sqlite3").is_err());
-        models.delete(w.id).unwrap();
+        assert!(models
+            .delete("../profile.sqlite3", || panic!(
+                "invalid ID must not unload"
+            ))
+            .is_err());
+        models.delete(w.id, || ()).unwrap();
         assert!(!path.exists() && !path.with_extension("part").exists());
     }
 }

@@ -368,10 +368,7 @@ async fn model(
             if state.busy.load(Ordering::Acquire) {
                 return Err("Wait until dictation finishes".into());
             }
-            if prefs.model == id || core.engine.loaded().as_deref() == Some(&id) {
-                core.engine.unload()
-            }
-            core.models.delete(&id)
+            core.delete_model(&prefs.model, &id)
         }
         _ => Err("Unknown model operation".into()),
     }
