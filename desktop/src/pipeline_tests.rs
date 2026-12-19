@@ -6,19 +6,31 @@ use crate::{
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
+    sync::mpsc,
     thread,
     time::Duration,
 };
 
-fn endpoint(listener: TcpListener) -> Vec<Value> {
+fn endpoint(listener: TcpListener, stop: mpsc::Receiver<()>) -> Vec<Value> {
     listener.set_nonblocking(true).unwrap();
     let mut requests = vec![];
-    let start = Instant::now();
-    while requests.len() < 3 && start.elapsed() < Duration::from_secs(45) {
-        let Ok((mut socket, _)) = listener.accept() else {
-            thread::sleep(Duration::from_millis(5));
-            continue;
+    while requests.len() < 3 {
+        let (mut socket, _) = match listener.accept() {
+            Ok(connection) => connection,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                // The test owns the listener lifetime, including time spent in CPU inference.
+                if stop.recv_timeout(Duration::from_millis(5))
+                    == Err(mpsc::RecvTimeoutError::Timeout)
+                {
+                    continue;
+                }
+                break;
+            }
+            Err(e) => panic!("accept: {e}"),
         };
+        // Darwin inherits the listener's nonblocking flag. Only accept should
+        // poll; the client may not have written its headers yet.
+        socket.set_nonblocking(false).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -64,7 +76,8 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
     };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let worker = thread::spawn(move || endpoint(listener));
+    let (stop, stopped) = mpsc::channel();
+    let worker = thread::spawn(move || endpoint(listener, stopped));
     let mut prefs = Preferences {
         ai_enabled: true,
         accelerator: "cpu".into(),
@@ -150,6 +163,7 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
     assert_eq!(failed.meta["aiStatus"], "failed");
     assert_eq!(failed.asr_text, success.record.asr_text);
     assert_ne!(failed.llm_text, "Tuesday");
+    drop(stop);
     let requests = worker.join().unwrap();
     assert_eq!(requests.len(), 3);
     for body in requests {
