@@ -1,6 +1,6 @@
 # SayIt design records
 
-[Product history](#product-history) · [Six stages](#new-implementation) · [Stage reviews](#stage-reviews) · [Two local macOS fixes](011-macos/002-background-and-dock.md)
+[Product history](#product-history) · [Six stages](#new-implementation) · [After the rewrite](#after-the-rewrite) · [Stage reviews](#stage-reviews) · [Two local macOS fixes](011-macos/002-background-and-dock.md)
 
 ## Product history
 
@@ -38,6 +38,14 @@ Keep the personal fork and its ancestry. The `rewrite` worktree starts without t
 | 4 · Service | 021 · Private trial and server compatibility | Implemented | [Plan](021-trial-service/000-plan.md) | [Action](021-trial-service/001-action.md) |
 | 4 · Service | 022 · Bilingual site, gateway and demo | Implemented | [Plan](022-site-and-demo/000-plan.md) | [Action](022-site-and-demo/001-action.md) |
 | 5 · Release | 023 · Separate installation and signed updates | Implemented | [Plan](023-fork-releases/000-plan.md) | [Action](023-fork-releases/001-action.md) |
+
+## After the rewrite
+
+| Entry | Status | Plan | Action |
+| --- | --- | --- | --- |
+| 024 · Release comparison | Implemented | [Plan](024-release-comparison/000-plan.md) | [Action](024-release-comparison/001-action.md) |
+| 025 · Desktop ownership | Implemented | [Plan](025-desktop-boundary/000-plan.md) | [Action](025-desktop-boundary/001-action.md) |
+| 026 · Startup | Implemented | [Plan](026-startup/000-plan.md) | [Action](026-startup/001-action.md) |
 
 ## Stage reviews
 
