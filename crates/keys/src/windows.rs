@@ -1,0 +1,255 @@
+use crate::{binding::Key, Shared, WindowsKey};
+use std::{
+    cell::RefCell,
+    io, ptr,
+    sync::{
+        atomic::Ordering,
+        mpsc::{self, SyncSender},
+        Arc,
+    },
+    thread,
+    time::SystemTime,
+};
+use windows_sys::Win32::{
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::*},
+};
+
+// Low-level hook callbacks run on the installing thread. There is no process-wide
+// hook target that could outlive (or be overwritten by) a second Listener.
+thread_local! {
+    static LISTENER: RefCell<Option<Arc<Shared>>> = const { RefCell::new(None) };
+}
+
+const MODIFIERS: [u8; 8] = [0xa2, 0xa3, 0x5b, 0x5c, 0xa4, 0xa5, 0xa0, 0xa1];
+
+fn still_down(key: Key) -> bool {
+    // Windows updates its async state *after* the hook. It cannot report a
+    // suppressed button (including bare Alt), so only probe passed modifiers.
+    if let Key::Modifier(bit) = key {
+        let vk = MODIFIERS[bit.trailing_zeros() as usize];
+        return unsafe { GetAsyncKeyState(vk.into()) < 0 };
+    }
+    true
+}
+
+fn position(vk: u8, scan: u32, extended: bool) -> Key {
+    if let Some(i) = MODIFIERS.iter().position(|&v| v == vk) {
+        return Key::Modifier(1 << i);
+    }
+    if vk == 0x1b {
+        return Key::Escape;
+    }
+    // Preserve DOM key positions even if the active keyboard layout swaps Y/Z,
+    // numbers or punctuation. No input-language translation or text APIs.
+    let code = if extended {
+        vk
+    } else {
+        match scan {
+            0x02..=0x0b => b"1234567890"[(scan - 2) as usize],
+            0x0c => 0xbd,
+            0x0d => 0xbb,
+            0x10..=0x19 => b"QWERTYUIOP"[(scan - 0x10) as usize],
+            0x1a => 0xdb,
+            0x1b => 0xdd,
+            0x1e..=0x26 => b"ASDFGHJKL"[(scan - 0x1e) as usize],
+            0x27 => 0xba,
+            0x28 => 0xde,
+            0x29 => 0xc0,
+            0x2b => 0xdc,
+            0x2c..=0x32 => b"ZXCVBNM"[(scan - 0x2c) as usize],
+            0x33 => 0xbc,
+            0x34 => 0xbe,
+            0x35 => 0xbf,
+            _ => vk,
+        }
+    };
+    Key::Keyboard(code)
+}
+
+#[test]
+fn distinguishes_letters_from_extended_and_modifier_keys() {
+    assert_eq!(position(b'Z', 0x15, false), Key::Keyboard(b'Y'));
+    assert_eq!(position(0x2e, 0x53, true), Key::Keyboard(0x2e));
+    assert_eq!(position(0xa3, 0x1d, true), Key::Modifier(2));
+}
+
+pub(super) type CopyTarget = usize;
+
+pub(super) fn copy_target() -> Option<CopyTarget> {
+    let window = unsafe { GetForegroundWindow() };
+    (!window.is_null()).then_some(window as usize)
+}
+
+unsafe extern "system" fn keyboard<const RECOVERY: bool>(
+    code: i32,
+    message: usize,
+    data: isize,
+) -> isize {
+    let down = matches!(message as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+    if code == 0 && (!RECOVERY || !down) {
+        let event = &*(data as *const KBDLLHOOKSTRUCT);
+        let vk = event.vkCode as u8;
+        let key = if WindowsKey::dedicated(vk) {
+            Key::Keyboard(vk)
+        } else {
+            position(vk, event.scanCode, event.flags & LLKHF_EXTENDED != 0)
+        };
+        let input = WindowsKey {
+            key,
+            vk,
+            scan: event.scanCode,
+            injected: event.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0,
+            down,
+        };
+        if LISTENER.with_borrow(|s| {
+            s.as_ref().is_some_and(|s| {
+                s.lock().windows_key(input, RECOVERY, || GetForegroundWindow() as usize)
+            })
+        }) {
+            return 1;
+        }
+    }
+    CallNextHookEx(ptr::null_mut(), code, message, data)
+}
+
+unsafe extern "system" fn mouse<const RECOVERY: bool>(
+    code: i32,
+    message: usize,
+    data: isize,
+) -> isize {
+    let msg = message as u32;
+    if code == 0
+        && (!RECOVERY || matches!(msg, WM_XBUTTONUP | WM_MBUTTONUP))
+        && matches!(
+            msg,
+            WM_XBUTTONDOWN
+                | WM_XBUTTONUP
+                | WM_MBUTTONDOWN
+                | WM_MBUTTONUP
+                | WM_LBUTTONDOWN
+                | WM_RBUTTONDOWN
+        )
+    {
+        let event = &*(data as *const MSLLHOOKSTRUCT);
+        if event.flags & LLMHF_INJECTED == 0 {
+            let button = match msg {
+                WM_XBUTTONDOWN | WM_XBUTTONUP => match event.mouseData >> 16 {
+                    1 => Some(3),
+                    2 => Some(4),
+                    _ => None,
+                },
+                WM_MBUTTONDOWN | WM_MBUTTONUP => Some(2),
+                _ => None,
+            };
+            if let Some(button) = button {
+                let down = matches!(msg, WM_XBUTTONDOWN | WM_MBUTTONDOWN);
+                let key = Key::Mouse(button);
+                if LISTENER.with_borrow(|s| {
+                    s.as_ref().is_some_and(|s| {
+                        if RECOVERY {
+                            s.lock().recover_release(key)
+                        } else {
+                            s.lock().input(key, down, false)
+                        }
+                    })
+                }) {
+                    return 1;
+                }
+            } else if !RECOVERY {
+                LISTENER.with_borrow(|s| {
+                    if let Some(s) = s {
+                        s.lock().other_down();
+                    }
+                });
+            }
+        }
+    }
+    CallNextHookEx(ptr::null_mut(), code, message, data)
+}
+
+fn failure() -> String {
+    format!("Windows couldn't install global shortcuts ({}). Check app restrictions, then restart SayIt in your interactive desktop session.", io::Error::last_os_error())
+}
+
+pub(super) fn run(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
+    // Hooks run newest first. Install a release-only hook on its own pump
+    // *before* the primary hook. Normally a consumed up never reaches it,
+    // and a passed up has already been removed. If Windows skips the primary
+    // hook, the downstream hook can still finish the tracked press before
+    // the next down. Raw Input registration would displace Tao's listener.
+    thread::scope(|scope| {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("sayit-releases".into())
+            .spawn_scoped(scope, move || {
+                pump::<true>(shared, tx);
+                shared.stopping.store(true, Ordering::Release);
+            });
+        if let Err(error) = worker {
+            let _ = ready.send(Err(format!("Can't start shortcut release tracking: {error}")));
+            return;
+        }
+        match rx.recv() {
+            Ok(Ok(())) => pump::<false>(shared, ready),
+            Ok(Err(error)) => {
+                let _ = ready.send(Err(error));
+            }
+            Err(_) => {
+                let _ = ready.send(Err("Shortcut release tracking stopped during startup.".into()));
+            }
+        }
+        shared.stopping.store(true, Ordering::Release);
+    });
+}
+
+fn pump<const RECOVERY: bool>(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
+    unsafe {
+        let module = GetModuleHandleW(ptr::null());
+        let keyboard_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard::<RECOVERY>), module, 0);
+        if keyboard_hook.is_null() {
+            let _ = ready.send(Err(failure()));
+            return;
+        }
+        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse::<RECOVERY>), module, 0);
+        if mouse_hook.is_null() {
+            let _ = ready.send(Err(failure()));
+        } else {
+            let timer = SetTimer(ptr::null_mut(), 0, 150, None);
+            if timer == 0 {
+                let _ = ready.send(Err(failure()));
+            } else {
+                LISTENER.set(Some(Arc::clone(shared)));
+                if !RECOVERY {
+                    for (i, &vk) in MODIFIERS.iter().enumerate() {
+                        if GetAsyncKeyState(vk.into()) < 0 {
+                            shared.lock().observe_modifier(1 << i);
+                        }
+                    }
+                }
+                let mut last = SystemTime::now();
+                let mut msg = MSG::default();
+                if ready.send(Ok(())).is_ok() {
+                    while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                        if msg.message == WM_TIMER && msg.wParam == timer {
+                            let running = if RECOVERY {
+                                !shared.stopping.load(Ordering::Acquire)
+                            } else {
+                                shared.tick(&mut last, still_down)
+                            };
+                            if !running {
+                                break;
+                            }
+                        } else {
+                            DispatchMessageW(&msg);
+                        }
+                    }
+                }
+                KillTimer(ptr::null_mut(), timer);
+                LISTENER.set(None);
+            }
+            UnhookWindowsHookEx(mouse_hook);
+        }
+        UnhookWindowsHookEx(keyboard_hook);
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "sayit-input"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+cpal = "0.18.2"
+nnnoiseless = { version = "0.5.2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+speexdsp-resampler = "0.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
