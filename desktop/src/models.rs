@@ -1,0 +1,636 @@
+use futures_util::StreamExt;
+use reqwest::{header, Client, StatusCode};
+use sayit_speech::Config;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, SystemTime},
+};
+
+use crate::{preferences::Preferences, store::message};
+
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct Weight {
+    pub id: &'static str,
+    pub name: &'static str,
+    file: &'static str,
+    bytes: u64,
+    hash: &'static str,
+    memory_mb: u16,
+    languages: &'static [&'static str],
+}
+
+const MULTI: &[&str] = &["zh", "en", "ja", "ko", "yue"];
+// Release GGUF assets: transcribe.cpp requires these exact architectures, not arbitrary GGUF conversions.
+const WEIGHTS: &[Weight] = &[
+    Weight {
+        id: "parakeet-unified-en-0.6b-gguf",
+        name: "Parakeet Unified EN",
+        file: "parakeet-unified-en-0.6b-Q4_K_M.gguf",
+        bytes: 477_274_496,
+        hash: "a8bf3de2b393bd14ead5a858c3748d5e3b07a20fdeabdd3b498fba4f463fa929",
+        memory_mb: 900,
+        languages: &["en"],
+    },
+    Weight {
+        id: "sensevoice-small-gguf",
+        name: "SenseVoice Small",
+        file: "SenseVoiceSmall-Q8_0.gguf",
+        bytes: 252_684_608,
+        hash: "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
+        memory_mb: 350,
+        languages: MULTI,
+    },
+    Weight {
+        id: "nemotron-asr-streaming-0.6b-gguf",
+        name: "Nemotron 3.5 ASR",
+        file: "nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
+        bytes: 495_831_520,
+        hash: "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
+        memory_mb: 1050,
+        languages: &["en", "es", "fr", "de", "pt", "it", "ru", "zh", "ja", "ko"],
+    },
+    Weight {
+        id: "funasr-nano-2512-gguf",
+        name: "Fun-ASR Nano",
+        file: "Fun-ASR-Nano-2512-Q8_0.gguf",
+        bytes: 891_270_912,
+        hash: "681caef6df15a2c0e153b40ca7fe4087fdf65751fa5e6fe605d8a75dff969e61",
+        memory_mb: 1400,
+        languages: &["zh", "en", "ja"],
+    },
+    Weight {
+        id: "qwen3-asr-0.6b-gguf",
+        name: "Qwen3-ASR 0.6B",
+        file: "Qwen3-ASR-0.6B-Q8_0.gguf",
+        bytes: 850_423_456,
+        hash: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
+        memory_mb: 1500,
+        languages: MULTI,
+    },
+    Weight {
+        id: "qwen3-asr-1.7b-q4-gguf",
+        name: "Qwen3-ASR 1.7B · Q4",
+        file: "Qwen3-ASR-1.7B-Q4_K_M.gguf",
+        bytes: 1_319_830_496,
+        hash: "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e",
+        memory_mb: 2300,
+        languages: MULTI,
+    },
+    Weight {
+        id: "qwen3-asr-1.7b-gguf",
+        name: "Qwen3-ASR 1.7B · Q5",
+        file: "Qwen3-ASR-1.7B-Q5_K_M.gguf",
+        bytes: 1_517_290_464,
+        hash: "034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0",
+        memory_mb: 2600,
+        languages: MULTI,
+    },
+];
+
+pub fn weight(id: &str) -> Result<Weight, String> {
+    WEIGHTS
+        .iter()
+        .find(|w| w.id == id)
+        .copied()
+        .ok_or_else(|| "Unsupported recognition model".to_owned())
+}
+
+#[derive(Serialize)]
+pub struct Installed {
+    #[serde(flatten)]
+    pub weight: Weight,
+    pub installed: bool,
+    pub partial: u64,
+}
+
+impl crate::State {
+    pub(super) fn recognition_settings(
+        &self,
+    ) -> Result<(Preferences, Option<sayit_speech::Lease>), String> {
+        // Keep a settings change from invalidating the model between the
+        // preference snapshot and acquisition of its generation.
+        let _guard = self.settings_lock.lock().unwrap();
+        let prefs = self.core.store.prefs()?;
+        let lease = (prefs.work_mode == "local").then(|| self.core.engine.hold());
+        Ok((prefs, lease))
+    }
+}
+
+fn can_preload(p: &Preferences, id: &str) -> bool {
+    p.work_mode == "local" && p.model == id && p.idle != Some(0)
+}
+
+pub(super) fn preload(
+    state: &crate::State,
+    id: &str,
+) -> Result<tauri::async_runtime::JoinHandle<Result<(), String>>, String> {
+    let guard = state
+        .maintenance
+        .clone()
+        .try_read_owned()
+        .map_err(|_| "Please finish the current operation")?;
+    let core = state.core.clone();
+    // Take the ticket before reading settings: any intervening selection
+    // change invalidates it, including while the worker hashes a large file.
+    let ticket = core
+        .engine
+        .begin_preload()
+        .ok_or("Preload is disabled for this model")?;
+    let prefs = core.store.prefs()?;
+    if !can_preload(&prefs, id) {
+        return Err("Preload is disabled for this model".into());
+    }
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        core.engine.preload(ticket, &core.models.config(&prefs)?)
+    }))
+}
+
+fn installed(path: &Path, w: Weight) -> Option<fs::Metadata> {
+    path.metadata()
+        .ok()
+        .filter(|m| m.is_file() && m.len() == w.bytes)
+}
+
+pub struct Models {
+    dir: Mutex<PathBuf>,
+    verified: Mutex<Option<(&'static str, SystemTime)>>,
+    transfer: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+impl Models {
+    pub fn new(dir: PathBuf) -> Result<Self, String> {
+        fs::create_dir_all(&dir).map_err(message)?;
+        Ok(Self {
+            dir: Mutex::new(dir),
+            verified: Mutex::new(None),
+            transfer: Mutex::new(None),
+        })
+    }
+    pub fn list(&self) -> Vec<Installed> {
+        let dir = self.dir.lock().unwrap();
+        WEIGHTS
+            .iter()
+            .map(|&weight| {
+                let file = dir.join(weight.file);
+                Installed {
+                    installed: installed(&file, weight).is_some(),
+                    partial: file
+                        .with_extension("part")
+                        .metadata()
+                        .map(|m| m.len())
+                        .unwrap_or(0),
+                    weight,
+                }
+            })
+            .collect()
+    }
+    fn local_file(&self, p: &Preferences) -> Result<(Weight, PathBuf, fs::Metadata), String> {
+        let w = weight(&p.model)?;
+        let path = self.dir.lock().unwrap().join(w.file);
+        let meta = installed(&path, w).ok_or_else(|| {
+            if p.locale == "zh-CN"
+                || (p.locale == "system"
+                    && sys_locale::get_locale().is_some_and(|lang| lang.starts_with("zh")))
+            {
+                format!("模型未下载，请先在设置里下载 {}", w.name)
+            } else {
+                format!("Download {} in Settings first", w.name)
+            }
+        })?;
+        Ok((w, path, meta))
+    }
+    pub fn ready_for_capture(&self, p: &Preferences) -> Result<(), String> {
+        if p.work_mode == "local" {
+            self.local_file(p)?;
+        }
+        Ok(())
+    }
+    pub fn config(&self, p: &Preferences) -> Result<Config, String> {
+        let (w, path, meta) = self.local_file(p)?;
+        let stamp = meta.modified().map_err(message)?;
+        let mut cached = self.verified.lock().unwrap();
+        if *cached != Some((w.id, stamp)) {
+            verify(&path, w)?;
+            *cached = Some((w.id, stamp));
+        }
+        Ok(Config {
+            path,
+            model: p.model.clone(),
+            language: p.language.clone(),
+            accelerator: p.accelerator.clone(),
+            device: p.device.clone(),
+        })
+    }
+    pub fn delete(&self, id: &str) -> Result<(), String> {
+        let transfer = self.transfer.lock().unwrap();
+        if transfer.is_some() {
+            return Err("Stop the download first".into());
+        }
+        let path = self.dir.lock().unwrap().join(weight(id)?.file);
+        for file in [path.with_extension("part"), path] {
+            if let Err(e) = fs::remove_file(file) {
+                if e.kind() != io::ErrorKind::NotFound {
+                    return Err(message(e));
+                }
+            }
+        }
+        *self.verified.lock().unwrap() = None;
+        Ok(())
+    }
+    pub fn cancel(&self) {
+        if let Some(flag) = self.transfer.lock().unwrap().as_ref() {
+            flag.store(true, Ordering::Release)
+        }
+    }
+    pub async fn download(
+        &self,
+        id: &str,
+        source: &str,
+        progress: impl Fn(u64, u64) + Send,
+    ) -> Result<(), String> {
+        let w = weight(id)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut active = self.transfer.lock().unwrap();
+            if active.is_some() {
+                return Err("A download is already running".into());
+            }
+            *active = Some(cancel.clone());
+        }
+        let result = self.fetch(w, source, &cancel, progress).await;
+        self.transfer.lock().unwrap().take();
+        result
+    }
+    // Return the byte offset to request, or the full size if already installed.
+    async fn resume(
+        &self,
+        w: Weight,
+        part: &Path,
+        final_path: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<u64, String> {
+        let offset = match part.metadata() {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(message(e)),
+        };
+        if offset < w.bytes {
+            return Ok(offset);
+        }
+        if self.install(w, part, final_path, cancel).await? {
+            Ok(w.bytes)
+        } else {
+            Ok(0)
+        }
+    }
+
+    async fn install(
+        &self,
+        w: Weight,
+        part: &Path,
+        final_path: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<bool, String> {
+        let check = part.to_owned();
+        let valid = tokio::task::spawn_blocking(move || matches_weight(&check, w))
+            .await
+            .map_err(message)??;
+        if cancel.load(Ordering::Acquire) {
+            return Err("Download paused".into());
+        }
+        if !valid {
+            fs::remove_file(part).map_err(message)?;
+            return Ok(false);
+        }
+        let stamp = part
+            .metadata()
+            .and_then(|m| m.modified())
+            .map_err(message)?;
+        fs::rename(part, final_path).map_err(message)?;
+        *self.verified.lock().unwrap() = Some((w.id, stamp));
+        Ok(true)
+    }
+
+    async fn fetch(
+        &self,
+        w: Weight,
+        source: &str,
+        cancel: &AtomicBool,
+        progress: impl Fn(u64, u64),
+    ) -> Result<(), String> {
+        let final_path = self.dir.lock().unwrap().join(w.file);
+        let part = final_path.with_extension("part");
+        let mut offset = self.resume(w, &part, &final_path, cancel).await?;
+        if offset == w.bytes {
+            progress(offset, w.bytes);
+            return Ok(());
+        }
+        let host = match source {
+            "HuggingFace Mirror" => "hf-mirror.com",
+            _ => "huggingface.co",
+        };
+        let url = format!("https://{host}/cswk/sayit-asr-gguf/resolve/main/{}", w.file);
+        let client = Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
+            .build()
+            .map_err(message)?;
+        let mut req = client.get(url);
+        if offset > 0 {
+            req = req.header(header::RANGE, format!("bytes={offset}-"));
+        }
+        let resp = req.send().await.map_err(|e| message(e.without_url()))?;
+        match resp.status() {
+            StatusCode::PARTIAL_CONTENT
+                if resp
+                    .headers()
+                    .get(header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|s| s.starts_with(&format!("bytes {offset}-"))) =>
+            {
+                ()
+            }
+            StatusCode::OK => offset = 0,
+            code => return Err(format!("Unexpected download response: {code}")),
+        }
+        if resp.content_length().is_some_and(|n| n != w.bytes - offset) {
+            return Err("Model file size mismatch".into());
+        }
+        let mut file = File::options()
+            .create(true)
+            .write(true)
+            .append(offset > 0)
+            .truncate(offset == 0)
+            .open(&part)
+            .map_err(message)?;
+        let mut stream = resp.bytes_stream();
+        let mut last = std::time::Instant::now();
+        while let Some(bytes) = stream.next().await {
+            if cancel.load(Ordering::Acquire) {
+                return Err("Download paused".into());
+            }
+            let bytes = bytes.map_err(|e| message(e.without_url()))?;
+            offset += bytes.len() as u64;
+            if offset > w.bytes {
+                return Err("Download larger than expected".into());
+            }
+            file.write_all(&bytes).map_err(message)?;
+            if last.elapsed() >= Duration::from_millis(125) || offset == w.bytes {
+                progress(offset, w.bytes);
+                last = std::time::Instant::now()
+            }
+        }
+        file.sync_all().map_err(message)?;
+        drop(file);
+        if offset != w.bytes {
+            return Err("Download interrupted; resume to finish".into());
+        }
+        if !self.install(w, &part, &final_path, cancel).await? {
+            return Err(verification_error(w));
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub async fn model_folder(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::State>,
+    action: String,
+    path: Option<PathBuf>,
+) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
+    crate::main_only(&window)?;
+    let default = app
+        .path()
+        .app_local_data_dir()
+        .map_err(message)?
+        .join("models");
+    let core = state.core.clone();
+    let current = match action.as_str() {
+        "get" => core.models.dir.lock().unwrap().clone(),
+        "open" => {
+            let dir = core.models.dir.lock().unwrap().clone();
+            app.opener()
+                .open_path(dir.to_string_lossy(), None::<&str>)
+                .map_err(message)?;
+            dir
+        }
+        "move" | "reset" => {
+            let guard = state
+                .maintenance
+                .clone()
+                .try_write_owned()
+                .map_err(|_| "Wait until dictation finishes")?;
+            let dest = if action == "reset" {
+                default.clone()
+            } else {
+                path.ok_or("Select a folder")?
+            };
+            tauri::async_runtime::spawn_blocking(move || {
+                let _guard = guard;
+                let transfer = core.models.transfer.lock().unwrap();
+                if transfer.is_some() {
+                    return Err("Pause the download first".to_string());
+                }
+                if !dest.is_absolute() {
+                    return Err("Use an absolute model path".to_string());
+                }
+                fs::create_dir_all(&dest).map_err(message)?;
+                let dest = dest.canonicalize().map_err(message)?;
+                let mut dir = core.models.dir.lock().unwrap();
+                if dir.canonicalize().ok().as_ref() == Some(&dest) {
+                    return Ok(dest);
+                }
+                core.engine.unload();
+                let mut staged = Vec::new();
+                for w in WEIGHTS {
+                    let from = dir.join(w.file);
+                    for source in [from.with_extension("part"), from] {
+                        if !source.try_exists().map_err(message)? {
+                            continue;
+                        }
+                        if !source.symlink_metadata().map_err(message)?.is_file() {
+                            return Err("Expected a regular model file".into());
+                        }
+                        let target = dest.join(source.file_name().unwrap());
+                        if target.try_exists().map_err(message)? {
+                            return Err(format!(
+                                "A file named {} already exists in the destination",
+                                source.file_name().unwrap().to_string_lossy()
+                            ));
+                        }
+                        let mut out = tempfile::NamedTempFile::new_in(&dest).map_err(message)?;
+                        let mut input = File::open(&source).map_err(message)?;
+                        io::copy(&mut input, &mut out).map_err(message)?;
+                        out.as_file().sync_all().map_err(message)?;
+                        if source.extension().is_some_and(|e| e == "gguf") {
+                            verify(out.path(), *w)?
+                        }
+                        staged.push((out, source, target));
+                    }
+                }
+                let mut moved = Vec::new();
+                let apply = (|| {
+                    for (file, source, target) in staged {
+                        file.persist_noclobber(&target).map_err(message)?;
+                        moved.push((source, target));
+                    }
+                    core.store.set("model_root", &dest)
+                })();
+                if let Err(e) = apply {
+                    for (_, target) in moved {
+                        let _ = fs::remove_file(target);
+                    }
+                    return Err(e);
+                }
+                *dir = dest.clone();
+                *core.models.verified.lock().unwrap() = None;
+                for (source, _) in moved {
+                    let _ = fs::remove_file(source);
+                }
+                Ok(dest)
+            })
+            .await
+            .map_err(message)??
+        }
+        _ => return Err("Unknown model directory action".into()),
+    };
+    Ok(serde_json::json!({"current":current,"default":default}))
+}
+
+fn matches_weight(path: &Path, w: Weight) -> Result<bool, String> {
+    let mut file = File::open(path).map_err(message)?;
+    if file.metadata().map_err(message)?.len() != w.bytes {
+        return Ok(false);
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        let len = file.read(&mut buf).map_err(message)?;
+        if len == 0 {
+            break;
+        }
+        hash.update(&buf[..len]);
+    }
+    Ok(format!("{:x}", hash.finalize()) == w.hash)
+}
+
+fn verification_error(w: Weight) -> String {
+    format!("{} failed verification. Download it again.", w.name)
+}
+
+fn verify(path: &Path, w: Weight) -> Result<(), String> {
+    if matches_weight(path, w)? {
+        Ok(())
+    } else {
+        Err(verification_error(w))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_requires_a_complete_local_file_but_does_not_hash_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = Models::new(dir.path().to_owned()).unwrap();
+        let mut prefs = Preferences {
+            locale: "en".into(),
+            ..Preferences::default()
+        };
+        let w = weight(&prefs.model).unwrap();
+        let path = dir.path().join(w.file);
+        let error = models.ready_for_capture(&prefs).unwrap_err();
+        assert!(error.contains(w.name) && error.contains("Download"));
+        fs::write(path.with_extension("part"), b"partial").unwrap();
+        assert!(models.ready_for_capture(&prefs).is_err());
+        let file = File::create(&path).unwrap();
+        file.set_len(w.bytes - 1).unwrap();
+        assert!(models.ready_for_capture(&prefs).is_err());
+        file.set_len(w.bytes).unwrap();
+        models.ready_for_capture(&prefs).unwrap();
+        drop(file);
+        models.delete(w.id).unwrap();
+        assert!(models.ready_for_capture(&prefs).is_err());
+        for mode in ["server", "cloud_api"] {
+            prefs.work_mode = mode.into();
+            models.ready_for_capture(&prefs).unwrap();
+        }
+    }
+
+    #[test]
+    fn startup_and_manual_preload_only_warm_the_active_local_model() {
+        let mut prefs = Preferences::default();
+        for idle in [None, Some(1), Some(3600)] {
+            prefs.idle = idle;
+            assert!(can_preload(&prefs, &prefs.model));
+            assert!(!can_preload(&prefs, "other"));
+        }
+        prefs.idle = Some(0);
+        assert!(!can_preload(&prefs, &prefs.model));
+        prefs.idle = None;
+        for mode in ["server", "cloud_api"] {
+            prefs.work_mode = mode.into();
+            assert!(!can_preload(&prefs, &prefs.model));
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_installs_complete_verified_parts_and_restarts_corrupt_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = Models::new(dir.path().to_owned()).unwrap();
+        let w = Weight {
+            bytes: 3,
+            hash: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ..WEIGHTS[0]
+        };
+        let path = dir.path().join(w.file);
+        let part = path.with_extension("part");
+        let cancel = AtomicBool::new(false);
+        fs::write(&part, b"ab").unwrap();
+        assert_eq!(models.resume(w, &part, &path, &cancel).await.unwrap(), 2);
+        fs::write(&part, b"bad").unwrap();
+        assert_eq!(models.resume(w, &part, &path, &cancel).await.unwrap(), 0);
+        assert!(!path.exists() && !part.exists());
+
+        fs::write(&part, b"abc").unwrap();
+        cancel.store(true, Ordering::Release);
+        assert!(models.resume(w, &part, &path, &cancel).await.is_err());
+        assert!(part.exists() && !path.exists());
+        cancel.store(false, Ordering::Release);
+        assert_eq!(models.resume(w, &part, &path, &cancel).await.unwrap(), w.bytes);
+        assert_eq!(fs::read(path).unwrap(), b"abc");
+        assert!(!part.exists());
+    }
+
+    #[test]
+    fn partial_or_same_length_wrong_file_is_not_activated() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = Models::new(dir.path().to_owned()).unwrap();
+        let prefs = Preferences::default();
+        let w = weight(&prefs.model).unwrap();
+        let path = dir.path().join(w.file);
+        fs::write(path.with_extension("part"), b"partial").unwrap();
+        assert!(models.config(&prefs).is_err());
+        fs::write(&path, b"not weights").unwrap();
+        assert!(models.config(&prefs).is_err());
+        assert!(verify(&path, Weight { bytes: 11, ..w }).is_err());
+        assert!(models.delete("../profile.sqlite3").is_err());
+        models.delete(w.id).unwrap();
+        assert!(!path.exists() && !path.with_extension("part").exists());
+    }
+}

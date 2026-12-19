@@ -1,0 +1,613 @@
+use crate::{preferences::Preferences, system::content};
+use sayit_platform::TextRead;
+use sayit_routes::{catalog, AiProfile, Cloud, Context, Profile};
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::HashSet;
+
+fn rows<'a>(p: &'a Preferences, key: &str) -> &'a [Value] {
+    p.extra
+        .get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+fn strings(v: &Value) -> impl Iterator<Item = &str> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+fn words(p: &Preferences) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    let mut add = |w: &str| {
+        if result.len() < 1000 && seen.insert(w.to_owned()) {
+            result.push(w.to_owned())
+        }
+    };
+    let map = |k: &str| p.extra.get(k).unwrap_or(&Value::Null);
+    for group in content()["groups"].as_array().unwrap() {
+        let id = group["id"].as_str().unwrap();
+        if map("builtinSetActive")[id] != true {
+            continue;
+        }
+        let defaults = &group["words"];
+        let selected = &map("builtinSetWords")[id];
+        let known: HashSet<_> = strings(defaults).collect();
+        for w in strings(if selected.is_array() {
+            selected
+        } else {
+            defaults
+        })
+        .filter(|w| known.contains(w))
+        {
+            add(w)
+        }
+        for w in strings(&map("builtinSetExtraWords")[id]).filter(|w| !known.contains(w)) {
+            add(w)
+        }
+    }
+    for group in rows(p, "customHotwordThemes") {
+        if map("customThemeActive")[group["id"].as_str().unwrap_or_default()] == true {
+            for w in strings(&group["words"]) {
+                add(w)
+            }
+        }
+    }
+    result
+}
+
+fn saved_ai<'a>(p: &'a Preferences, id: &str) -> Option<&'a Value> {
+    if id.is_empty() {
+        return None;
+    }
+    rows(p, "cloudAi.profiles").iter().find(|r| r["id"] == id)
+}
+
+fn configured(row: &Value) -> Option<AiProfile> {
+    let profile = AiProfile::deserialize(row).ok()?;
+    let service = sayit_routes::writing::services()
+        .iter()
+        .find(|s| s.id == profile.provider)?;
+    (!profile.model.trim().is_empty() && (service.keyless || !profile.api_key.trim().is_empty()))
+        .then_some(profile)
+}
+
+pub fn ai(p: &Preferences, override_id: &str) -> Option<AiProfile> {
+    // A deleted override follows the default. An incomplete but still selected
+    // profile must not silently send the user's text to another service.
+    saved_ai(p, override_id)
+        .or_else(|| saved_ai(p, p.text("cloudAi.activeProfileId", "")))
+        .and_then(configured)
+}
+
+pub struct SearchSupport {
+    pub builtin: bool,
+    pub reuse_key: bool,
+}
+
+pub fn search_support(profile: &AiProfile) -> SearchSupport {
+    let provider = profile.provider.as_str();
+    let raw = profile.api_url.trim();
+    let url = reqwest::Url::parse(raw).ok();
+    let host = url.as_ref().and_then(reqwest::Url::host_str);
+    let builtin = matches!(provider, "deepseek" | "qwen" | "openrouter")
+        || (provider == "openai_compat"
+            && matches!(
+                host,
+                Some(
+                    "api.deepseek.com"
+                        | "dashscope.aliyuncs.com"
+                        | "dashscope-intl.aliyuncs.com"
+                        | "openrouter.ai"
+                )
+            ));
+    // The search endpoint is fixed. A proxy's chat credential is never valid
+    // for reuse there, even when the provider card says DeepSeek.
+    let reuse_key = (provider == "deepseek" && raw.is_empty())
+        || (matches!(provider, "deepseek" | "openai_compat")
+            && host == Some("api.deepseek.com")
+            && url.is_some_and(|u| {
+                u.scheme() == "https"
+                    && u.port().is_none()
+                    && u.username().is_empty()
+                    && u.password().is_none()
+                    && u.fragment().is_none()
+            }));
+    SearchSupport { builtin, reuse_key }
+}
+
+pub fn ask_profile(p: &Preferences, override_id: &str) -> Option<AiProfile> {
+    if let Some(row) = saved_ai(p, override_id) {
+        return configured(row);
+    }
+    let active = saved_ai(p, p.text("cloudAi.activeProfileId", ""));
+    let searchable = |row: &Value| {
+        if row["model"].as_str()?.trim() != "deepseek-flash" {
+            return None;
+        }
+        let profile = configured(row)?;
+        (!profile.api_url.trim().is_empty()
+            && profile.api_key.trim().bytes().all(|b| b.is_ascii_graphic())
+            && search_support(&profile).reuse_key)
+            .then_some(profile)
+    };
+    active
+        .and_then(searchable)
+        .or_else(|| rows(p, "cloudAi.profiles").iter().find_map(searchable))
+        .or_else(|| active.and_then(configured))
+}
+
+pub fn text_read(p: &Preferences, action: &str) -> TextRead {
+    match action {
+        "ask" if p.flag("ask.useSelection", false) => TextRead::Selection,
+        "dictate" if p.ai_enabled && p.context_aware_writing_enabled => TextRead::Context,
+        _ => TextRead::None,
+    }
+}
+
+pub fn cloud(p: &Preferences, words: Vec<String>) -> Result<Cloud, String> {
+    let id = p.text("cloudAsr.activeProfileId", "");
+    let row = rows(p, "cloudAsr.profiles")
+        .iter()
+        .find(|r| !id.is_empty() && r["id"] == id)
+        .ok_or("Select a speech service first")?;
+    let profile: Profile = serde_json::from_value(row.clone()).map_err(crate::store::message)?;
+    cloud_profile(p, profile, words)
+}
+
+pub fn cloud_profile(
+    p: &Preferences,
+    profile: Profile,
+    words: Vec<String>,
+) -> Result<Cloud, String> {
+    let model = catalog::resolve(&profile)?;
+    Ok(Cloud {
+        model,
+        profile,
+        words,
+        language: p.text("cloudAsr.language", "auto").into(),
+    })
+}
+
+#[derive(Default)]
+struct AppMatch<'a> {
+    process: &'a str,
+    bundle_id: &'a str,
+    title: &'a str,
+    window_class: &'a str,
+    automation_id: &'a str,
+}
+
+fn matches_app(rule: &Value, app: &AppMatch<'_>) -> bool {
+    if rule["enabled"] != true {
+        return false;
+    }
+    let m = &rule["matcher"];
+    if !app.process.is_empty() || !app.bundle_id.is_empty() {
+        let mut names = strings(&m["processNames"]).peekable();
+        if names.peek().is_some() {
+            return names.any(|s| {
+                s.eq_ignore_ascii_case(app.process) || s.eq_ignore_ascii_case(app.bundle_id)
+            });
+        }
+    }
+    let includes = |key: &str, text: &str| {
+        let mut patterns = strings(&m[key]).peekable();
+        if text.is_empty() || patterns.peek().is_none() {
+            return false;
+        }
+        let text = text.to_lowercase();
+        patterns.any(|s| text.contains(&s.to_lowercase()))
+    };
+    includes("windowTitleIncludes", app.title)
+        || includes("windowClasses", app.window_class)
+        || includes("automationIds", app.automation_id)
+}
+
+pub struct Plan {
+    pub action: &'static str,
+    pub words: Vec<String>,
+    pub prompt: String,
+    pub preset: String,
+    pub context: Option<Context>,
+    pub profile: Option<AiProfile>,
+    pub managed: bool,
+    pub process: String,
+    pub app: String,
+}
+impl Plan {
+    pub fn new(
+        p: &Preferences,
+        action: &'static str,
+        target: Option<&sayit_platform::Target>,
+    ) -> Self {
+        let words = words(p);
+        let safe = target.filter(|t| !t.secure);
+        let process = safe.map_or_else(String::new, |t| t.process.clone());
+        let app = safe.map_or_else(String::new, |t| t.app.clone());
+        let context = match text_read(p, action) {
+            TextRead::Selection => safe.map(|t| Context {
+                selection: t.selection.clone(),
+                ..Default::default()
+            }),
+            TextRead::Context => safe.map(|t| Context {
+                selection: t.selection.clone(),
+                before: t.before.clone(),
+                after: t.after.clone(),
+            }),
+            TextRead::None => None,
+        };
+        let action =
+            if action == "dictate" && context.as_ref().is_some_and(|c| !c.selection.is_empty()) {
+                "selection"
+            } else {
+                action
+            };
+        let lang = if p.text("ai.builtinPromptLanguage", "zh-CN") == "en" {
+            "en"
+        } else {
+            "zh-CN"
+        };
+        let lib = content();
+        let mut preset = String::new();
+        let (prompt, override_id) = match action {
+            "translate" | "ask" | "selection" => {
+                let (prompt_key, profile_key) = match action {
+                    "translate" => ("translate.prompt", "translate.aiProfileId"),
+                    "ask" => ("ask.prompt", "ask.aiProfileId"),
+                    _ => ("contextSelectionEditPrompt", "contextSelectionAiProfileId"),
+                };
+                let custom = p.text(prompt_key, "").trim();
+                let instruction = if custom.is_empty() {
+                    lib[action][lang].as_str().unwrap()
+                } else {
+                    custom
+                };
+                let prompt = if action == "translate" {
+                    let tag = p.text("translate.targetLanguage", "en");
+                    let name = lib["languages"][tag].as_str().unwrap_or("English");
+                    if instruction.contains("{{language}}") {
+                        instruction.replace("{{language}}", name)
+                    } else {
+                        format!("{instruction}\nTarget language: {name}")
+                    }
+                } else {
+                    instruction.into()
+                };
+                (prompt, p.text(profile_key, ""))
+            }
+            _ => {
+                let rule = safe.and_then(|t| {
+                    let app = AppMatch {
+                        process: &t.process,
+                        bundle_id: &t.bundle_id,
+                        title: &t.title,
+                        window_class: &t.window_class,
+                        automation_id: &t.automation_id,
+                    };
+                    rows(p, "appPromptRules")
+                        .iter()
+                        .find(|r| matches_app(r, &app))
+                });
+                let active = p.text("activePresetId", "intent");
+                let chosen = rule.and_then(|r| r["presetId"].as_str()).unwrap_or(active);
+                let builtins = lib["presets"][lang].as_array().unwrap();
+                let prompt = [chosen, active, "intent"]
+                    .into_iter()
+                    .find_map(|id| {
+                        let builtin = builtins.iter().find(|r| r["id"] == id);
+                        rows(p, "promptPresets")
+                            .iter()
+                            .find(|r| {
+                                r["id"] == id
+                                    && (builtin.is_none()
+                                        || r["builtinPromptLanguage"].as_str().unwrap_or("zh-CN")
+                                            == lang)
+                                    && r["systemPrompt"]
+                                        .as_str()
+                                        .is_some_and(|s| !s.trim().is_empty())
+                            })
+                            .or(builtin)
+                    })
+                    .unwrap();
+                preset = prompt["name"].as_str().unwrap_or_default().into();
+                let mut instruction = prompt["systemPrompt"].as_str().unwrap().trim().to_owned();
+                for part in [
+                    rule.and_then(|r| r["promptAppend"].as_str())
+                        .unwrap_or_default(),
+                    p.text("aiPromptAppend", ""),
+                ] {
+                    if !part.trim().is_empty() {
+                        instruction.push_str("\n\n");
+                        instruction.push_str(part.trim())
+                    }
+                }
+                if !words.is_empty() && p.flag("injectHotwordsToPrompt", false) {
+                    instruction
+                        .push_str("\n\nPreserve these terms and correct obvious misrecognitions: ");
+                    instruction.push_str(&words.join(", "));
+                }
+                (instruction, "")
+            }
+        };
+        let profile = if action == "ask" {
+            ask_profile(p, override_id)
+        } else {
+            ai(p, override_id)
+        };
+        let managed = p.work_mode == "server"
+            && p.text("server.aiSource", "managed") == "managed"
+            && p.ai_enabled
+            && matches!(action, "selection" | "dictate")
+            && saved_ai(p, override_id).is_none();
+        Self {
+            action,
+            words,
+            context,
+            prompt,
+            preset,
+            profile,
+            managed,
+            app,
+            process,
+        }
+    }
+    pub fn skip(
+        &self,
+        p: &Preferences,
+        samples: Option<usize>,
+        integrated: bool,
+    ) -> Option<&'static str> {
+        if self.action != "dictate" {
+            return None;
+        }
+        if !p.ai_enabled {
+            return Some("ai_off");
+        }
+        if integrated {
+            return Some("integrated_asr");
+        }
+        match samples {
+            None => Some("detector_unavailable"),
+            Some(0) => Some("silence"),
+            Some(n) if (n as f64) < p.ai_min_duration_sec * 16000. => Some("speech_below_min"),
+            _ => None,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn voice_actions_default_to_the_same_prompt_language_as_cleanup() {
+        let mut p = Preferences::default();
+        for lang in ["zh-CN", "en"] {
+            if lang == "en" {
+                p.extra
+                    .insert("ai.builtinPromptLanguage".into(), "en".into());
+            }
+            let lib = content();
+            assert_eq!(Plan::new(&p, "ask", None).prompt, lib["ask"][lang]);
+            let translate = lib["translate"][lang]
+                .as_str()
+                .unwrap()
+                .replace("{{language}}", "English");
+            assert_eq!(Plan::new(&p, "translate", None).prompt, translate);
+        }
+    }
+
+    #[test]
+    fn ask_only_reads_an_explicitly_shared_selection() {
+        let mut p = Preferences {
+            ai_enabled: true,
+            context_aware_writing_enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(text_read(&p, "ask"), TextRead::None);
+        p.extra.insert("ask.useSelection".into(), false.into());
+        assert_eq!(text_read(&p, "ask"), TextRead::None);
+        p.extra.insert("ask.useSelection".into(), true.into());
+        assert_eq!(text_read(&p, "ask"), TextRead::Selection);
+        assert_eq!(text_read(&p, "translate"), TextRead::None);
+        assert_eq!(text_read(&p, "dictate"), TextRead::Context);
+        p.ai_enabled = false;
+        assert_eq!(text_read(&p, "dictate"), TextRead::None);
+        assert_eq!(text_read(&p, "ask"), TextRead::Selection);
+    }
+
+    fn services() -> Preferences {
+        let mut p = Preferences::default();
+        p.extra
+            .insert("cloudAi.activeProfileId".into(), "local".into());
+        p.extra.insert(
+            "cloudAi.profiles".into(),
+            json!([
+                {"id":"local","provider":"ollama","model":"local-model"},
+                {"id":"proxy","provider":"deepseek","model":"deepseek-flash","apiUrl":"https://api.deepseek.com.example.org","apiKey":"proxy-key"},
+                {"id":"other","provider":"deepseek","model":"other","apiUrl":"https://api.deepseek.com","apiKey":"key"},
+                {"id":"incomplete","provider":"deepseek","model":"deepseek-flash","apiUrl":"https://api.deepseek.com","apiKey":" "},
+                {"id":"no-url","provider":"deepseek","model":"deepseek-flash","apiUrl":"","apiKey":"key"},
+                {"id":"compatible","provider":"openai_compat","model":"deepseek-flash","apiUrl":"https://api.deepseek.com/v1","apiKey":"key"},
+                {"id":"native","provider":"deepseek","model":"deepseek-flash","apiUrl":"https://api.deepseek.com","apiKey":"key"}
+            ]),
+        );
+        p
+    }
+
+    #[test]
+    fn ask_prefers_a_searchable_service_without_changing_cleanup_or_translation() {
+        let mut p = services();
+        let id = |p: &Preferences, action| Plan::new(p, action, None).profile.unwrap().id;
+        assert_eq!(id(&p, "ask"), "compatible");
+        assert_eq!(id(&p, "dictate"), "local");
+        assert_eq!(id(&p, "translate"), "local");
+        p.extra
+            .insert("cloudAi.activeProfileId".into(), "native".into());
+        assert_eq!(id(&p, "ask"), "native");
+        p.extra.insert("ask.aiProfileId".into(), "local".into());
+        assert_eq!(id(&p, "ask"), "local");
+        p.extra.insert("ask.aiProfileId".into(), "deleted".into());
+        assert_eq!(id(&p, "ask"), "native");
+        p.extra
+            .insert("cloudAi.activeProfileId".into(), "local".into());
+        p.extra
+            .get_mut("cloudAi.profiles")
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .retain(|row| row["id"] != "native" && row["id"] != "compatible");
+        assert_eq!(id(&p, "ask"), "local");
+    }
+
+    #[test]
+    fn deleted_overrides_follow_action_defaults_including_managed_selection() {
+        let mut p = services();
+        p.ai_enabled = true;
+        p.work_mode = "server".into();
+        for key in [
+            "translate.aiProfileId",
+            "ask.aiProfileId",
+            "contextSelectionAiProfileId",
+        ] {
+            p.extra.insert(key.into(), "deleted".into());
+        }
+        for (action, id, managed) in [
+            ("translate", "local", false),
+            ("ask", "compatible", false),
+            ("selection", "local", true),
+        ] {
+            let plan = Plan::new(&p, action, None);
+            assert_eq!(plan.profile.unwrap().id, id);
+            assert_eq!(plan.managed, managed);
+        }
+        p.extra
+            .insert("contextSelectionAiProfileId".into(), "native".into());
+        let selected = Plan::new(&p, "selection", None);
+        assert_eq!(selected.profile.unwrap().id, "native");
+        assert!(!selected.managed);
+        p.extra
+            .insert("ask.aiProfileId".into(), "incomplete".into());
+        assert!(Plan::new(&p, "ask", None).profile.is_none());
+    }
+
+    #[test]
+    fn search_keys_never_cross_an_untrusted_origin() {
+        let p = services();
+        let mut profile = ask_profile(&p, "").unwrap();
+        assert!(search_support(&profile).reuse_key);
+        assert!(search_support(&profile).builtin);
+        profile.provider = "deepseek".into();
+        for origin in [
+            "https://api.deepseek.com.example.org",
+            "http://api.deepseek.com",
+            "https://api.deepseek.com:8443",
+            "https://api.deepseek.com@proxy.example",
+        ] {
+            profile.api_url = origin.into();
+            assert!(!search_support(&profile).reuse_key);
+        }
+    }
+
+    #[test]
+    fn windows_metadata_matches_substrings_unless_known_process_takes_precedence() {
+        let mut app = AppMatch {
+            process: "browser.exe",
+            window_class: "Chrome_WidgetWin_1",
+            automation_id: "ComposeMessage",
+            ..Default::default()
+        };
+        let by_class = json!({"enabled":true,"matcher":{"windowClasses":[" WidgetWin "]}});
+        let by_control = json!({"enabled":true,"matcher":{"automationIds":["COMPOSE"]}});
+        assert!(matches_app(&by_class, &app));
+        assert!(matches_app(&by_control, &app));
+        let named = json!({"enabled":true,"matcher":{
+            "processNames":["mail.exe"], "windowClasses":["WidgetWin"], "automationIds":["Compose"]
+        }});
+        assert!(!matches_app(&named, &app));
+        app.process = "";
+        assert!(matches_app(&named, &app));
+        app.bundle_id = "org.example.browser";
+        assert!(!matches_app(&named, &app));
+        app.automation_id = "";
+        assert!(!matches_app(&by_control, &app));
+        assert!(matches_app(&by_class, &app));
+    }
+
+    #[test]
+    fn bundle_ids_disambiguate_electron_apps_and_preserve_executable_matching() {
+        let rule = json!({"enabled":true,"matcher":{"processNames":["Code.exe","com.microsoft.VSCode"],"windowTitleIncludes":["code"]}});
+        let matches = |process, bundle_id, title| {
+            matches_app(
+                &rule,
+                &AppMatch {
+                    process,
+                    bundle_id,
+                    title,
+                    ..Default::default()
+                },
+            )
+        };
+        assert!(matches("Electron", "com.microsoft.vscode", ""));
+        assert!(matches("", "com.microsoft.VSCode", ""));
+        assert!(matches("CODE.EXE", "", ""));
+        assert!(!matches("Electron", "com.example.Editor", "code"));
+        assert!(!matches("", "com.example.Editor", "code"));
+        assert!(matches("", "", "code"));
+    }
+
+    #[test]
+    fn cleanup_uses_only_positive_voice_time() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../fixtures/cleanup.json")).unwrap();
+        let mut p = Preferences {
+            ai_enabled: true,
+            ..Default::default()
+        };
+        let plan = Plan::new(&p, "dictate", None);
+        for row in cases {
+            p.ai_min_duration_sec = row["minSec"].as_f64().unwrap();
+            let n = row["voicedMs"].as_u64().map(|ms| ms as usize * 16);
+            assert_eq!(
+                plan.skip(&p, n, false).is_none(),
+                row["cleanup"],
+                "{}",
+                row["case"]
+            );
+        }
+        for action in ["ask", "translate"] {
+            assert!(Plan::new(&p, action, None).skip(&p, None, true).is_none())
+        }
+        assert_eq!(plan.skip(&p, Some(90_000), true), Some("integrated_asr"));
+    }
+    #[test]
+    fn hotwords_are_deduplicated_and_injection_opt_in() {
+        let mut p = Preferences::default();
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"g","words":["TerraX"," TerraX "]}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        let a = Plan::new(&p, "dictate", None);
+        assert_eq!(a.words, ["TerraX"]);
+        assert!(!a.prompt.contains("TerraX"));
+        p.extra.insert("injectHotwordsToPrompt".into(), true.into());
+        assert!(Plan::new(&p, "dictate", None).prompt.contains("TerraX"));
+        let r = json!({"enabled":true,"matcher":{"processNames":["teams.exe"],"windowTitleIncludes":["teams"]}});
+        let mut app = AppMatch {
+            process: "Outlook.exe",
+            title: "Teams",
+            ..Default::default()
+        };
+        assert!(!matches_app(&r, &app));
+        app.process = "TEAMS.exe";
+        app.title = "";
+        assert!(matches_app(&r, &app));
+    }
+}

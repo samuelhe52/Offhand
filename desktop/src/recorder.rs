@@ -1,0 +1,958 @@
+use crate::{
+    delivery::{timeout, Outcome, Permit, GRACE},
+    panel::View,
+    pipeline::{Job, ResultText},
+    policy::Plan,
+    preferences::Preferences,
+    recognition::Session,
+    store::Record,
+    State,
+};
+use sayit_input::{Event as InputEvent, Stream};
+use sayit_keys::{Edge, Event as Key};
+use sayit_platform::{self as platform, Insertion, OutputMute, Target};
+use std::{
+    collections::BTreeMap,
+    mem,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
+        Arc, OnceLock,
+    },
+    thread,
+    time::{Duration, Instant, SystemTime},
+};
+use tauri::{AppHandle, Emitter, Manager};
+
+const LIMIT: usize = 300 * 16_000;
+const MINIMUM: usize = 8_000;
+
+type Turn = u64;
+
+pub enum Message {
+    Key(Key),
+    Opened(Turn, Result<Box<Capture>, String>),
+    Final(Turn, Result<ResultText, String>),
+    Caption(Turn, String),
+    Writing(Turn),
+    Inserted(Turn, bool),
+    Control(Turn, Key),
+    Copied(Turn),
+    Exit(Sender<()>),
+}
+
+struct Request {
+    prefs: Arc<Preferences>,
+    action: &'static str,
+    hold: bool,
+    lease: Option<sayit_speech::Lease>,
+    _guard: tokio::sync::OwnedRwLockReadGuard<()>,
+}
+
+pub struct Capture {
+    request: Request,
+    target: Option<Target>,
+    input: Option<Stream>,
+    session: Session,
+    output: Option<OutputMute>,
+    mute_at: Option<Instant>,
+    rx: Receiver<InputEvent>,
+    started: Instant,
+    last_audio: Instant,
+    samples: Vec<i16>,
+    level: f32,
+    zeros: usize,
+}
+
+fn mute_delay(mute: bool, cue: bool) -> Option<Duration> {
+    mute.then_some(if cue {
+        Duration::from_millis(300)
+    } else {
+        Duration::ZERO
+    })
+}
+
+impl Capture {
+    fn target_read(p: &Preferences, action: &str) -> platform::TextRead {
+        // Translation can replace a selection. Compare it locally even though
+        // the provider must receive only the dictated words.
+        if action == "translate" {
+            platform::TextRead::Selection
+        } else {
+            crate::policy::text_read(p, action)
+        }
+    }
+    fn target(request: &Request) -> Option<Target> {
+        platform::target(Self::target_read(&request.prefs, request.action)).ok()
+    }
+    fn open(
+        request: Request,
+        target: Option<Target>,
+        cancel: Arc<AtomicBool>,
+        session: Session,
+    ) -> Result<Box<Self>, String> {
+        let p = &request.prefs;
+        let (tx, rx) = mpsc::channel();
+        let input = sayit_input::open_while(&p.selected_mic, p.mic_noise_suppression, tx, || {
+            !cancel.load(Ordering::Acquire)
+        })?;
+        let now = Instant::now();
+        Ok(Box::new(Self {
+            request,
+            target,
+            input: Some(input),
+            session,
+            output: None,
+            mute_at: None,
+            rx,
+            started: now,
+            last_audio: now,
+            samples: Vec::with_capacity(32_000),
+            level: 0.,
+            zeros: 0,
+        }))
+    }
+    fn drain(&mut self) -> Result<(), String> {
+        loop {
+            let data = match self.rx.try_recv() {
+                Ok(InputEvent::Fault(e)) => return Err(e),
+                Ok(InputEvent::Samples(data)) => data,
+                Err(mpsc::TryRecvError::Disconnected) if self.input.is_some() => {
+                    return Err("Microphone disconnected".into())
+                }
+                Err(_) => break,
+            };
+            if data.is_empty() {
+                continue;
+            }
+            if self.samples.is_empty() && self.input.is_some() {
+                let p = &self.request.prefs;
+                if p.ready_sound_enabled {
+                    platform::ready()
+                }
+                self.mute_at =
+                    mute_delay(p.mute_system_audio_while_recording, p.ready_sound_enabled)
+                        .map(|d| Instant::now() + d);
+            }
+            self.last_audio = Instant::now();
+            let len = data.len().min(LIMIT - self.samples.len());
+            let chunk = &data[..len];
+            let peak = chunk
+                .iter()
+                .map(|s| s.unsigned_abs())
+                .max()
+                .unwrap_or_default();
+            self.level = (self.level * 0.84).max((peak as f32 / 32768.).sqrt());
+            self.zeros = if peak == 0 { self.zeros + len } else { 0 };
+            self.samples.extend_from_slice(chunk);
+            self.session.push(&self.samples, self.samples.len() - len);
+            if self.samples.len() == LIMIT {
+                break;
+            }
+        }
+        Ok(())
+    }
+    fn close(&mut self) -> Result<(), String> {
+        drop(self.input.take());
+        drop(self.output.take());
+        self.drain()
+    }
+}
+
+pub(crate) const ANSWER_LIMIT: Duration = Duration::from_secs(100);
+
+// Worker timestamps keep a delayed accessibility probe or a suspended main
+// loop from changing which results count as on time.
+type Stamp = (Instant, SystemTime);
+pub(crate) struct TurnClock {
+    speech: Stamp,
+    answer: OnceLock<Stamp>,
+    arrival: OnceLock<Stamp>,
+}
+impl TurnClock {
+    pub(crate) fn new(budget: Duration) -> Self {
+        Self {
+            speech: (Instant::now() + budget, SystemTime::now() + budget),
+            answer: OnceLock::new(),
+            arrival: OnceLock::new(),
+        }
+    }
+    pub(crate) fn deadline(&self) -> Stamp {
+        self.answer.get().copied().unwrap_or(self.speech)
+    }
+    pub(crate) fn begin_answer(&self) -> Result<(), String> {
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        if now >= self.speech.0 + GRACE || wall >= self.speech.1 + GRACE {
+            return Err("processing_timeout".into());
+        }
+        self.answer
+            .set((now + ANSWER_LIMIT, wall + ANSWER_LIMIT))
+            .expect("one answer per turn");
+        Ok(())
+    }
+}
+
+struct Pending {
+    request: Request,
+    target: Option<Target>,
+    original: Record,
+    archived: bool,
+    cancel: tokio_util::sync::CancellationToken,
+    clock: Arc<TurnClock>,
+}
+
+#[derive(PartialEq, Debug)]
+enum Disposition {
+    Deliver,
+    ArchiveOnly,
+    Timeout,
+}
+
+impl Pending {
+    fn disposition(&self, active: bool, now: Instant) -> Disposition {
+        let (now, wall) = self
+            .clock
+            .arrival
+            .get()
+            .copied()
+            .unwrap_or_else(|| (now, SystemTime::now()));
+        let (grace_at, wall_grace) = self.clock.deadline();
+        if now >= grace_at + GRACE || wall >= wall_grace + GRACE {
+            Disposition::Timeout
+        } else if active {
+            Disposition::Deliver
+        } else {
+            Disposition::ArchiveOnly
+        }
+    }
+}
+
+struct Delivery {
+    permit: Arc<Permit>,
+    text: String,
+    show_card: bool,
+}
+
+enum Phase {
+    Idle,
+    Opening(bool),
+    Recording(Box<Capture>),
+    Processing,
+    Grace,
+    Inserting(Delivery),
+    Feedback(Option<Instant>),
+}
+
+#[derive(PartialEq, Debug)]
+enum Gesture {
+    Start,
+    Stop,
+    Cancel,
+    Ignore,
+}
+
+fn gesture(phase: &Phase, key: &Key) -> Gesture {
+    use Gesture::*;
+    let name = key.action.as_str();
+    if matches!(name, "cancel" | "dismiss") {
+        return Cancel;
+    }
+    let release = name == "hold" && key.edge == Edge::Up;
+    let toggle = matches!(name, "toggle" | "ask" | "translate") && key.edge == Edge::Down;
+    match phase {
+        Phase::Recording(c)
+            if name == "stop" || (if c.request.hold { release } else { toggle }) =>
+        {
+            Stop
+        }
+        Phase::Opening(held) if name == "stop" || (if *held { release } else { toggle }) => Cancel,
+        Phase::Idle | Phase::Grace | Phase::Feedback(_) | Phase::Inserting(_)
+            if toggle || (name == "hold" && key.edge == Edge::Down) =>
+        {
+            Start
+        }
+        _ => Ignore,
+    }
+}
+
+struct Driver {
+    app: AppHandle,
+    tx: Sender<Message>,
+    phase: Phase,
+    pending: BTreeMap<Turn, Pending>,
+    view: View,
+    last_display: Instant,
+    last_tick: SystemTime,
+    opening: Arc<AtomicBool>,
+}
+
+pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
+    thread::spawn(move || {
+        let mut driver = Driver {
+            app,
+            tx,
+            phase: Phase::Idle,
+            pending: BTreeMap::new(),
+            view: View {
+                phase: "idle",
+                ..View::default()
+            },
+            last_display: Instant::now(),
+            last_tick: SystemTime::now(),
+            opening: Arc::default(),
+        };
+        loop {
+            let delay = match driver.phase {
+                Phase::Recording(_) => Duration::from_millis(16),
+                Phase::Idle | Phase::Feedback(None) if driver.pending.is_empty() => {
+                    Duration::from_secs(3600)
+                }
+                _ => Duration::from_millis(50),
+            };
+            let message = rx.recv_timeout(delay);
+            driver.tick();
+            match message {
+                Ok(Message::Exit(done)) => {
+                    if let Phase::Inserting(d) = &driver.phase {
+                        d.permit.revoke();
+                    }
+                    driver.opening.store(true, Ordering::Release);
+                    drop(driver);
+                    let _ = done.send(());
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Ok(Message::Control(turn, key)) => {
+                    if turn == driver.view.turn {
+                        driver.key(key)
+                    }
+                }
+                Ok(Message::Copied(turn)) => {
+                    if turn == driver.view.turn && matches!(driver.phase, Phase::Feedback(_)) {
+                        driver.phase =
+                            Phase::Feedback(Some(Instant::now() + Duration::from_millis(1500)));
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => (),
+                Ok(Message::Key(key)) => driver.key(key),
+                Ok(Message::Caption(id, s)) => {
+                    if id == driver.view.turn
+                        && matches!(driver.phase, Phase::Recording(_) | Phase::Processing)
+                    {
+                        driver.view.caption = s;
+                        if matches!(driver.phase, Phase::Processing) {
+                            driver.display("processing");
+                        }
+                    }
+                }
+                Ok(Message::Writing(id)) => {
+                    if id == driver.view.turn {
+                        if driver.view.action == "ask" && matches!(driver.phase, Phase::Grace) {
+                            driver.phase = Phase::Processing;
+                            driver.view.remaining = 0;
+                            driver.display("processing");
+                        } else if driver.view.action == "dictate"
+                            && matches!(driver.phase, Phase::Processing)
+                        {
+                            driver.view.detail = "ai".into();
+                            driver.display("processing");
+                        }
+                    }
+                }
+                Ok(Message::Opened(id, result))
+                    if id == driver.view.turn && matches!(driver.phase, Phase::Opening(_)) =>
+                {
+                    match result {
+                        Ok(c) => {
+                            driver.phase = Phase::Recording(c);
+                            driver.last_tick = SystemTime::now();
+                        }
+                        Err(e) => driver.fault(e),
+                    }
+                }
+                Ok(Message::Opened(..)) => (),
+                Ok(Message::Final(id, result)) => driver.complete(id, result),
+                Ok(Message::Inserted(id, ok)) if id == driver.view.turn => driver.inserted(ok),
+                Ok(Message::Inserted(..)) => (),
+            }
+        }
+    });
+}
+
+impl Driver {
+    fn display(&mut self, phase: &'static str) {
+        let state = self.app.state::<State>();
+        if self.view.phase != phase {
+            if let Some(listener) = state.keys.lock().unwrap().as_ref() {
+                listener.set_cancel_enabled(phase != "idle");
+                listener.set_copy_enabled(phase == "paste");
+            }
+            self.view.phase = phase;
+            state.busy.store(
+                matches!(
+                    phase,
+                    "preparing" | "recording" | "processing" | "grace" | "inserting"
+                ),
+                Ordering::Release,
+            );
+        }
+        state.panel.send(&self.app, self.view.clone());
+        self.last_display = Instant::now();
+    }
+    fn idle(&mut self) {
+        self.phase = Phase::Idle;
+        self.view.text.clear();
+        self.view.detail.clear();
+        self.view.caption.clear();
+        self.view.sources.clear();
+        self.view.remaining = 0;
+        self.view.level = 0.;
+        self.view.elapsed_ms = 0;
+        self.display("idle");
+    }
+    fn notice(&mut self, kind: &'static str, text: String, detail: String) {
+        self.phase = Phase::Feedback(if text.is_empty() {
+            Some(Instant::now() + Duration::from_secs(5))
+        } else {
+            None
+        });
+        self.view.text = text;
+        self.view.detail = detail;
+        self.display(kind);
+    }
+    fn fault(&mut self, detail: String) {
+        crate::reports::log(
+            &self.app,
+            "error",
+            if matches!(self.phase, Phase::Processing | Phase::Grace) {
+                "recognition_error"
+            } else {
+                "capture_error"
+            },
+        );
+        self.notice("error", String::new(), detail)
+    }
+    fn cancel(&mut self) {
+        self.opening.store(true, Ordering::Release);
+        if let Phase::Inserting(d) = &self.phase {
+            d.permit.revoke();
+        }
+        // Abandoning only during the grace period still lets a successful late final enter History.
+        if matches!(self.phase, Phase::Processing) {
+            if let Some(p) = self.pending.remove(&self.view.turn) {
+                p.cancel.cancel();
+                if p.archived {
+                    let _ = self.app.state::<State>().core.store.delete(&p.original.id);
+                    let _ = self.app.emit("history-changed", ());
+                }
+            }
+        }
+        self.idle();
+    }
+    fn key(&mut self, key: Key) {
+        if key.action == "copy" {
+            if key.edge == Edge::Down && self.view.phase == "paste" {
+                if let Err(err) =
+                    crate::copy_result(self.app.clone(), self.app.state::<State>(), self.view.turn)
+                {
+                    self.view.detail = err;
+                    self.display("paste");
+                }
+            }
+            return;
+        }
+        if let Some(id) = key.action.strip_prefix("preset:") {
+            if key.edge == Edge::Down {
+                if let Err(err) = crate::choose_preset(&self.app, id) {
+                    if matches!(self.phase, Phase::Idle) {
+                        self.fault(err);
+                    }
+                }
+            }
+            return;
+        }
+        if key.action == "toggle-ai" && key.edge == Edge::Down {
+            if let Err(err) = crate::toggle_ai(&self.app) {
+                if matches!(self.phase, Phase::Idle) {
+                    self.fault(err)
+                }
+            }
+            return;
+        }
+        match gesture(&self.phase, &key) {
+            Gesture::Ignore => (),
+            Gesture::Cancel => self.cancel(),
+            Gesture::Stop => self.stop(),
+            Gesture::Start => {
+                let Ok(guard) = self
+                    .app
+                    .state::<State>()
+                    .maintenance
+                    .clone()
+                    .try_read_owned()
+                else {
+                    return self.fault("Please finish the current operation first".into());
+                };
+                if let Phase::Inserting(d) = &self.phase {
+                    d.permit.revoke();
+                }
+                let (prefs, lease) = match self.app.state::<State>().recognition_settings() {
+                    Ok((p, lease)) => (Arc::new(p), lease),
+                    Err(e) => return self.fault(e),
+                };
+                let action = match key.action.as_str() {
+                    "ask" => "ask",
+                    "translate" => "translate",
+                    _ => "dictate",
+                };
+                let id = self.view.turn + 1;
+                self.view = View {
+                    turn: id,
+                    action,
+                    locale: prefs.locale.clone(),
+                    theme: prefs.theme.clone(),
+                    detail: if action == "translate" { prefs.text("translate.targetLanguage","en").into() } else {String::new()},
+                    wave: prefs.text("overlayWaveTheme","black-rainbow").into(),
+                    width: prefs.text("overlayWidth","short").into(),
+                    custom: prefs.extra.get("overlayWaveCustom").cloned().unwrap_or_else(||serde_json::json!({"mode":"gradient","from":"#60a5fa","to":"#e879f9"})),
+                    show_time: prefs.flag("overlayShowDuration",true),
+                    ..View::default()
+                };
+                let hold = key.action == "hold";
+                let request = Request {
+                    prefs,
+                    action,
+                    hold,
+                    lease,
+                    _guard: guard,
+                };
+                if let Err(e) = self
+                    .app
+                    .state::<State>()
+                    .core
+                    .models
+                    .ready_for_capture(&request.prefs)
+                {
+                    return self.fault(e);
+                }
+                self.opening = Arc::default();
+                self.phase = Phase::Opening(hold);
+                self.display("preparing");
+                let target = Capture::target(&request);
+                let plan = Plan::new(&request.prefs, action, target.as_ref());
+                let core = self.app.state::<State>().core.clone();
+                let session =
+                    match Session::new(&core, &request.prefs, plan, Some((self.tx.clone(), id))) {
+                        Ok(session) => session,
+                        Err(e) => return self.fault(e),
+                    };
+                let cancel = self.opening.clone();
+                let tx = self.tx.clone();
+                thread::spawn(move || {
+                    let _ = tx.send(Message::Opened(
+                        id,
+                        Capture::open(request, target, cancel, session),
+                    ));
+                });
+            }
+        }
+    }
+    fn tick(&mut self) {
+        let now = Instant::now();
+        let last = mem::replace(&mut self.last_tick, SystemTime::now());
+        if let Phase::Recording(c) = &mut self.phase {
+            if last.elapsed().is_ok_and(|d| d > Duration::from_secs(6)) {
+                self.notice("interrupted", String::new(), String::new());
+                return;
+            }
+            if let Err(err) = c.drain() {
+                return self.fault(err);
+            }
+            if c.mute_at.is_some_and(|at| now >= at) {
+                c.mute_at = None;
+                c.output = platform::mute_output().ok();
+            }
+            if c.last_audio.elapsed() >= Duration::from_secs(5) {
+                return self
+                    .fault("No microphone data. Check the input device and permissions.".into());
+            }
+            if c.zeros >= 48_000 {
+                if c.input
+                    .as_ref()
+                    .and_then(|s| s.device_id.as_deref())
+                    .is_some_and(platform::input_muted)
+                {
+                    return self.notice("muted", String::new(), String::new());
+                }
+                c.zeros = 32_000;
+            }
+            if c.started.elapsed() >= Duration::from_secs(300) || c.samples.len() >= LIMIT {
+                return self.stop();
+            }
+            if !c.samples.is_empty() && self.last_display.elapsed() >= Duration::from_millis(45) {
+                self.view.elapsed_ms = c.started.elapsed().as_millis() as u64;
+                self.view.level = c.level;
+                self.display("recording");
+            }
+        }
+        match &self.phase {
+            Phase::Processing
+                if self.pending.get(&self.view.turn).is_some_and(|p| {
+                    let (grace_at, wall_grace) = p.clock.deadline();
+                    now >= grace_at || SystemTime::now() >= wall_grace
+                }) =>
+            {
+                self.phase = Phase::Grace;
+                self.view.remaining = GRACE.as_secs();
+                self.display("grace");
+            }
+            Phase::Grace => {
+                if let Some(p) = self.pending.get(&self.view.turn) {
+                    let (grace_at, wall_grace) = p.clock.deadline();
+                    let remaining = (grace_at + GRACE)
+                        .saturating_duration_since(now)
+                        .min(
+                            (wall_grace + GRACE)
+                                .duration_since(SystemTime::now())
+                                .unwrap_or_default(),
+                        )
+                        .as_millis()
+                        .div_ceil(1000) as u64;
+                    if remaining != self.view.remaining {
+                        self.view.remaining = remaining;
+                        self.display("grace");
+                    }
+                }
+            }
+            Phase::Inserting(d) if d.permit.expired(now) => self.inserted(false),
+            Phase::Feedback(Some(until)) if now >= *until => self.idle(),
+            _ => (),
+        }
+        while let Some((&id, _)) = self
+            .pending
+            .iter()
+            .find(|(_, item)| item.disposition(false, now) == Disposition::Timeout)
+        {
+            self.complete(id, Err("processing_timeout".into()));
+        }
+    }
+    fn stop(&mut self) {
+        let Phase::Recording(mut capture) = mem::replace(&mut self.phase, Phase::Idle) else {
+            return;
+        };
+        let hold_ms = capture.started.elapsed().as_millis() as u64;
+        if let Err(err) = capture.close() {
+            return self.fault(err);
+        }
+        let count = capture.samples.len();
+        if count < MINIMUM {
+            return self.idle();
+        }
+        self.phase = Phase::Processing;
+        self.display("processing");
+        let core = self.app.state::<State>().core.clone();
+        let prefs = capture.request.prefs.clone();
+        let mut record = Record::new(&prefs, count, capture.request.action);
+        let stored = core.store.begin(&prefs, &mut record, &capture.samples);
+        let archived = prefs.history_enabled && stored.is_ok();
+        if stored.is_err() {
+            crate::reports::log(&self.app, "error", "storage_error");
+            let _ = self
+                .app
+                .emit_to("main", "storage-error", "Could not save this recording");
+        }
+        if archived {
+            let _ = self.app.emit_to("main", "history-changed", ());
+        }
+        let id = self.view.turn;
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let clock = Arc::new(TurnClock::new(timeout(count, &prefs.work_mode)));
+        let job = Job {
+            prefs,
+            samples: capture.samples,
+            hold_ms: Some(hold_ms),
+            session: capture.session,
+            record: record.clone(),
+            cancel: cancel.clone(),
+            lease: capture.request.lease.take(),
+        };
+        self.pending.insert(
+            id,
+            Pending {
+                request: capture.request,
+                target: capture.target,
+                original: record,
+                archived,
+                cancel,
+                clock: clock.clone(),
+            },
+        );
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = job.run_until(&core, Some(&clock));
+            let _ = clock.arrival.set((Instant::now(), SystemTime::now()));
+            let _ = tx.send(Message::Final(id, result));
+        });
+    }
+    fn complete(&mut self, id: Turn, result: Result<ResultText, String>) {
+        // Removing the pending entry settles it exactly once, including timeouts and duplicates.
+        let Some(mut p) = self.pending.remove(&id) else {
+            return;
+        };
+        let active = self.view.turn == id && matches!(self.phase, Phase::Processing | Phase::Grace);
+        let decision = p.disposition(active, Instant::now());
+        let result = if decision == Disposition::Timeout {
+            p.cancel.cancel();
+            Err("processing_timeout".into())
+        } else {
+            result
+        };
+        if let Ok(r) = &result {
+            if r.record.meta.get("aiStatus").is_some_and(|v| v == "failed") {
+                crate::reports::log(&self.app, "warn", "ai_error");
+            }
+            if let Some(available) = r
+                .record
+                .meta
+                .get("serverAiAvailable")
+                .and_then(|v| v.as_bool())
+            {
+                let _ = crate::services::availability(&self.app, &p.request.prefs, available);
+            }
+        }
+        if let Err(e) = &result {
+            p.original.status = if decision == Disposition::Timeout {
+                "processing_timeout"
+            } else {
+                "failed"
+            }
+            .into();
+            p.original.meta.insert("error".into(), e.clone().into());
+        }
+        if p.archived {
+            let record = result.as_ref().map(|r| &r.record).unwrap_or(&p.original);
+            if self.app.state::<State>().core.store.finish(record).is_err() {
+                let _ = self
+                    .app
+                    .emit_to("main", "storage-error", "Could not save the result");
+            }
+            let _ = self.app.emit_to("main", "history-changed", ());
+        }
+        if !active {
+            return;
+        }
+        let final_text = match result {
+            Err(_) if decision == Disposition::Timeout => {
+                crate::reports::log(&self.app, "warn", "timeout");
+                return self.notice("timeout", String::new(), String::new());
+            }
+            Err(err) => return self.fault(err),
+            Ok(r) if r.text.is_empty() => {
+                return self.notice("empty", String::new(), String::new())
+            }
+            Ok(r) if r.record.status == "translation_error" => {
+                let msg = if r
+                    .record
+                    .meta
+                    .get("aiReason")
+                    .is_some_and(|s| s == "not_configured")
+                {
+                    "translate_no_ai"
+                } else {
+                    "translate_failed"
+                };
+                return self.notice("translation_error", r.text, msg.into());
+            }
+            Ok(r) if r.record.status == "ask_error" => {
+                return self.fault(
+                    if r.record
+                        .meta
+                        .get("aiReason")
+                        .is_some_and(|s| s == "not_configured")
+                    {
+                        "ask_no_ai"
+                    } else {
+                        "Could not get an answer"
+                    }
+                    .into(),
+                )
+            }
+            Ok(r) if r.record.status == "selection_error" => {
+                return self.notice("paste", r.text, "selection_error".into())
+            }
+            Ok(r) if p.request.action == "ask" => {
+                self.view.sources = r.sources;
+                return self.notice("answer", r.text, r.record.asr_text);
+            }
+            Ok(r) => r.text,
+        };
+        let permit = Arc::new(Permit::new(Instant::now()));
+        self.phase = Phase::Inserting(Delivery {
+            permit: permit.clone(),
+            text: final_text.clone(),
+            show_card: p.request.prefs.show_transcript_on_failure,
+        });
+        let Some(target) = p.target else {
+            return self.inserted(false);
+        };
+        self.display("inserting");
+        let protect = p.request.prefs.protect_clipboard;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = platform::insert(
+                &target,
+                &final_text,
+                protect,
+                || permit.begin(),
+                || permit.claim(),
+            );
+            let _ = tx.send(Message::Inserted(
+                id,
+                matches!(result, Ok(Insertion::Confirmed)),
+            ));
+        });
+    }
+    fn inserted(&mut self, confirmed: bool) {
+        if !matches!(self.phase, Phase::Inserting(_)) {
+            return;
+        }
+        let Phase::Inserting(d) = mem::replace(&mut self.phase, Phase::Idle) else {
+            unreachable!()
+        };
+        if !confirmed {
+            crate::reports::log(&self.app, "warn", "paste_failed");
+        }
+        match d.permit.finish(confirmed, d.show_card) {
+            Outcome::Silent => self.idle(),
+            Outcome::Card => self.notice("paste", d.text, String::new()),
+            Outcome::Bell => {
+                self.idle();
+                platform::bell()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn key(name: &str, edge: Edge) -> Key {
+        Key {
+            action: name.into(),
+            edge,
+        }
+    }
+    #[test]
+    fn translation_compares_the_local_selection_without_granting_provider_access() {
+        let p = Preferences {
+            ai_enabled: true,
+            context_aware_writing_enabled: true,
+            ..Preferences::default()
+        };
+        assert_eq!(
+            Capture::target_read(&p, "translate"),
+            platform::TextRead::Selection
+        );
+        assert_eq!(
+            crate::policy::text_read(&p, "translate"),
+            platform::TextRead::None
+        );
+    }
+
+    #[test]
+    fn ready_cue_gets_time_to_play_before_muting_output() {
+        assert_eq!(mute_delay(true, true), Some(Duration::from_millis(300)));
+        assert_eq!(mute_delay(true, false), Some(Duration::ZERO));
+        assert_eq!(mute_delay(false, true), None);
+    }
+    #[test]
+    fn hold_and_toggle_do_not_steal_the_other_recording() {
+        assert_eq!(
+            gesture(&Phase::Idle, &key("hold", Edge::Up)),
+            Gesture::Ignore
+        );
+        for hold in [false, true] {
+            let phase = Phase::Opening(hold);
+            assert_eq!(
+                gesture(&phase, &key("hold", Edge::Up)),
+                if hold {
+                    Gesture::Cancel
+                } else {
+                    Gesture::Ignore
+                }
+            );
+            assert_eq!(
+                gesture(&phase, &key("toggle", Edge::Down)),
+                if hold {
+                    Gesture::Ignore
+                } else {
+                    Gesture::Cancel
+                }
+            );
+            assert_eq!(gesture(&phase, &key("cancel", Edge::Down)), Gesture::Cancel);
+        }
+        assert_eq!(
+            gesture(&Phase::Processing, &key("toggle", Edge::Down)),
+            Gesture::Ignore
+        );
+        assert_eq!(
+            gesture(&Phase::Grace, &key("toggle", Edge::Down)),
+            Gesture::Start
+        );
+    }
+    #[test]
+    fn a_late_result_can_be_kept_without_permission_to_paste() {
+        let clock = Arc::new(TurnClock::new(Duration::ZERO));
+        let grace_at = clock.speech.0;
+        let pending = Pending {
+            clock,
+            cancel: tokio_util::sync::CancellationToken::new(),
+            archived: true,
+            original: Record::default(),
+            target: None,
+            request: Request {
+                prefs: Arc::default(),
+                action: "dictate",
+                hold: false,
+                lease: None,
+                _guard: Arc::new(tokio::sync::RwLock::new(()))
+                    .try_read_owned()
+                    .unwrap(),
+            },
+        };
+        let mut book = BTreeMap::from([(1, pending)]);
+        let mut turn = book.remove(&1).unwrap();
+        assert_eq!(
+            turn.disposition(true, grace_at + Duration::from_secs(14)),
+            Disposition::Deliver
+        );
+        assert_eq!(turn.disposition(false, grace_at), Disposition::ArchiveOnly);
+        assert_eq!(
+            turn.disposition(true, grace_at + GRACE),
+            Disposition::Timeout
+        );
+        Arc::get_mut(&mut turn.clock).unwrap().speech.1 = SystemTime::now() - GRACE;
+        assert!(turn.clock.begin_answer().is_err());
+        assert_eq!(turn.disposition(true, grace_at), Disposition::Timeout);
+        // The worker reported its result before the cutoff. Another turn's
+        // accessibility provider blocked this queue until after it expired.
+        turn.clock.arrival.set(turn.clock.speech).unwrap();
+        assert_eq!(
+            turn.disposition(false, grace_at + GRACE),
+            Disposition::ArchiveOnly
+        );
+        assert!(book.remove(&1).is_none());
+
+        turn.request.action = "ask";
+        turn.clock = Arc::new(TurnClock::new(Duration::ZERO));
+        turn.clock.begin_answer().unwrap();
+        assert_eq!(
+            turn.disposition(true, grace_at + Duration::from_secs(50)),
+            Disposition::Deliver
+        );
+        assert_eq!(
+            turn.disposition(true, turn.clock.deadline().0 + GRACE),
+            Disposition::Timeout
+        );
+    }
+}
