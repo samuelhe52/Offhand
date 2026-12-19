@@ -25,6 +25,14 @@ npm start
 
 Grant microphone access. On macOS also grant the shortcut and Accessibility permissions shown in the app. Quit the original app or choose different shortcuts if both are installed.
 
+### Local macOS builds
+
+Run `make setup` once after cloning or when npm dependencies change. Use **`make install`** for everyday updates. It builds the optimized app, signs it with Developer ID Application, checks the signature and microphone entitlement, and checks the replacement against the installed app's signing requirement before quitting it. Finish dictation and close any result overlay first. The installer swaps the bundles in `/Applications` and launches the new copy.
+
+With one valid Developer ID Application certificate in Keychain, selection is automatic. If several are available, set `APPLE_SIGNING_IDENTITY` to the full certificate name or SHA-1 fingerprint. An ad hoc build cannot preserve its permission grants across code changes. If the installed copy is ad hoc, quit it and move it out of `/Applications` before the first signed install, then grant permissions again.
+
+Use `make release` to build without installing, `make verify` to check the installed app, and `make help` for development and test commands. Local builds skip timestamping and notarization. Use the tagged release procedure below for distribution.
+
 ### Speech recognition setup
 
 In **Voice engine** choose where the audio goes:
@@ -81,7 +89,7 @@ For HTTPS, set both `TLS_CERT_FILE` and `TLS_KEY_FILE`. Use host paths when runn
 
 `npm run build` and `npm run check:site` check the two interfaces. Run `cargo test --workspace` for the Rust checks. Model-backed checks require the paths named by their ignore messages. With the Python environment active, install `pytest` and `pytest-asyncio` and run `python -m pytest trial/tests`. See the [validation scope](docs-ai/013-compatibility/002-validation.md) and [design records](docs-ai/README.md).
 
-`npm run bundle` makes a local desktop build. Updates require SayIt Local’s signing key and GitHub release feed. Do not publish debug packages or private keys. Platform signing and notarization are separate from updater signatures.
+On macOS, use `make install` for local updates. Running `npm run bundle` directly bypasses the local signing and install checks. Updates through the GitHub release feed require SayIt Local’s signing key. Do not publish debug packages or private keys. Platform signing and notarization are separate from updater signatures.
 
 1. Use a clean checkout of the matching version tag. The versions in `desktop/Cargo.toml` and `desktop/tauri.conf.json` must match the tag. Set `SAYIT_SOURCE_REVISION` to the full commit ID and `SAYIT_UPDATE_PUBLIC_KEY` to the public key contents. Only signing hosts need `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. On macOS, set `APPLE_SIGNING_IDENTITY` to your Developer ID Application identity. Ad hoc signing is only for debug builds.
 2. Run `npm run release:build -- v0.3.0` on Apple silicon macOS and x64 Windows. Each build produces a directory containing `platform.json`, an updater package and its signature.
