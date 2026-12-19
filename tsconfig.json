@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["svelte", "vite/client"],
+    "strict": true, "isolatedModules": true, "noEmit": true,
+    "verbatimModuleSyntax": true, "skipLibCheck": true, "allowJs": true,
+    "resolveJsonModule": true
+  },
+  "include": ["ui/**/*.svelte", "ui/**/*.ts", "vite.config.ts"]
+}
