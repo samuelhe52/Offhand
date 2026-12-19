@@ -1,0 +1,227 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 79a485cbf50015fb4120a2b69ff725bec82fa600..275a96fe90c51b7428ea109c5e0be545c082a9cf 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,12 @@
+ 
+ ---
+ 
++## [未发布]
++
++### 修复
++- **macOS**：主窗口最小化或关闭后，按快捷键录音不再卡在准备中。
++- **macOS**：显示过结果卡片后，再次录音时悬浮窗不再落到程序坞上。
++
+ ## [0.2.7] - 2026-11-30
+ 
+ ### 新增
+diff --git a/client/src-tauri/src/main.rs b/client/src-tauri/src/main.rs
+index 5509e13d585b9fc6c6f2abd305d3a2c1fd1244a1..772033dd76c26411d1680be7a991b79feda70716 100644
+--- a/client/src-tauri/src/main.rs
++++ b/client/src-tauri/src/main.rs
+@@ -191,11 +191,15 @@ fn notify_storage_recovery(recovery: storage::StorageRecovery) {
+     let _ = text;
+ }
+ 
+-/// 主窗的图标和 WebView2 事件处理器（麦克风权限、证书、渲染进程崩溃）。
++/// 主窗的图标、录音配置和 WebView2 事件处理器。
+ /// 启动时和主窗被重建时都要走一遍。
+ fn prepare_main_window(app: &tauri::AppHandle, main_window: &tauri::WebviewWindow) {
+-    // macOS：没有 WebView2 那几个处理器；麦克风授权由 wry 的 WKUIDelegate 默认放行，
+-    // 后台节流在 tauri.macos.conf.json 里用 backgroundThrottling 关掉。
++    #[cfg(target_os = "macos")]
++    if let Err(error) = main_window.with_webview(|webview| unsafe {
++        crate::platform::macos::appkit::configure_background_capture(webview.inner());
++    }) {
++        log::warn!("[audio] Failed to configure background capture: {error}");
++    }
+     #[cfg(not(target_os = "windows"))]
+     let _ = app;
+     let ico_bytes = include_bytes!("../icons/icon.ico");
+diff --git a/client/src-tauri/src/platform/macos/appkit.rs b/client/src-tauri/src/platform/macos/appkit.rs
+index 64f6d62deb16ae09d1af3156ff3c0548ffff4878..be5fa6dfe95b51786ea4c6e9e1ff5cbbbd325fbb 100644
+--- a/client/src-tauri/src/platform/macos/appkit.rs
++++ b/client/src-tauri/src/platform/macos/appkit.rs
+@@ -341,6 +341,14 @@ pub unsafe fn configure_overlay_window(ns_window: *mut c_void) {
+     let _: () = msg_send![window, setCanHide: false];
+ }
+ 
++/// 一次更新无边框悬浮窗的位置和大小，保持底边不动。
++///
++/// # Safety
++/// `ns_window` 必须是有效的 NSWindow 指针，且在主线程调用。
++pub unsafe fn set_overlay_frame(ns_window: *mut c_void, frame: NSRect) {
++    let _: () = msg_send![ns_window as *mut AnyObject, setFrame: frame, display: true];
++}
++
+ /// 不激活本程序、不抢键盘焦点地把窗口放到最前（对应 Windows 的 SWP_NOACTIVATE）。
+ ///
+ /// # Safety
+@@ -433,6 +441,25 @@ pub fn disable_relaunch_on_login() {
+     });
+ }
+ 
++/// 录音跑在主窗。关闭后台节流只保证 JS 能运行，WebKit 仍会等页面可见才开始 getUserMedia。
++///
++/// # Safety
++/// `webview` 必须是主窗的 WKWebView 指针，且在主线程调用。
++pub unsafe fn configure_background_capture(webview: *mut c_void) {
++    let config: *mut AnyObject = msg_send![webview as *mut AnyObject, configuration];
++    let prefs: *mut AnyObject = msg_send![config, preferences];
++    let focus: bool = msg_send![prefs, respondsToSelector: objc2::sel!(_setGetUserMediaRequiresFocus:)];
++    let reprompt: bool = msg_send![prefs, respondsToSelector: objc2::sel!(_setInactiveMediaCaptureStreamRepromptIntervalInMinutes:)];
++    if !focus || !reprompt {
++        log::warn!("[audio] WebKit background capture preferences unavailable");
++        return;
++    }
++    let _: () = msg_send![prefs, _setGetUserMediaRequiresFocus: false];
++    // WebKit 复用上次授权时还会等窗口可见。停录即清掉这层缓存，让每次请求都走
++    // wry 的 WKUIDelegate；不改变 macOS 麦克风授权，也不在两次录音间保持开麦。
++    let _: () = msg_send![prefs, _setInactiveMediaCaptureStreamRepromptIntervalInMinutes: 0.0_f64];
++}
++
+ // ─── WKWebView 文字输入 ───
+ 
+ /// WebKit 的「智能引号」「智能破折号」开关在 NSUserDefaults 里的键名（见 WebKit 的 TextCheckerMac.mm）。
+diff --git a/client/src-tauri/src/window/mod.rs b/client/src-tauri/src/window/mod.rs
+index cb497674ef0be47fbebd09b6e03b9810a3e27e95..86798ca0e72f9b8be1c80b95b21a87e4ff8422dd 100644
+--- a/client/src-tauri/src/window/mod.rs
++++ b/client/src-tauri/src/window/mod.rs
+@@ -800,18 +800,17 @@ impl WindowState {
+         // macOS：各显示器缩放可以不同，物理像素不能跨屏比较，全程按逻辑坐标算。
+         #[cfg(target_os = "macos")]
+         {
+-            let bounds = macos_overlay_bounds(app, target_monitor.as_ref(), layout, base_width, css_zoom);
+-            let position_error = overlay.set_position(tauri::Position::Logical(
+-                tauri::LogicalPosition::new(bounds.0, bounds.1),
+-            )).err();
+-            let size_error = overlay.set_size(tauri::Size::Logical(
+-                tauri::LogicalSize::new(bounds.2, bounds.3),
+-            )).err();
+-            // 不调 set_always_on_top：它会把层级改回 NSFloatingWindowLevel，层级交给 reassert_overlay_topmost
+-            return match (position_error, size_error) {
+-                (None, None) => None,
+-                (position, size) => Some(format!("position={:?} size={:?}", position, size)),
+-            };
++            // 分开移动和缩放时，AppKit 可能按旧卡片的高度定位，缩回胶囊后底边就落进了程序坞。
++            let window = overlay.clone();
++            let design = layout.dimensions(base_width);
++            app.run_on_main_thread(move || {
++                use crate::platform::macos::appkit;
++                let Ok(ns_window) = window.ns_window() else { return; };
++                let areas = appkit::screen_areas();
++                if let Some(frame) = macos_overlay_frame(&areas, target_monitor.as_ref(), design, css_zoom) {
++                    unsafe { appkit::set_overlay_frame(ns_window, frame) };
++                }
++            }).err().map(|error| format!("{error:?}"))
+         }
+ 
+         #[cfg(not(target_os = "macos"))]
+@@ -1555,6 +1554,31 @@ mod tests {
+         assert!(y as i64 + height as i64 <= 1318, "bottom={}", y as i64 + height as i64);
+     }
+ 
++    #[cfg(target_os = "macos")]
++    #[test]
++    fn macos_card_and_pill_share_a_bottom_edge_above_the_dock() {
++        use crate::platform::macos::appkit::ScreenArea;
++        let areas = [
++            ScreenArea { frame: (0.0, 0.0, 1512.0, 982.0), visible: (0.0, 38.0, 1512.0, 865.0) },
++            ScreenArea { frame: (1512.0, -180.0, 1920.0, 1080.0), visible: (1512.0, -155.0, 1920.0, 995.0) },
++        ];
++        let external = MonitorBounds {
++            left: 1600, top: -40, right: 2400, bottom: 640, source: "foreground_window".into(),
++        };
++        for target in [None, Some(&external)] {
++            let frame = |layout: OverlayLayout| {
++                super::macos_overlay_frame(&areas, target, layout.dimensions(200.0), 1.0).unwrap()
++            };
++            let card = frame(OverlayLayout::Fallback);
++            let pill = frame(OverlayLayout::Base);
++            assert_eq!(card.origin.y, pill.origin.y);
++            // Cocoa 的 y 从主屏底边向上量。副屏底边比主屏高 82 点。
++            let dock_top = if target.is_some() { 82.0 + 60.0 } else { 79.0 };
++            assert_eq!(pill.origin.y, dock_top + 72.0);
++            assert_eq!(pill.origin.x + pill.size.width / 2.0, if target.is_some() { 2472.0 } else { 756.0 });
++        }
++    }
++
+     /// macOS：按整屏矩形找可用区域；Tauri 物理像素取整带来的半个点误差也要能对上。
+     #[cfg(target_os = "macos")]
+     #[test]
+@@ -1833,55 +1857,37 @@ fn overlay_bounds_in_work_area(
+     (x as i32, y as i32, width as u32, height as u32)
+ }
+ 
+-/// macOS：在前台窗口所在显示器（取不到就用主显示器）的工作区底部居中放置，全程逻辑坐标。
+-///
+-/// `target` 是 context::capture_foreground_monitor 给的前台窗口矩形（逻辑点）。
+-/// Tauri 的显示器位置/尺寸是「逻辑点 × 该屏缩放」，各自除以自己的缩放就回到统一的逻辑坐标系。
++/// 前台窗口中心所在屏幕（默认主屏）的工作区，直接用 AppKit 逻辑点，避免混用不同屏幕的缩放。
+ #[cfg(target_os = "macos")]
+-fn macos_overlay_bounds(
+-    app: &AppHandle,
++fn macos_overlay_frame(
++    areas: &[crate::platform::macos::appkit::ScreenArea],
+     target: Option<&MonitorBounds>,
+-    layout: &OverlayLayout,
+-    base_width: f64,
++    design: (f64, f64),
+     css_zoom: f64,
+-) -> (f64, f64, f64, f64) {
+-    let monitors = app.available_monitors().unwrap_or_default();
+-    let logical_rect = |monitor: &tauri::Monitor| {
+-        let scale = monitor.scale_factor().max(0.1);
+-        let position = monitor.position();
+-        let size = monitor.size();
+-        (
+-            position.x as f64 / scale,
+-            position.y as f64 / scale,
+-            size.width as f64 / scale,
+-            size.height as f64 / scale,
+-        )
+-    };
+-    let by_target = target.and_then(|t| {
++) -> Option<objc2_foundation::NSRect> {
++    use objc2_foundation::{NSPoint, NSRect, NSSize};
++
++    let primary = areas.first()?;
++    let screen = target.and_then(|t| {
+         let cx = (t.left as f64 + t.right as f64) / 2.0;
+         let cy = (t.top as f64 + t.bottom as f64) / 2.0;
+-        monitors.iter().find(|monitor| {
+-            let (x, y, w, h) = logical_rect(monitor);
++        areas.iter().find(|area| {
++            let (x, y, w, h) = area.frame;
+             cx >= x && cx < x + w && cy >= y && cy < y + h
+         })
+-    });
+-    let primary = app.primary_monitor().ok().flatten();
+-    let Some(monitor) = by_target.or(primary.as_ref()) else {
+-        return calc_overlay_bounds(app, layout, base_width, css_zoom);
+-    };
+-    let scale = monitor.scale_factor().max(0.1);
+-    let work = macos_work_area(monitor);
+-    let left = work.position.x as f64 / scale;
+-    let top = work.position.y as f64 / scale;
+-    let right = left + work.size.width as f64 / scale;
+-    let bottom = top + work.size.height as f64 / scale;
++    }).unwrap_or(primary);
++    let (left, top, w, h) = screen.visible;
+     let (x, y, width, height) = overlay_bounds_in_work_area(
+-        (left.round() as i64, top.round() as i64, right.round() as i64, bottom.round() as i64),
++        (left.round() as i64, top.round() as i64, (left + w).round() as i64, (top + h).round() as i64),
+         1.0,
+-        layout.dimensions(base_width),
++        design,
+         css_zoom,
+     );
+-    (x as f64, y as f64, width as f64, height as f64)
++    // screen_areas 以主屏左上角为原点，NSWindow.setFrame 以主屏左下角为原点。
++    Some(NSRect::new(
++        NSPoint::new(x as f64, primary.frame.3 - y as f64 - height as f64),
++        NSSize::new(width as f64, height as f64),
++    ))
+ }
+ 
+ /// macOS：显示器工作区（去掉菜单栏和程序坞），单位与 Tauri 相同（逻辑点 × 该屏缩放）。

@@ -1,0 +1,10 @@
+[
+  {"case":"short command, long pause","totalMs":20000,"voicedMs":2000,"minSec":3,"legacy":true,"cleanup":false},
+  {"case":"same command, no pause","totalMs":2000,"voicedMs":2000,"minSec":3,"legacy":false,"cleanup":false},
+  {"case":"two bursts at threshold","totalMs":20000,"voicedMs":3000,"minSec":3,"legacy":true,"cleanup":true},
+  {"case":"one millisecond below","totalMs":5000,"voicedMs":2999,"minSec":3,"legacy":true,"cleanup":false},
+  {"case":"above threshold","totalMs":6000,"voicedMs":3400,"minSec":3,"legacy":true,"cleanup":true},
+  {"case":"no minimum, quiet words","totalMs":2100,"voicedMs":640,"minSec":0,"legacy":true,"cleanup":true},
+  {"case":"no minimum, silence","totalMs":5000,"voicedMs":0,"minSec":0,"legacy":true,"cleanup":false},
+  {"case":"detector unavailable","totalMs":5000,"voicedMs":null,"minSec":2,"legacy":true,"cleanup":false}
+]
