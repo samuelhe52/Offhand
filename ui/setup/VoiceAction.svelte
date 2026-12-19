@@ -1,6 +1,6 @@
 <script lang="ts">
   import {invoke} from '@tauri-apps/api/core'
-  import {Eye,EyeOff,Info} from '@lucide/svelte'
+  import {Eye,EyeOff,Info,X} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
   import type {AiProfile} from '../routes'
   import Shortcut from '../Shortcut.svelte'
@@ -29,8 +29,8 @@
   const builtin=$derived(app.library[action][p['ai.builtinPromptLanguage']==='en'?'en':'zh-CN'])
   const prompt=$derived(String(p[promptKey]??''))
   const mode=$derived(String(p['ask.searchMode']||'auto'))
-  const searchKey=$derived(String(p['ask.searchApiKey']??''))
-  let draft=$derived(searchKey)
+  const saved=$derived(p['ask.hasSearchApiKey']===true)
+  let draft=$state('')
   let reveal=$state(false)
   let testing=$state(false)
   let result=$state('')
@@ -52,10 +52,15 @@
       .catch(e=>{if(current)app.error(e)})
     return ()=>{current=false}
   })
-  const hasKey=$derived(!!draft.trim()||effective?.reuseKey)
+  const hasKey=$derived(!!draft.trim()||saved||effective?.reuseKey)
   const preview=$derived(mode==='off'?'Off':mode==='auto'?(effective?.builtin?'Builtin':hasKey?'AutoExternal':'None'):hasKey?'External':'NeedKey')
   let revision=0
   function reset(){revision++;result='';error=''}
+  async function saveKey(value:string){
+    const writing=draft
+    reset()
+    if(await app.save({'ask.searchApiKey':value}) && writing===draft){draft='';reveal=false}
+  }
   async function test(){
     reset()
     const run=revision
@@ -111,8 +116,12 @@
             <div>
               <label for="search-key">{l('voiceActions.search.keyLabel')}</label>
               <div class="actions key">
-                <input id="search-key" autocomplete="off" type={reveal?'text':'password'} placeholder={l('voiceActions.search.keyPlaceholder')} bind:value={draft} oninput={reset} onchange={()=>app.save({'ask.searchApiKey':draft.trim()})}/>
-                <button class="icon" aria-label={reveal?t('Hide key','隐藏密钥'):t('Show key','显示密钥')} onclick={()=>reveal=!reveal}>{#if reveal}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button>
+                <input id="search-key" autocomplete="off" type={reveal?'text':'password'} placeholder={saved?t('Key saved. Type to replace','密钥已保存，输入新密钥即可替换'):l('voiceActions.search.keyPlaceholder')} bind:value={draft} oninput={reset} onchange={()=>{if(draft.trim())void saveKey(draft.trim())}}/>
+                {#if saved&&!draft}
+                  <button class="icon" aria-label={t('Clear saved key','清除已保存的密钥')} title={t('Clear saved key','清除已保存的密钥')} onclick={()=>saveKey('')}><X size={15}/></button>
+                {:else}
+                  <button class="icon" aria-label={reveal?t('Hide key','隐藏密钥'):t('Show key','显示密钥')} onclick={()=>reveal=!reveal}>{#if reveal}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button>
+                {/if}
                 <button disabled={testing} onclick={test}>{l(testing?'voiceActions.search.testing':'voiceActions.search.test')}</button>
               </div>
               <small>{l('voiceActions.search.keyHint')} <button class="link" onclick={()=>invoke('open_link',{url:'https://platform.deepseek.com/api_keys'}).catch(app.error)}>{l('voiceActions.search.keyLink')}</button></small>

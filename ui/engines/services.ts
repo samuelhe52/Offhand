@@ -3,12 +3,13 @@ import { app } from '../desktop.svelte'
 import type { AiProfile, Model as RemoteModel, Profile } from '../routes'
 
 export type Kind = 'ai' | 'asr'
-export type Service = AiProfile | Profile
+export type Saved = {apiKeyRef?:string; otherKeyRef?:string; problem?:string|null}
+export type Service = (AiProfile | Profile) & Saved
 export type Check = { ok: boolean; at: number; latencyMs?: number; reason?: string; audioSec?: number; tested?: string }
 export type Result = { elapsedMs: number; text: string; route: string; model: string }
 
 export function test(kind: Kind | 'server' | 'local' | 'trial', language: string, profile?: Service, url?: string) {
-  return invoke<Result>('test_service', {kind, profile, url, language})
+  return invoke<Result>('test_service', {kind, profileId:profile?.id, url, language})
 }
 
 export function origin(value: string) {
@@ -72,21 +73,7 @@ export function recognitionModel(profile: Profile) {
   return models.find(m=>m.provider === first.provider && (m.id === profile.model || m.apiModel === profile.model)) ?? first
 }
 export function missing(profile: Service): string {
-  const l = app.l
-  if ('console' in profile) {
-    const model = recognitionModel(profile)
-    if (!model) return l('asr.err.unknownProvider')
-    if (model.provider === 'openai_compat') return profile.apiUrl.trim() ? '' : l('asrProvider.missingUrl')
-    if (model.provider === 'doubao' && profile.console === 'legacy') {
-      if (!profile.appId.trim()) return l('asrProvider.missingAppId')
-      if (!profile.apiKey.trim()) return l('asrProvider.missingAccessToken')
-    }
-    if (!profile.apiKey.trim()) return l('asrProvider.missingKey')
-    if (model.workspace && !profile.workspaceId.trim()) return l('asr.status.missingWorkspace')
-    return ''
-  }
-  const provider = app.catalog.ai.find(s=>s.id === profile.provider)
-  return provider && profile.apiUrl.trim() && profile.model.trim() && (provider.keyless || profile.apiKey.trim()) ? '' : l('ai.status.incompleteHint')
+  return profile.problem ? app.l(profile.problem) : ''
 }
 export function title(profile: Service) {
   if ('console' in profile) return profile.name || providerName('asr',recognitionModel(profile)?.provider ?? profile.provider)

@@ -14,12 +14,17 @@ export function destination(url:string) {
   return `${url.trim().replace(/\/+$/, '')}/SayIt-Local/`
 }
 
+export function hasSavedPassword(login:Login) {
+  const p = app.prefs!
+  return p['webdav.hasPassword'] === true && p['webdav.url'] === login.url && p['webdav.username'] === login.username
+}
+
 export function settings():Settings {
   const p = app.prefs!
   const text = (key:string) => String(p[`webdav.${key}`] ?? '')
-  const login = {url:text('url'), username:text('username'), password:text('password')}
+  const login = {url:text('url'), username:text('username'), password:''}
   const folder = text('confirmedFolder')
-  const confirmed = folder === destination(login.url) && text('confirmedUser') === login.username ? folder : null
+  const confirmed = hasSavedPassword(login) && folder === destination(login.url) && text('confirmedUser') === login.username ? folder : null
   return {login, confirmed, enabled:!!confirmed && p['webdav.enabled'] === true,
     history:p['webdav.includeHistory'] === true, audio:p['webdav.includeAudio'] === true,
     hours:Number(p['webdav.intervalHours'] ?? 24), keep:Number(p['webdav.keepCount'] ?? 5)}

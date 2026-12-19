@@ -17,11 +17,13 @@ use std::{
 use crate::{preferences::Preferences, store::message};
 
 #[derive(Serialize, Clone, Copy)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Weight {
     pub id: &'static str,
     pub name: &'static str,
     file: &'static str,
+    #[cfg_attr(test, ts(type = "number"))]
     bytes: u64,
     hash: &'static str,
     memory_mb: u16,
@@ -105,10 +107,12 @@ pub fn weight(id: &str) -> Result<Weight, String> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Model"))]
 pub struct Installed {
     #[serde(flatten)]
     pub weight: Weight,
     pub installed: bool,
+    #[cfg_attr(test, ts(type = "number"))]
     pub partial: u64,
 }
 

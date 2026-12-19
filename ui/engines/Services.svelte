@@ -20,7 +20,7 @@
   function status(profile:Service) {
     const problem=missing(profile), check=checks[profile.id]
     if (pending.includes(profile.id)) return {text:l(`${kind}.status.testing`), hint:l(`${kind}.status.testingHint`),tone:''}
-    if (problem) return {text:l(ai?'ai.status.incomplete':problem===l('asr.status.missingWorkspace')?'asr.status.missingWorkspace':'asr.status.needsSetup'),hint:problem,tone:'slow'}
+    if (problem) return {text:l(ai?'ai.status.incomplete':'asr.status.needsSetup'),hint:problem,tone:'slow'}
     if (!check) return {text:l(`${kind}.status.untested`),hint:l(`${kind}.status.untestedHint`),tone:''}
     const when=new Date(check.at).toLocaleString(), reason=check.reason || l('common.unknownReason')
     const stale=Date.now()-check.at>86400000
@@ -68,8 +68,9 @@
     else next.splice(index,1,...targets)
     const clear=index>=0 && !unchanged(profiles[index],first)?[first.id]:[]
     if(!await persist(next,index<0?first.id:active,clear))return false
-    const problem=missing(first)
-    if(run)void check(targets)
+    const saved=profiles.filter(profile=>targets.some(row=>row.id===profile.id))
+    const problem=missing(saved[0])
+    if(run)void check(saved)
     else if(!ai)feedback(problem?l('asr.msg.savedWithMissing',{missing:problem}):l('asr.msg.saved'),'',!!problem)
     else if(problem)feedback(l(first.model?'ai.msg.savedNoKey':'ai.msg.savedNoModel',{count:targets.length}),'',true)
     else feedback(l(targets.length===1?'ai.msg.savedOne':'ai.msg.savedCount',{count:targets.length}))

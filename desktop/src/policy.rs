@@ -67,13 +67,42 @@ fn saved_ai<'a>(p: &'a Preferences, id: &str) -> Option<&'a Value> {
     rows(p, "cloudAi.profiles").iter().find(|r| r["id"] == id)
 }
 
-fn configured(row: &Value) -> Option<AiProfile> {
+pub fn configured(row: &Value) -> Option<AiProfile> {
     let profile = AiProfile::deserialize(row).ok()?;
-    let service = sayit_routes::writing::services()
+    (!profile.model.trim().is_empty()
+        && (profile.provider != "openai_compat" || !profile.api_url.trim().is_empty())
+        && sayit_routes::writing::configured(&profile))
+    .then_some(profile)
+}
+
+pub fn speech_profile(row: &Value) -> Result<Profile, &'static str> {
+    let profile = Profile::deserialize(row).map_err(|_| "asr.err.unknownProvider")?;
+    let model = catalog::resolve(&profile).map_err(|_| "asr.err.unknownProvider")?;
+    let address = profile.api_url.trim();
+    if (model.provider == "openai_compat" || !address.is_empty())
+        && (!model.custom_url || !sayit_routes::files::valid_base_url(address))
+    {
+        return Err("asrProvider.missingUrl");
+    }
+    if model.provider == "doubao" && profile.console == "legacy" {
+        if profile.app_id.trim().is_empty() {
+            return Err("asrProvider.missingAppId");
+        }
+        if profile.api_key.trim().is_empty() {
+            return Err("asrProvider.missingAccessToken");
+        }
+    }
+    if model.provider != "openai_compat" && profile.api_key.trim().is_empty() {
+        return Err("asrProvider.missingKey");
+    }
+    Ok(profile)
+}
+
+pub fn service<'a>(p: &'a Preferences, collection: &str, id: &str) -> Result<&'a Value, String> {
+    rows(p, collection)
         .iter()
-        .find(|s| s.id == profile.provider)?;
-    (!profile.model.trim().is_empty() && (service.keyless || !profile.api_key.trim().is_empty()))
-        .then_some(profile)
+        .find(|r| !id.is_empty() && r["id"] == id)
+        .ok_or_else(|| "Select a saved service first. / 请先选择已保存的服务。".into())
 }
 
 pub fn ai(p: &Preferences, override_id: &str) -> Option<AiProfile> {
@@ -151,11 +180,9 @@ pub fn text_read(p: &Preferences, action: &str) -> TextRead {
 
 pub fn cloud(p: &Preferences, words: Vec<String>) -> Result<Cloud, String> {
     let id = p.text("cloudAsr.activeProfileId", "");
-    let row = rows(p, "cloudAsr.profiles")
-        .iter()
-        .find(|r| !id.is_empty() && r["id"] == id)
-        .ok_or("Select a speech service first")?;
-    let profile: Profile = serde_json::from_value(row.clone()).map_err(crate::store::message)?;
+    let row = service(p, "cloudAsr.profiles", id)?;
+    let profile = speech_profile(row)
+        .map_err(|_| "Complete the speech service settings first. / 请先补全语音识别服务设置。")?;
     cloud_profile(p, profile, words)
 }
 
@@ -171,6 +198,13 @@ pub fn cloud_profile(
         words,
         language: p.text("cloudAsr.language", "auto").into(),
     })
+}
+
+// The shared endpoint accepts a finished clip. Only realtime captions need
+// a regional workspace; do not change the underlying transport's identity.
+pub fn live_eligible(cloud: &Cloud) -> bool {
+    cloud.model.live
+        && (cloud.model.route != "qwen_realtime" || !cloud.profile.workspace_id.trim().is_empty())
 }
 
 #[derive(Default)]
@@ -438,6 +472,58 @@ mod tests {
             ]),
         );
         p
+    }
+
+    #[test]
+    fn editor_and_recognition_agree_on_incomplete_and_keyless_destinations() {
+        let mut p = Preferences::default();
+        p.extra
+            .insert("cloudAsr.activeProfileId".into(), json!("a"));
+        for (fields, problem) in [
+            (
+                json!({"provider":"openai_compat","apiUrl":"http://127.0.0.1:9000/v1"}),
+                None,
+            ),
+            (
+                json!({"provider":"openai_compat","apiUrl":"file:///tmp"}),
+                Some("asrProvider.missingUrl"),
+            ),
+            (
+                json!({"provider":"doubao","console":"legacy","appId":"12"}),
+                Some("asrProvider.missingAccessToken"),
+            ),
+            (
+                json!({"provider":"qwen","model":"qwen3-asr-flash-realtime","apiKey":"local"}),
+                None,
+            ),
+        ] {
+            let mut row = fields;
+            row["id"] = "a".into();
+            p.extra.insert("cloudAsr.profiles".into(), json!([row]));
+            assert_eq!(cloud(&p, vec![]).is_ok(), problem.is_none());
+            assert_eq!(
+                p.clone().visible().extra["cloudAsr.profiles"][0]["problem"],
+                json!(problem)
+            );
+        }
+        assert!(configured(
+            &json!({"provider":"openai_compat","model":"m","apiKey":"local","apiUrl":"invalid"})
+        )
+        .is_none());
+        let mut realtime = Profile {
+            provider: "qwen".into(),
+            model: "qwen3-asr-flash-realtime".into(),
+            ..Default::default()
+        };
+        let buffered = cloud_profile(&p, realtime.clone(), vec![]).unwrap();
+        assert!(
+            buffered.model.live,
+            "keep the route capability for buffered reporting"
+        );
+        assert!(!live_eligible(&buffered));
+        realtime.workspace_id = "team".into();
+        assert!(live_eligible(&cloud_profile(&p, realtime, vec![]).unwrap()));
+        assert!(configured(&json!({"provider":"ollama","model":"m"})).is_some());
     }
 
     #[test]

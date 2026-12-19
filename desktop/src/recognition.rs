@@ -133,7 +133,7 @@ impl Session {
             previous
         } else {
             if self.server.is_none()
-                && !(self.captions && self.cloud.as_ref().is_some_and(|c| c.model.live))
+                && !(self.captions && self.cloud.as_ref().is_some_and(policy::live_eligible))
             {
                 return;
             }

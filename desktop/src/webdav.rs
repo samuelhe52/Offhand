@@ -45,10 +45,38 @@ pub fn webdav_progress(window: WebviewWindow, app: AppHandle) -> Result<Option<P
 pub struct Login {
     url: String,
     username: String,
+    #[serde(default)]
     password: String,
 }
 
 impl Login {
+    // A blank field requests reuse, never a password for a new account. Compare
+    // the original inputs, not normalized URLs or the confirmed upload folder.
+    fn resolve_password(&mut self, prefs: &Preferences) -> Result<(), String> {
+        if self.password.is_empty() {
+            if self.url != prefs.text("webdav.url", "")
+                || self.username != prefs.text("webdav.username", "")
+            {
+                return Err("credentialsEmpty".into());
+            }
+            self.password = prefs.text("webdav.password", "").into();
+        }
+        Ok(())
+    }
+
+    async fn for_read(mut self, app: &AppHandle) -> Result<Self, String> {
+        if !self.password.is_empty() {
+            return Ok(self);
+        }
+        let core = app.state::<State>().core.clone();
+        spawn_blocking(move || {
+            self.resolve_password(&core.store.prefs()?)?;
+            Ok(self)
+        })
+        .await
+        .map_err(message)?
+    }
+
     fn validate(&self) -> Result<Url, String> {
         let dir = address::directory(&self.url)?;
         let user = self.username.trim();
@@ -117,7 +145,9 @@ impl Settings {
         Ok(())
     }
 
-    fn apply(&self, prefs: &mut Preferences) {
+    fn apply(mut self, prefs: &mut Preferences) -> Result<(), String> {
+        self.login.resolve_password(prefs)?;
+        self.validate(false)?;
         let user = self.login.username.trim();
         let url = self.login.url.trim();
         if prefs.text("webdav.url", "") != url || prefs.text("webdav.username", "") != user {
@@ -132,7 +162,7 @@ impl Settings {
         for (key, value) in [
             ("webdav.url", json!(url)),
             ("webdav.username", json!(user)),
-            ("webdav.password", json!(self.login.password)),
+            ("webdav.password", Value::String(self.login.password)),
             ("webdav.confirmedFolder", json!(self.confirmed)),
             (
                 "webdav.confirmedUser",
@@ -146,6 +176,7 @@ impl Settings {
         ] {
             prefs.extra.insert(key.into(), value);
         }
+        Ok(())
     }
 }
 
@@ -165,12 +196,15 @@ fn due(p: &Preferences, time: i64) -> bool {
         && (success == 0 || time.saturating_sub(success) >= hours * HOUR)
 }
 
-fn update(app: &AppHandle, change: impl FnOnce(&mut Preferences)) -> Result<(), String> {
+fn update(
+    app: &AppHandle,
+    change: impl FnOnce(&mut Preferences) -> Result<(), String>,
+) -> Result<(), String> {
     let state = app.state::<State>();
     let _guard = state.settings_lock.lock().unwrap();
     let old = state.core.store.prefs()?;
     let mut next = old.clone();
-    change(&mut next);
+    change(&mut next)?;
     crate::save(app, &old, &next)
 }
 
@@ -184,14 +218,15 @@ pub async fn webdav_configure(
     let service = app.state::<Service>();
     let _gate = service.gate.try_lock().map_err(|_| "busy")?;
     let _read = app.state::<State>().maintenance.clone().read_owned().await;
-    if let Some(config) = &settings {
-        config.validate(false)?
-    }
     let handle = app.clone();
     spawn_blocking(move || {
-        update(&handle, |prefs| match settings {
-            Some(config) => config.apply(prefs),
-            None => prefs.extra.retain(|key, _| !key.starts_with("webdav.")),
+        update(&handle, |prefs| {
+            if let Some(config) = settings {
+                config.apply(prefs)?;
+            } else {
+                prefs.extra.retain(|key, _| !key.starts_with("webdav."));
+            }
+            Ok(())
         })
     })
     .await
@@ -201,10 +236,14 @@ pub async fn webdav_configure(
 #[tauri::command]
 pub async fn webdav_list(
     window: WebviewWindow,
+    app: AppHandle,
     login: Login,
     local: bool,
 ) -> Result<Vec<listing::Entry>, String> {
     crate::main_only(&window)?;
+    let service = app.state::<Service>();
+    let _gate = service.gate.try_lock().map_err(|_| "busy")?;
+    let login = login.for_read(&app).await?;
     Remote::connect(&login)?.list(local).await
 }
 
@@ -229,6 +268,7 @@ pub async fn webdav_restore(
     crate::main_only(&window)?;
     let service = app.state::<Service>();
     let _gate = service.gate.try_lock().map_err(|_| "busy")?;
+    let login = login.for_read(&app).await?;
     let remote = Remote::connect(&login)?;
     let handle = app.clone();
     let (file, path) = spawn_blocking(move || temporary(&handle))
@@ -313,6 +353,7 @@ async fn run(app: &AppHandle, scheduled: bool) -> Result<(), String> {
             p.extra
                 .insert("webdav.lastAttemptAt".into(), pending["at"].clone());
             p.extra.insert("webdav.lastResult".into(), pending);
+            Ok(())
         })
     })
     .await
@@ -337,6 +378,7 @@ async fn run(app: &AppHandle, scheduled: bool) -> Result<(), String> {
                     .insert("webdav.lastBackupAt".into(), result["at"].clone());
             }
             p.extra.insert("webdav.lastResult".into(), result);
+            Ok(())
         })
     })
     .await;
@@ -409,6 +451,105 @@ mod tests {
         p.extra
             .insert("webdav.url".into(), json!("https://example.org/other/"));
         assert!(Settings::from_prefs(&p).validate(true).is_err());
+    }
+
+    fn saved_account() -> Preferences {
+        let mut p = Preferences::default();
+        p.extra
+            .insert("webdav.url".into(), json!("https://example.org/dav"));
+        p.extra.insert("webdav.username".into(), json!("Alice"));
+        p.extra.insert("webdav.password".into(), json!("saved"));
+        p
+    }
+
+    #[test]
+    fn even_an_explicit_folder_confirmation_cannot_move_a_saved_password() {
+        let mut p = saved_account();
+        for (url, user) in [
+            ("https://elsewhere.org/dav", "Alice"),
+            ("https://example.org/other", "Alice"),
+            ("https://example.org/dav/", "Alice"),
+            ("https://EXAMPLE.org/dav", "Alice"),
+            (" https://example.org/dav", "Alice"),
+            ("https://example.org/dav", "alice"),
+            ("https://example.org/dav", "Alice "),
+        ] {
+            let mut config = Settings::from_prefs(&p);
+            config.login = serde_json::from_value(json!({"url":url,"username":user})).unwrap();
+            config.confirmed = Some(config.login.destination());
+            config.enabled = true;
+            assert_eq!(
+                config.login.resolve_password(&p),
+                Err("credentialsEmpty".into())
+            );
+            assert_eq!(config.apply(&mut p), Err("credentialsEmpty".into()));
+            assert_eq!(p.text("webdav.url", ""), "https://example.org/dav");
+            assert_eq!(p.text("webdav.username", ""), "Alice");
+            assert_eq!(p.text("webdav.password", ""), "saved");
+        }
+    }
+
+    #[test]
+    fn read_only_reuse_does_not_enable_writes_or_persist_a_test_password() {
+        let mut p = saved_account();
+        let mut config = Settings::from_prefs(&p);
+        config.login.password.clear();
+        config.login.resolve_password(&p).unwrap();
+        assert_eq!(config.login.password, "saved");
+        config.login.password = " replacement ".into();
+        config.login.resolve_password(&p).unwrap();
+        assert_eq!(config.login.password, " replacement ");
+        assert_eq!(p.text("webdav.password", ""), "saved");
+        config.apply(&mut p).unwrap();
+        assert_eq!(p.text("webdav.password", ""), " replacement ");
+        assert_eq!(
+            Settings::from_prefs(&p).validate(true),
+            Err("unconfirmed".into())
+        );
+
+        let mut config = Settings::from_prefs(&p);
+        config.login.password.clear();
+        config.enabled = true;
+        assert_eq!(config.apply(&mut p), Err("unconfirmed".into()));
+        assert!(!p.flag("webdav.enabled", false));
+    }
+
+    #[test]
+    fn changing_accounts_requires_new_credentials_and_a_matching_destination() {
+        let mut p = saved_account();
+        let mut config = Settings::from_prefs(&p);
+        config.confirmed = Some(config.login.destination());
+        config.login.url = "https://other.example.org/dav".into();
+        config.login.username = "Bob".into();
+        config.login.password = "new".into();
+        assert_eq!(config.validate(false), Err("unconfirmed".into()));
+        config.confirmed = Some(config.login.destination());
+        config.apply(&mut p).unwrap();
+        let current = Settings::from_prefs(&p);
+        current.validate(true).unwrap();
+        assert_eq!(current.login.password, "new");
+        assert_eq!(current.login.username, "Bob");
+        assert_eq!(current.login.url, "https://other.example.org/dav");
+    }
+
+    #[test]
+    fn a_confirmed_schedule_keeps_the_current_password_not_a_stale_one() {
+        let mut p = saved_account();
+        let mut config = Settings::from_prefs(&p);
+        config.confirmed = Some(config.login.destination());
+        config.enabled = true;
+        config.login.password.clear();
+        config.apply(&mut p).unwrap();
+        let mut scheduled = Settings::from_prefs(&p);
+        scheduled.validate(true).unwrap();
+        assert_eq!(scheduled.login.password, "saved");
+        scheduled.login.password.clear();
+        p.extra.remove("webdav.password");
+        assert_eq!(scheduled.apply(&mut p), Err("credentialsEmpty".into()));
+        assert_eq!(
+            Settings::from_prefs(&p).validate(true),
+            Err("credentialsEmpty".into())
+        );
     }
 
     #[test]

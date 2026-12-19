@@ -29,6 +29,8 @@ In **AI providers**, add a service, choose a model, enter the API key and test t
 
 The minimum counts detected speech, not pauses. If cleanup fails, ordinary dictation still returns the recognized text. Setting the minimum to zero does not send silence for cleanup.
 
+Saved keys and WebDAV passwords are not shown again. You can replace them in Settings or the provider editor. If you change a provider address, enter the key again for the new destination.
+
 ## Moving from SayIt
 
 The original `v0.2.7` profile stays in place. Export a full ZIP from the original app for History and linked recordings, or a settings JSON for configuration only. In SayIt Local, open the backup controls in Settings, select the file and review the preview. An included History replaces the current History, even when empty. Recordings without a matching entry are saved separately. Recheck the microphone and shortcuts, download local models and configure a separate WebDAV destination before enabling uploads.

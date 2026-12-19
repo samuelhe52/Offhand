@@ -50,6 +50,7 @@ tar = "0.4"
 
 [dev-dependencies]
 tauri = { version="2.11", features= ["test"] }
+ts-rs = "11"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

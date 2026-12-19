@@ -3,7 +3,7 @@
   import {ExternalLink, Eye, EyeOff, Plus, X} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
   import type {Profile, AiService} from '../routes'
-  import {blurb, consoleUrl, missing, openLink, origin, platformName, providerHint, providerName, recognitionModel, type Service, type Kind} from './services'
+  import {blurb, consoleUrl, openLink, origin, platformName, providerHint, providerName, recognitionModel, type Saved, type Service, type Kind} from './services'
 
   let {kind, initial, profiles, active, close, submit}: {
     kind:Kind; initial?:Service; profiles:Service[]; active:string; close:()=>void;
@@ -34,7 +34,7 @@
 5. 检测到"第一/第二/首先/然后"等结构化表达时，输出为有序列表。
 约束：不添加原文没有的内容，不改变用户核心语义；不回答、解释、总结或续写文本中提到的问题。
 只输出精炼后的文本。`
-  function defaults(provider:string, id:string):Profile {
+  function defaults(provider:string, id:string):Profile & Saved {
     const service=asr ? undefined : app.catalog.ai.find(s=>s.id===provider)
     let previous:Service|undefined
     for (const saved of profiles) {
@@ -42,8 +42,8 @@
     }
     const credentials=previous && 'console' in previous ? previous : undefined
     return {id,provider,model:service?.models[0] ?? byProvider.get(provider)?.[0].id ?? '',
-      name:'',apiUrl:previous?.apiUrl ?? service?.url ?? '',apiKey:previous?.apiKey ?? '',console:credentials?.console ?? 'new',
-      otherKey:credentials?.otherKey ?? '',appId:credentials?.appId ?? '',workspaceId:credentials?.workspaceId ?? '',
+      name:'',apiUrl:previous?.apiUrl ?? service?.url ?? '',apiKey:'',apiKeyRef:previous?.apiKeyRef,console:credentials?.console ?? 'new',
+      otherKey:'',otherKeyRef:credentials?.otherKeyRef,appId:credentials?.appId ?? '',workspaceId:credentials?.workspaceId ?? '',
       protocol:'auto',omniPrompt:faithful}
   }
   function start() {
@@ -53,10 +53,10 @@
       return {...initial, provider:selected?.provider ?? provider, model:selected && selected.provider!=='openai_compat' ? selected.id : initial.model}
     }
     const fresh=defaults(provider, initial?.id ?? crypto.randomUUID())
-    return initial ? {...fresh,...initial} : fresh
+    return initial ? {...fresh,...initial,apiKeyRef:initial.apiKeyRef} : fresh
   }
   let draft=$state(untrack(start))
-  let reuse=$state(untrack(()=>!initial && !!draft.apiKey))
+  let reuse=$state(untrack(()=>!initial && !!draft.apiKeyRef))
   let models=$state<string[]>(untrack(()=>draft.model ? [draft.model] : []))
   let input=$state(''), error=$state(''), saving=$state(false), reveal=$state(false), workspaceVisible=$state(false)
   let dialog:HTMLDialogElement
@@ -88,19 +88,30 @@
   const display=$derived(providerName(kind,draft.provider))
   const platform=$derived(asr ? platformName(draft.provider) : display)
   const targets=$derived(input.trim() && !models.includes(input.trim()) ? [...models,input.trim()] : models)
-  const canTest=$derived(!asr && targets.length>0 && !missing({id:draft.id, provider:draft.provider, apiKey:draft.apiKey, apiUrl:draft.apiUrl.trim() || (optional ? ai?.url ?? '' : ''), model:targets[0]}))
+  const source=$derived(profiles.find(p=>draft.apiKeyRef && (p.apiKeyRef===draft.apiKeyRef || p.otherKeyRef===draft.apiKeyRef)
+    || draft.otherKeyRef && (p.apiKeyRef===draft.otherKeyRef || p.otherKeyRef===draft.otherKeyRef)))
+  const sourceSpace=$derived(source && 'console' in source && recognitionModel(source)?.workspace ? source.workspaceId.trim() : '')
+  const destinationSpace=$derived(option?.workspace ? draft.workspaceId.trim() : '')
+  const defaultAddress=$derived(!asr && optional ? ai?.url ?? '' : '')
+  const apiUrl=$derived(draft.apiUrl.trim() || defaultAddress)
+  // Keep the reference while editing the path. Rust resolves the final chat URL
+  // on Save, so equivalent URLs keep the key and a new endpoint cannot use it.
+  const sourceUrl=$derived(source?.apiUrl.trim() || defaultAddress)
+  const canReuse=$derived(source?.provider===draft.provider && sourceSpace===destinationSpace &&
+    (asr ? sourceUrl===apiUrl : origin(sourceUrl)===origin(apiUrl)))
+  const savedKey=$derived(canReuse ? draft.apiKeyRef : undefined)
+  const canTest=$derived(!asr && targets.length>0 && (ai?.keyless || !!savedKey || !!draft.apiKey.trim()))
   function add() {
     models=targets
     input=''
   }
   function changeProvider(provider:string) {
     draft=defaults(provider,draft.id)
-    models=[draft.model]; input=''; error=''; reuse=!!draft.apiKey; reveal=false; workspaceVisible=false
+    models=[draft.model]; input=''; error=''; reuse=!!draft.apiKeyRef; reveal=false; workspaceVisible=false
   }
   function changeAddress(value:string) {
-    const base=!asr && optional ? ai?.url ?? '' : ''
-    if(origin(draft.apiUrl.trim() || base)!==origin(value.trim() || base)) {
-      draft.apiKey=''; draft.otherKey=''; reuse=false; reveal=false
+    if(origin(apiUrl)!==origin(value.trim() || defaultAddress)) {
+      draft.apiKey=''; draft.otherKey=''; reveal=false
     }
     draft.apiUrl=value; error=''
   }
@@ -111,6 +122,8 @@
   function switchConsole(value:string) {
     if(value===draft.console) return
     const key=draft.apiKey
+    const ref=draft.apiKeyRef
+    draft.apiKeyRef=draft.otherKeyRef; draft.otherKeyRef=ref
     draft.apiKey=draft.otherKey; draft.otherKey=key; draft.console=value; reveal=false; reuse=false
   }
   function keyHint() {
@@ -124,12 +137,14 @@
     return asr && draft.provider==='xai' && !key.startsWith('xai-') ? l('asr.hint.xaiKey') : ''
   }
   async function save(run:boolean) {
-    const apiUrl=draft.apiUrl.trim() || (!asr && optional ? ai?.url ?? '' : '')
     if(!apiUrl && !asr) {error=l(ai?.keyless?'ai.err.ollamaUrlEmpty':'ai.err.apiUrlEmpty');return}
     if(apiUrl && (!origin(apiUrl) || apiUrl.includes('#'))) {error=l(/^https?:\/\//i.test(apiUrl)?'aiProvider.urlInvalid':'aiProvider.urlNeedsScheme');return}
     const apiKey=draft.apiKey.trim()
-    const next:Service[]=asr ? [{...draft,name:draft.name.trim(),model:draft.model.trim() || option.id,apiKey,apiUrl:option.customUrl?apiUrl:'',appId:draft.appId.trim(),workspaceId:draft.workspaceId.trim()}] :
-      (targets.length?targets:['']).map((model,index)=>({id:index?crypto.randomUUID():draft.id,model,provider:draft.provider,apiUrl,apiKey:ai?.keyless?'':apiKey}))
+    const apiKeyRef=apiKey?undefined:savedKey
+    const otherKey=draft.otherKey.trim()
+    const next:Service[]=asr ? [{...draft,name:draft.name.trim(),model:draft.model.trim() || option.id,apiKey,apiKeyRef,
+      otherKey,otherKeyRef:otherKey||!canReuse?undefined:draft.otherKeyRef,apiUrl:option.customUrl?apiUrl:'',appId:draft.appId.trim(),workspaceId:draft.workspaceId.trim()}] :
+      (targets.length?targets:['']).map((model,index)=>({id:index?crypto.randomUUID():draft.id,model,provider:draft.provider,apiUrl,apiKey:ai?.keyless?'':apiKey,apiKeyRef:ai?.keyless?undefined:apiKeyRef}))
     saving=true
     if(await submit(next,run)) close()
     else {error=app.problem;saving=false}
@@ -184,10 +199,15 @@
     {/if}
     {#if asr || !ai?.keyless}
       <div><label for="api-key">{keyLabel}</label>
-        <div class="secret"><input id="api-key" type={reveal?'text':'password'} autocomplete="off" spellcheck="false" bind:value={draft.apiKey} oninput={()=>reuse=false} placeholder={asr?l('asr.keyPlaceholder',{keyLabel,platform}):l('ai.keyPlaceholder')}/>
-          <button class="icon" aria-pressed={reveal} aria-label={t('Show key','显示密钥')} onclick={()=>reveal=!reveal}>{#if reveal}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button>
+        <div class="secret"><input id="api-key" type={reveal?'text':'password'} autocomplete="off" spellcheck="false" bind:value={draft.apiKey} oninput={e=>{if(!e.currentTarget.value)reveal=false}} placeholder={savedKey?t('Key saved. Type to replace','密钥已保存，输入新密钥即可替换'):asr?l('asr.keyPlaceholder',{keyLabel,platform}):l('ai.keyPlaceholder')}/>
+          {#if savedKey && !draft.apiKey}
+            <button class="icon" aria-label={t('Clear saved key','清除已保存的密钥')} title={t('Clear saved key','清除已保存的密钥')} onclick={()=>{draft.apiKeyRef=undefined; reuse=false}}><X size={15}/></button>
+          {:else}
+            <button class="icon" aria-pressed={reveal} aria-label={t('Show key','显示密钥')} onclick={()=>reveal=!reveal}>{#if reveal}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button>
+          {/if}
         </div>
-        {#if reuse}<small>{l(`${kind}.keyReused`,{provider:display})}</small>{/if}
+        {#if draft.apiKeyRef && !savedKey && !draft.apiKey}<small class="warning">{t('The destination changed. Enter a key for this address.','服务地址已更改，请输入此地址的密钥。')}</small>
+        {:else if reuse && !draft.apiKey}<small>{l(`${kind}.keyReused`,{provider:display})}</small>{/if}
         {#if keyHint()}<small class="warning">{keyHint()}</small>{/if}
         {#if url}<div class="actions links"><button class="link" onclick={()=>openLink(url)}>{l(`${kind}.openConsole`,{provider:display,platform})}<ExternalLink size={12}/></button>
           {#if doubao && t('en','zh')==='zh'}<button class="link" onclick={()=>openLink('https://my.feishu.cn/wiki/V4vLw2UfDiWcATkK2dyckhvynzc')}>{l('asr.howToGetKey')}<ExternalLink size={12}/></button>{/if}
@@ -195,7 +215,7 @@
       </div>
     {/if}
     {#if asr && option.workspace}
-      <div><label for="workspace">{l('asr.workspaceId')}</label><div class="secret"><input id="workspace" type={workspaceVisible?'text':'password'} autocomplete="off" placeholder={l('asr.workspacePlaceholder')} bind:value={draft.workspaceId}/><button class="icon" aria-label={t('Show workspace ID','显示工作空间 ID')} aria-pressed={workspaceVisible} onclick={()=>workspaceVisible=!workspaceVisible}>{#if workspaceVisible}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button></div><small>{l('asr.workspaceHint')}</small></div>
+      <div><label for="workspace">{l('asr.workspaceId')}</label><div class="secret"><input id="workspace" type={workspaceVisible?'text':'password'} autocomplete="off" placeholder={l('asr.workspacePlaceholder')} bind:value={draft.workspaceId}/><button class="icon" aria-label={t('Show workspace ID','显示工作空间 ID')} aria-pressed={workspaceVisible} onclick={()=>workspaceVisible=!workspaceVisible}>{#if workspaceVisible}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}</button></div><small>{option.route==='qwen_realtime'?l('asr.workspaceHint'):t('Optional. Leave blank to use the shared endpoint.','选填。留空则使用通用服务地址。')}</small></div>
     {/if}
     {#if asr && option.integrated}
       <div><div class="row"><label for="prompt">System Prompt</label><div class="actions" role="group" aria-label={l('asr.systemPromptPreset')}>

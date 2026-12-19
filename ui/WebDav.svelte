@@ -8,7 +8,7 @@
   import Settings from './dav/Settings.svelte'
   import Browse from './dav/Browse.svelte'
   import Confirm from './transfer/Confirm.svelte'
-  import {bytes, configure, describe, intervals, settings, type LastResult, type Login, type Progress} from './dav/model'
+  import {bytes, configure, describe, hasSavedPassword, intervals, settings, type LastResult, type Login, type Progress} from './dav/model'
 
   const l = $derived(app.l)
   const t = $derived(app.t)
@@ -98,7 +98,7 @@
               {#if running}<LoaderCircle class="spinner" size={14}/>{:else}<CloudUpload size={14}/>{/if}
             </button>
           {/if}
-          <button class="icon" disabled={busy} title={l('webdav.restore')} aria-label={l('webdav.restore')}
+          <button class="icon" disabled={busy || !hasSavedPassword(config.login)} title={l('webdav.restore')} aria-label={l('webdav.restore')}
             onclick={()=>{failure='';browser={login:config.login,localFirst:!!config.confirmed}}}><RotateCcw size={14}/></button>
           {#if config.confirmed}
             <button class="icon" disabled={busy} title={l('webdav.settings')} aria-label={l('webdav.settings')} onclick={showSettings}><Settings2 size={14}/></button>

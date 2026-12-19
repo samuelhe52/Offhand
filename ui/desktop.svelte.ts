@@ -2,6 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { chinese, localize } from './strings'
 import type { Model as RemoteModel, AiService, Profile, AiProfile } from './routes'
+import type { Model, Preferences, Recording, Totals, View } from './contracts'
+
+export type { Model, Preferences, Recording, Totals, View }
 
 export type PromptPreset = {id:string;name:string;systemPrompt:string;builtin?:boolean;builtinPromptLanguage?:'en'|'zh-CN';builtinPromptBaseHash?:string;builtinPromptModified?:boolean;builtinPromptUpdateAvailable?:boolean}
 export type AppPromptRule = {id:string;appId:string;name:string;enabled:boolean;builtin?:boolean;presetId?:string;promptAppend:string;matcher:{processNames:string[];windowTitleIncludes?:string[];windowClasses?:string[];automationIds?:string[]}}
@@ -9,29 +12,9 @@ export type WordGroup = {id:string;name:string;words:string[]}
 type Localized<T> = Record<'en'|'zh-CN',T>
 type Library = {presets:Localized<PromptPreset[]>;rules:AppPromptRule[];groups:WordGroup[];selection:Localized<string>;translate:Localized<string>;ask:Localized<string>}
 type Catalog = {asr:RemoteModel[];ai:AiService[]}
-export type Totals = {characters:number;seconds:number;count:number;transcripts:number;activeDays:number;longest:number;first:number;last:number;hours:number[];apps:Record<string,number>;modes:Record<string,number>;presets:Record<string,number>}
-
-export type Preferences = {
-  'ui.language': string; theme: string; workMode: string; selectedMic: string;
-  protectClipboard: boolean; showTranscriptOnFailure: boolean; readySoundEnabled: boolean;
-  historyEnabled: boolean; audioRetentionEnabled: boolean; audioRetentionDays: number;
-  micNoiseSuppression: boolean; muteSystemAudioWhileRecording: boolean;
-  shortcutHandsFree: string; shortcutPTT: string; shortcutToggleAi: string; shortcutAsk: string; shortcutTranslate: string;
-  'localAsr.modelId': string; 'localAsr.language': string; 'localAsr.accelerator': string;
-  'localAsr.gpuDevice': string; 'localAsr.unloadIdleSeconds': number | null; 'localAsr.downloadSource': string;
-  aiEnabled: boolean; aiMinDurationSec: number; contextAwareWritingEnabled: boolean;
-  launchAtLogin: boolean; startHidden: boolean; onboardingComplete: boolean;
-  [key:string]: unknown
-}
-export type Recording = {
-  id:string; timestamp:number; durationSec:number; speechMs?:number; charCount:number; asrText:string; llmText:string;
-  workMode:string; asrModel?:string; asrMs?:number; llmMs?:number; action?:string; hasAudio:boolean; status:string; favorite:boolean; error?:string
-}
-export type Model = {id:string;name:string;file:string;bytes:number;memoryMb:number;languages:string[];installed:boolean;partial:number}
 export type Progress = {id:string;bytes:number;total:number}
 export type Health = {permission:boolean;keys:boolean;keyError:string;loaded:string|null;os:'macos'|'windows';version:string;sourceRevision:string|null;microphone:'authorized'|'denied'|'restricted'|'not_determined';secureInput:boolean;translocated:boolean}
 export type Mic = {id:string;name:string;default:boolean}
-export type View = {phase:string;action:string;turn:number;level:number;elapsedMs:number;detail:string;text:string;locale:string;theme:string;wave:string;custom:{mode:string;from:string;to:string};width:string;showTime:boolean;caption:string;remaining:number;sources?:string[]}
 export type Language = (english:string,chinese:string)=>string
 export function translator(locale?:string):Language {
   const useChinese = chinese(locale)

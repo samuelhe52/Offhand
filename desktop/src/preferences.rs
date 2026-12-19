@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use crate::models::weight;
 
 #[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     #[serde(rename = "ui.language")]
@@ -19,6 +20,7 @@ pub struct Preferences {
     pub ready_sound_enabled: bool,
     pub history_enabled: bool,
     pub audio_retention_enabled: bool,
+    #[cfg_attr(test, ts(type = "number"))]
     pub audio_retention_days: i64,
     pub shortcut_hands_free: String,
     #[serde(rename = "shortcutPTT")]
@@ -35,6 +37,7 @@ pub struct Preferences {
     #[serde(rename = "localAsr.gpuDevice")]
     pub device: String,
     #[serde(rename = "localAsr.unloadIdleSeconds")]
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub idle: Option<u64>,
     #[serde(rename = "localAsr.downloadSource")]
     pub source: String,
@@ -45,6 +48,7 @@ pub struct Preferences {
     pub start_hidden: bool,
     pub onboarding_complete: bool,
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub extra: Map<String, Value>,
 }
 
@@ -106,6 +110,7 @@ fn effective_settings_expose_existing_replacements_but_respect_an_empty_list() {
 
 impl Preferences {
     pub fn visible(mut self) -> Self {
+        crate::credentials::redact(&mut self);
         self.extra
             .entry("textReplacements")
             .or_insert_with(crate::text::default_replacements);

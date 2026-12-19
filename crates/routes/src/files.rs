@@ -13,6 +13,10 @@ use http::{Error, Result as FileResult};
 
 const RATE: usize = 16_000;
 
+pub fn valid_base_url(value: &str) -> bool {
+    http::base_url(value).is_ok()
+}
+
 pub async fn transcribe(cloud: &Cloud, pcm: &[i16]) -> Result<Transcript, String> {
     if pcm.is_empty() {
         return Ok(Transcript::default());

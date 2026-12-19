@@ -3,7 +3,7 @@
   import {Eye, EyeOff, LoaderCircle, RotateCcw, X} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
   import Switch from '../Switch.svelte'
-  import {configure, counts, defaultUrl, describe, destination, intervals, list, settings, type Login} from './model'
+  import {configure, counts, defaultUrl, describe, destination, hasSavedPassword, intervals, list, settings, type Login} from './model'
 
   let {onclose,browse}: {onclose:()=>void; browse:(login:Login)=>void} = $props()
   const l = $derived(app.l)
@@ -29,7 +29,8 @@
       return ''
     } catch { return describe('invalidUrl',url) }
   })
-  const ready = $derived(!!url && !warning && !!draft.login.username.trim() && !!draft.login.password)
+  const canKeep = $derived(hasSavedPassword(draft.login))
+  const ready = $derived(!!url && !warning && !!draft.login.username.trim() && (canKeep || !!draft.login.password))
   const showPassword = $derived(revealed ? t('Hide password','隐藏密码') : t('Show password','显示密码'))
   onMount(()=>dialog.showModal())
 
@@ -84,8 +85,10 @@
           <label for="dav-password">{l('webdav.password')}</label>
           <div class="secret">
             <input id="dav-password" type={revealed ? 'text':'password'} autocomplete="off" bind:value={draft.login.password}
-              oninput={()=>changed(false)} onkeydown={event=>{if(event.key==='Enter' && ready) void run('test')}}/>
-            <button class="icon" title={showPassword} aria-label={showPassword} onclick={()=>revealed=!revealed}>
+              placeholder={canKeep ? t('Leave blank to keep','留空保留已保存的密码') : ''}
+              oninput={event=>{changed(false);if (!event.currentTarget.value) revealed=false}}
+              onkeydown={event=>{if(event.key==='Enter' && ready) void run('test')}}/>
+            <button class="icon" disabled={!draft.login.password} title={showPassword} aria-label={showPassword} onclick={()=>revealed=!revealed}>
               {#if revealed}<EyeOff size={15}/>{:else}<Eye size={15}/>{/if}
             </button>
           </div>

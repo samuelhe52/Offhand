@@ -57,9 +57,11 @@ pub fn read_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Record {
     pub id: String,
+    #[cfg_attr(test, ts(type = "number"))]
     pub timestamp: i64,
     pub asr_text: String,
     pub llm_text: String,
@@ -70,6 +72,7 @@ pub struct Record {
     pub status: String,
     pub has_audio: bool,
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub meta: Map<String, Value>,
 }
 
@@ -131,8 +134,13 @@ impl Store {
                 .map_err(message)?;
         }
         let db = Connection::open(dir.join("profile.sqlite3")).map_err(message)?;
-        if db.query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0)).map_err(message)? == 0 {
-            db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL").map_err(message)?;
+        if db
+            .query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0))
+            .map_err(message)?
+            == 0
+        {
+            db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")
+                .map_err(message)?;
         }
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
             CREATE TABLE IF NOT EXISTS kv(name TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -302,10 +310,18 @@ impl Store {
         // The deletion already committed. A busy or nearly full disk can
         // defer compaction until the next expiry without blocking startup.
         match reclaim_recording_pages(&db) {
-            Err(e) if matches!(e.sqlite_error_code(), Some(
-                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                    | rusqlite::ErrorCode::DiskFull
-            )) => Ok(()),
+            Err(e)
+                if matches!(
+                    e.sqlite_error_code(),
+                    Some(
+                        rusqlite::ErrorCode::DatabaseBusy
+                            | rusqlite::ErrorCode::DatabaseLocked
+                            | rusqlite::ErrorCode::DiskFull
+                    )
+                ) =>
+            {
+                Ok(())
+            }
             result => result.map_err(message),
         }
     }
@@ -434,7 +450,8 @@ mod tests {
                 old.execute_batch(
                     "PRAGMA auto_vacuum=NONE;
                      CREATE TABLE kv(name TEXT PRIMARY KEY, data TEXT NOT NULL);",
-                ).unwrap();
+                )
+                .unwrap();
             }
             let db = Store::open(dir.path()).unwrap();
             let prefs = Preferences::default();
@@ -442,7 +459,9 @@ mod tests {
             old.asr_text = "keep this text".into();
             old.status = "done".into();
             db.begin(&prefs, &mut old, &vec![7; 524_288]).unwrap();
-            db.lock().execute("UPDATE audio SET saved_at=0 WHERE id=?", [&old.id]).unwrap();
+            db.lock()
+                .execute("UPDATE audio SET saved_at=0 WHERE id=?", [&old.id])
+                .unwrap();
             let mut recent = Record::new(&prefs, 4, "dictate");
             recent.status = "done".into();
             db.begin(&prefs, &mut recent, &[1, 2, 3, 4]).unwrap();
@@ -456,11 +475,22 @@ mod tests {
             let before = bytes();
             let db = Store::open(dir.path()).unwrap();
             db.expire(7).unwrap();
-            assert!(bytes() + 900_000 < before, "recording storage not released (upgrade={upgrade})");
-            let saved = db.list(2, 0).unwrap().into_iter().find(|r| r.id == old.id).unwrap();
+            assert!(
+                bytes() + 900_000 < before,
+                "recording storage not released (upgrade={upgrade})"
+            );
+            let saved = db
+                .list(2, 0)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.id == old.id)
+                .unwrap();
             assert_eq!(saved.asr_text, "keep this text");
             assert!(!saved.has_audio);
-            assert_eq!(read_pcm(&db.recording(&recent.id).unwrap()).unwrap(), [1, 2, 3, 4]);
+            assert_eq!(
+                read_pcm(&db.recording(&recent.id).unwrap()).unwrap(),
+                [1, 2, 3, 4]
+            );
         }
     }
 

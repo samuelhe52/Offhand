@@ -175,19 +175,29 @@ pub async fn query_history(
 }
 
 #[derive(Default, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Totals"))]
 #[serde(rename_all = "camelCase")]
 pub struct Statistics {
+    #[cfg_attr(test, ts(type = "number"))]
     characters: u64,
     seconds: f64,
+    #[cfg_attr(test, ts(type = "number"))]
     count: u64,
+    #[cfg_attr(test, ts(type = "number"))]
     transcripts: u64,
     active_days: usize,
     longest: f64,
+    #[cfg_attr(test, ts(type = "number"))]
     first: i64,
+    #[cfg_attr(test, ts(type = "number"))]
     last: i64,
+    #[cfg_attr(test, ts(type = "number[]"))]
     hours: [u64; 24],
+    #[cfg_attr(test, ts(type = "Record<string, number>"))]
     apps: BTreeMap<String, u64>,
+    #[cfg_attr(test, ts(type = "Record<string, number>"))]
     modes: BTreeMap<String, u64>,
+    #[cfg_attr(test, ts(type = "Record<string, number>"))]
     presets: BTreeMap<String, u64>,
 }
 

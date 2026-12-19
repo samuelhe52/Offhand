@@ -4,7 +4,7 @@ use crate::{
     store::{message, read_pcm},
     State,
 };
-use sayit_routes::{files, managed, writing, AiProfile, Model, Profile, ServerRequest, Stop};
+use sayit_routes::{files, managed, writing, Model, Profile, ServerRequest, Stop};
 use serde_json::{json, Value};
 use std::{
     sync::Arc,
@@ -65,7 +65,10 @@ pub fn active_model(
     if p.work_mode != "cloud_api" {
         return Ok(None);
     }
-    Ok(policy::cloud(&p, Vec::new()).ok().map(|c| c.model))
+    Ok(policy::cloud(&p, Vec::new()).ok().map(|c| Model {
+        live: policy::live_eligible(&c),
+        ..c.model
+    }))
 }
 #[tauri::command]
 pub async fn test_search(
@@ -85,10 +88,15 @@ pub async fn test_search(
                 json!({"model":profile.model,"builtin":search.builtin,"reuseKey":search.reuse_key})
             }));
         }
-        profile
-            .filter(|p| policy::search_support(p).reuse_key)
-            .ok_or("Enter a DeepSeek search key")?
-            .api_key
+        let saved = p.text("ask.searchApiKey", "").trim();
+        if !saved.is_empty() {
+            saved.to_owned()
+        } else {
+            profile
+                .filter(|p| policy::search_support(p).reuse_key)
+                .ok_or("Enter a DeepSeek search key")?
+                .api_key
+        }
     } else {
         key
     };
@@ -123,7 +131,7 @@ async fn recognize_sample(
 ) -> Result<sayit_routes::Transcript, String> {
     // The sample picker selects audio, never an override of the recognition language.
     let client = policy::cloud_profile(p, profile, Vec::new())?;
-    if client.model.live && p.flag("streamingDisplayEnabled", false) {
+    if policy::live_eligible(&client) && p.flag("streamingDisplayEnabled", false) {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(pcm.to_vec());
         drop(tx);
@@ -178,7 +186,7 @@ pub async fn test_service(
     app: AppHandle,
     state: tauri::State<'_, State>,
     kind: String,
-    profile: Option<Value>,
+    profile_id: Option<String>,
     url: Option<String>,
     language: Option<String>,
 ) -> Result<Value, String> {
@@ -198,9 +206,10 @@ pub async fn test_service(
     let start = Instant::now();
     let result = |text: String, model: String, route: String| json!({"elapsedMs":start.elapsed().as_millis(),"text":text,"model":model,"route":route});
     let url = url.as_deref().unwrap_or_default();
+    let id = profile_id.as_deref().unwrap_or_default();
     if kind == "ai" {
-        let ai: AiProfile =
-            serde_json::from_value(profile.ok_or("Select a profile")?).map_err(message)?;
+        let ai = policy::configured(policy::service(&p, "cloudAi.profiles", id)?)
+            .ok_or("Complete the AI service settings first. / 请先补全 AI 服务设置。")?;
         let text = writing::generate(&ai, "Reply only with OK.", "Connection test", None).await?;
         return Ok(result(text, ai.model, ai.provider));
     }
@@ -241,8 +250,10 @@ pub async fn test_service(
             Ok(result(text, name, "local".into()))
         }
         "asr" => {
-            let profile: Profile =
-                serde_json::from_value(profile.ok_or("Select a profile")?).map_err(message)?;
+            let profile = policy::speech_profile(policy::service(&p, "cloudAsr.profiles", id)?)
+                .map_err(|_| {
+                    "Complete the speech service settings first. / 请先补全语音识别服务设置。"
+                })?;
             let r = recognize_sample(&p, profile, &pcm).await?;
             Ok(result(r.text, r.model, r.route))
         }

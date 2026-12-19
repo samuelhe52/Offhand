@@ -39,6 +39,7 @@ const fn router(id: &'static str) -> Model {
 const fn audio_stream(id: &'static str) -> Model {
     Model {
         live: true,
+        workspace: true,
         ..model("qwen", "qwen_audio_stream", id, "vocabulary")
     }
 }

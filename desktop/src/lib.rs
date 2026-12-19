@@ -1,4 +1,7 @@
 mod backup;
+#[cfg(test)]
+mod contracts;
+mod credentials;
 mod delivery;
 mod models;
 mod panel;
@@ -207,7 +210,7 @@ fn configure(
     window: WebviewWindow,
     app: AppHandle,
     state: tauri::State<'_, State>,
-    patch: Map<String, Value>,
+    mut patch: Map<String, Value>,
 ) -> Result<Preferences, String> {
     main_only(&window)?;
     let _guard = state.settings_lock.lock().unwrap();
@@ -218,6 +221,7 @@ fn configure(
     if patch.keys().any(|k| k.starts_with("webdav.")) {
         return Err("Use WebDAV settings to confirm the backup destination".into());
     }
+    credentials::resolve(&prefs, &mut patch)?;
     let mut merged = serde_json::to_value(&prefs).map_err(message)?;
     merged.as_object_mut().unwrap().extend(patch);
     let next: Preferences = serde_json::from_value(merged).map_err(message)?;
