@@ -404,6 +404,47 @@ fn remove_record(
     records::remove(&state.core.store, &id)
 }
 
+// The single-instance socket can receive requests while the profile is
+// opening, before the main window exists or Start Hidden has been applied.
+enum Launch {
+    Opening,
+    ShowRequested,
+    Ready,
+}
+
+impl Launch {
+    fn request_show(&mut self) -> bool {
+        if matches!(self, Self::Ready) {
+            return true;
+        }
+        *self = Self::ShowRequested;
+        false
+    }
+
+    fn finish(&mut self) -> bool {
+        matches!(std::mem::replace(self, Self::Ready), Self::ShowRequested)
+    }
+}
+
+#[test]
+fn a_second_launch_overrides_start_hidden_even_while_opening_the_profile() {
+    let mut hidden = Launch::Opening;
+    assert!(!hidden.finish());
+    assert!(hidden.request_show());
+
+    let mut opening = Launch::Opening;
+    assert!(!opening.request_show());
+    assert!(!opening.request_show());
+    assert!(opening.finish());
+    assert!(opening.request_show());
+}
+
+fn request_show(app: &AppHandle) {
+    if app.state::<Mutex<Launch>>().lock().unwrap().request_show() {
+        reveal(app);
+    }
+}
+
 fn reveal(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
@@ -637,21 +678,28 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     tray(app.handle(), chinese(&prefs.locale))?;
     updates::refresh_tray(app.handle());
-    if !prefs.onboarding_complete
-        || !(prefs.start_hidden || std::env::args().any(|a| a == "--background"))
-    {
-        reveal(app.handle())
-    } else {
-        #[cfg(target_os = "macos")]
+    let hidden = prefs.onboarding_complete
+        && (prefs.start_hidden || std::env::args().any(|a| a == "--background"));
+    #[cfg(target_os = "macos")]
+    if hidden {
         app.handle()
             .set_activation_policy(tauri::ActivationPolicy::Accessory)?;
+    }
+    let requested = app.state::<Mutex<Launch>>().lock().unwrap().finish();
+    if !hidden || requested {
+        reveal(app.handle())
     }
     Ok(())
 }
 
 pub fn run() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal(app)))
+        .manage(Mutex::new(Launch::Opening))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == "--background") {
+                request_show(app)
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -739,7 +787,7 @@ pub fn run() {
         .expect("Cannot start SayIt Local");
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
-        tauri::RunEvent::Reopen { .. } => reveal(app),
+        tauri::RunEvent::Reopen { .. } => request_show(app),
         tauri::RunEvent::ExitRequested { api, .. } => updates::on_exit(app, api),
         tauri::RunEvent::Exit => {
             let state = app.state::<State>();
