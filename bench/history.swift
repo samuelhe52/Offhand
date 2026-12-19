@@ -30,8 +30,8 @@ func button(_ element: AXUIElement, _ label: String, _ index: inout Int) -> AXUI
     }
     return nil
 }
-func waitButton(_ label: String, _ position: Int = 0) -> AXUIElement {
-    let deadline = Date().addingTimeInterval(15)
+func waitButton(_ label: String, _ position: Int = 0, timeout: TimeInterval = 15) -> AXUIElement {
+    let deadline = Date().addingTimeInterval(timeout)
     repeat {
         var index = position
         for window in (get(app, "AXWindows") as? [AXUIElement]) ?? [] {
@@ -47,7 +47,8 @@ func press(_ item: AXUIElement) {
     guard AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { fatalError("Button press failed") }
 }
 func ready() { print("ready"); fflush(stdout) }
-let history = waitButton("History")
+// A fresh home can require first-run Metal compilation before the old UI appears.
+let history = waitButton("History", timeout: 60)
 ready()
 press(history)
 while let line = readLine() {
