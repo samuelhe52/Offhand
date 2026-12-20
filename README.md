@@ -10,6 +10,8 @@ We maintain SayIt Local independently. We kept the original dictation workflow, 
 
 The rewrite focuses on local transcription with optional cloud cleanup. Rust handles audio capture, shortcuts, recognition, saved credentials and pasting. The desktop interface was rebuilt in Svelte 5 on Tauri 2. You don’t need to run a server to dictate locally.
 
+We also tuned several defaults and reworked key features with macOS power users in mind. For example, you can switch apps while dictating. SayIt pastes at the current cursor and keeps the transcript on the clipboard by default.
+
 The cleanup threshold now counts speech rather than the full recording, so a long pause won’t trigger an AI request. You can also set exactly how long an idle model stays in memory and choose a bell instead of a transcript window when pasting fails.
 
 SayIt Local has its own data directory and update feed. See [Moving from SayIt](#moving-from-sayit) to bring over settings, History and recordings.
