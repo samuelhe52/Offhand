@@ -47,6 +47,20 @@ impl Permit {
             wall: SystemTime::now() + INSERTION,
         }
     }
+    pub fn for_text(method: &str, bytes: usize) -> Self {
+        let mut permit = Self::new(Instant::now());
+        // The ordinary deadline is for a single command. A physical key or
+        // Unicode chunk can add up to 10 ms per character, plus scheduling.
+        if cfg!(target_os = "macos") && matches!(method, "directTyping" | "remoteTyping") {
+            let pacing = Duration::from_millis(bytes as u64 * 15);
+            permit.until += pacing;
+            permit.wall += pacing;
+        }
+        permit
+    }
+    pub fn awaiting_copy(&self) -> bool {
+        *self.state.lock().unwrap() == State::Pending
+    }
     pub fn expired(&self, now: Instant) -> bool {
         now >= self.until || SystemTime::now() >= self.wall
     }
@@ -61,12 +75,6 @@ impl Permit {
         }
         *state = to;
         true
-    }
-    pub fn begin(&self) -> bool {
-        self.advance(State::Pending, State::Publishing)
-    }
-    pub fn claim(&self) -> bool {
-        self.advance(State::Publishing, State::Dispatched)
     }
     pub fn revoke(&self) {
         *self.state.lock().unwrap() = State::Closed;
@@ -87,9 +95,35 @@ impl Permit {
     }
 }
 
+impl sayit_platform::DeliveryPermit for Permit {
+    fn begin(&self) -> bool {
+        self.advance(State::Pending, State::Publishing)
+    }
+    fn claim(&self) -> bool {
+        self.advance(State::Publishing, State::Dispatched)
+    }
+    fn active(&self) -> bool {
+        *self.state.lock().unwrap() == State::Dispatched && !self.expired(Instant::now())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sayit_platform::DeliveryPermit;
+
+    #[test]
+    fn escape_interrupts_the_remaining_keys_of_a_long_dictation() {
+        let permit = Permit::for_text("remoteTyping", 4000);
+        assert!(permit.awaiting_copy());
+        assert!(permit.begin());
+        assert!(!permit.awaiting_copy());
+        assert!(permit.claim());
+        assert!(permit.active());
+        permit.revoke();
+        assert!(!permit.active());
+        assert_eq!(permit.finish(false, true), Outcome::Silent);
+    }
     #[test]
     fn deadlines_bracket_dispatch_and_never_authorize_a_retry() {
         for show in [true, false] {

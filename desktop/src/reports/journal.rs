@@ -52,6 +52,7 @@ impl Entry {
             "ai_error" => ("ai", "ai_error"),
             "timeout" => ("recorder", "timeout"),
             "paste_failed" => ("insertion", "paste_failed"),
+            "copy_failed" => ("insertion", "copy_failed"),
             "storage_error" => ("storage", "storage_error"),
             "webdav_backup_failed" => ("webdav", "webdav_backup_failed"),
             _ => return None,

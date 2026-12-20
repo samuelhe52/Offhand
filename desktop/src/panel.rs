@@ -42,6 +42,10 @@ impl View {
     fn layout(&self) -> Layout {
         match self.phase {
             "idle" | "" => Layout::Hidden,
+            // Dismiss the overlay before the keyboard command. The recorder
+            // remains busy and Escape stays active until delivery settles.
+            #[cfg(target_os = "macos")]
+            "inserting" => Layout::Hidden,
             "paste" | "answer" | "translation_error" => Layout::Card,
             "error" | "grace" | "empty" | "muted" | "interrupted" | "timeout" => Layout::Message,
             "recording" | "processing" if !self.caption.is_empty() => Layout::Caption,

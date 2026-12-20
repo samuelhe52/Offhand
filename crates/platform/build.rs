@@ -4,7 +4,9 @@ fn main() {
     match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
         "macos" => {
             println!("cargo:rerun-if-changed=native/macos.m");
+            println!("cargo:rerun-if-changed=native/input.m");
             cc.file("native/macos.m")
+                .file("native/input.m")
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
                 .compile("sayit_platform");

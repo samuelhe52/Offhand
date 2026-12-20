@@ -308,6 +308,7 @@ fn health(
         "loaded":state.core.engine.loaded(),"os":std::env::consts::OS,"version":window.app_handle().package_info().version.to_string(),
         "sourceRevision":option_env!("SAYIT_SOURCE_REVISION").filter(|v|v.len()==40&&v.bytes().all(|b|b.is_ascii_hexdigit())),
         "microphone":system::mic_permission(),"secureInput":system::secure_input(),
+        "controlSettings":sayit_platform::control_settings(),
         "translocated":std::env::current_exe().is_ok_and(|p|p.components().any(|part|part.as_os_str()=="AppTranslocation"))}),
     )
 }

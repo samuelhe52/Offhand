@@ -6,10 +6,28 @@
 
 // MARK: Accessibility
 
+int32_t si_control_settings(void) {
+    if (@available(macOS 27.3, *)) return 2;
+    if (@available(macOS 27.0, *)) return 1;
+    return 0;
+}
+
 bool si_permissions(bool prompt) {
     @autoreleasepool {
-        bool trusted = AXIsProcessTrusted();
-        if (!prompt || trusted) return trusted;
+        if (@available(macOS 27.3, *)) {
+            // AXIsProcessTrusted also accepts "Choose Apps". Global shortcuts
+            // and synthesized keystrokes require the all-apps grant.
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270300
+            NSString *target = (__bridge NSString *)kAXTrustedCheckOptionTargetBundleIdentifier;
+            NSString *all = (__bridge NSString *)kAXTrustedCheckTargetAllApplications;
+#else
+            NSString *target = @"AXTrustedCheckOptionTargetBundleIdentifier";
+            NSString *all = @"*";
+#endif
+            NSDictionary *options = @{target: all, (__bridge NSString *)kAXTrustedCheckOptionPrompt: @(prompt)};
+            return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+        }
+        if (!prompt) return AXIsProcessTrusted();
         NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
         return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
     }
@@ -31,12 +49,6 @@ static id application(pid_t pid) {
 static BOOL extract(id value, AXValueType type, void *result) {
     if (!value || CFGetTypeID((__bridge CFTypeRef)value) != AXValueGetTypeID()) return NO;
     return AXValueGetValue((__bridge AXValueRef)value, type, result);
-}
-
-static BOOL writable(id control, CFStringRef name) {
-    Boolean allowed = false;
-    return AXUIElementIsAttributeSettable((__bridge AXUIElementRef)control, name, &allowed)
-               == kAXErrorSuccess && allowed;
 }
 
 static void field(void *fields, int key, NSString *text, NSUInteger limit) {
@@ -68,17 +80,8 @@ static void readRange(id control, void *fields, int key, CFIndex location, CFInd
     field(fields, key, string, length);
 }
 
-@interface SIFocus : NSObject
-@property(nonatomic) pid_t pid;
-@property(nonatomic, strong) id window;
-@property(nonatomic, strong) id control;
-@end
-@implementation SIFocus
-@end
-
-static void inspectEditor(SIFocus *focus, NSRunningApplication *app, int flags,
-                          SIInfo *info, void *fields) {
-    id control = focus.control;
+// This probe supplies optional AI context only. It never authorizes delivery.
+static void inspectEditor(id control, int flags, SIInfo *info, void *fields) {
     if (!control) return;
     AXUIElementRef element = (__bridge AXUIElementRef)control;
     AXUIElementSetMessagingTimeout(element, 0.18f);
@@ -88,23 +91,9 @@ static void inspectEditor(SIFocus *focus, NSRunningApplication *app, int flags,
     if (error != kAXErrorSuccess && error != kAXErrorAttributeUnsupported && error != kAXErrorNoValue) return;
     if ([subrole isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole] || IsSecureEventInputEnabled()) {
         info->secure = 1;
-        info->editable = 0;
         return;
     }
-    NSString *role = attribute(control, kAXRoleAttribute);
-    BOOL text = [role isEqual:(__bridge NSString *)kAXTextFieldRole] ||
-                [role isEqual:(__bridge NSString *)kAXTextAreaRole] ||
-                [role isEqual:(__bridge NSString *)kAXComboBoxRole];
-    NSNumber *enabled = attribute(control, kAXEnabledAttribute);
-    if (enabled && !enabled.boolValue) { info->editable = 0; return; }
-    BOOL canReplace = writable(control, kAXSelectedTextAttribute);
-    BOOL canSet = text && writable(control, kAXValueAttribute);
-    // Terminal emulators paste via the application command, not AXSetValue.
-    BOOL terminal = [role isEqual:(__bridge NSString *)kAXTextAreaRole] &&
-                    [@[@"com.apple.Terminal", @"com.googlecode.iterm2", @"com.mitchellh.ghostty"]
-                        containsObject:app.bundleIdentifier ?: @""];
-    info->editable = canReplace || canSet || terminal;
-    if (!text && !canReplace && !(flags & SI_SELECTED)) return;
+    if (!(flags & (SI_SELECTED | SI_LEFT | SI_RIGHT))) return;
 
     CFRange range;
     if (!extract(attribute(control, kAXSelectedTextRangeAttribute), kAXValueTypeCFRange, &range) ||
@@ -139,31 +128,24 @@ static BOOL sameElement(id a, id b) {
 
 void *si_capture(const void *expected, int32_t flags, SIInfo *info, void *fields) {
     @autoreleasepool {
-        SIFocus *previous = (__bridge SIFocus *)expected;
         NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
-        pid_t pid = app.processIdentifier;
-        if (pid <= 0 || (previous && previous.pid != pid)) return NULL;
-        SIFocus *focus = [SIFocus new];
-        focus.pid = pid;
+        if (app.processIdentifier <= 0 || expected) return NULL;
+        id window = nil, control = nil;
         if (AXIsProcessTrusted()) {
-            id owner = application(pid);
-            focus.window = attribute(owner, kAXFocusedWindowAttribute);
-            focus.control = attribute(owner, kAXFocusedUIElementAttribute);
+            id owner = application(app.processIdentifier);
+            window = attribute(owner, kAXFocusedWindowAttribute);
+            control = attribute(owner, kAXFocusedUIElementAttribute);
+            inspectEditor(control, flags, info, fields);
         }
-        // The remote object identity (CFEqual), not the title, distinguishes
-        // identically named windows and multiple input fields in one window.
-        if (previous && (!sameElement(previous.window, focus.window) ||
-                         !sameElement(previous.control, focus.control))) return NULL;
-        inspectEditor(focus, app, flags, info, fields);
         if (flags & SI_DETAILS) {
             field(fields, SI_APP, app.localizedName, 512);
             field(fields, SI_PROCESS, app.executableURL.lastPathComponent, 512);
             field(fields, SI_BUNDLE_ID, app.bundleIdentifier, 512);
-            if (!info->secure && focus.window && !sameElement(focus.window, focus.control)) {
-                field(fields, SI_TITLE, attribute(focus.window, kAXTitleAttribute), 2048);
+            if (!info->secure && window && !sameElement(window, control)) {
+                field(fields, SI_TITLE, attribute(window, kAXTitleAttribute), 2048);
             }
         }
-        return (__bridge_retained void *)focus;
+        return (__bridge_retained void *)app;
     }
 }
 
@@ -171,26 +153,40 @@ void si_release(void *focus) {
     @autoreleasepool { CFRelease(focus); }
 }
 
-// MARK: Pasteboard lease and one targeted command
+// MARK: Clipboard delivery
 
-@interface SIPaste : NSObject
-@property(nonatomic, strong) SIFocus *focus;
-@property(nonatomic, strong) NSPasteboardItem *item;
+static void onMain(dispatch_block_t block) {
+    if (NSThread.isMainThread) block();
+    else dispatch_sync(dispatch_get_main_queue(), block);
+}
+
+// AppKit asks for the promised string on its first read. Neither the reader
+// nor its intent is known: an early read cannot establish paste success.
+@interface SIPaste : NSObject <NSPasteboardItemDataProvider>
+@property(nonatomic, copy) NSString *text;
+@property(nonatomic, strong) NSArray<NSPasteboardItem *> *saved;
 @property(nonatomic) NSInteger generation;
-@property(nonatomic) BOOL published;
-@property(nonatomic, copy) NSArray<NSPasteboardItem *> *saved;
-@property(nonatomic, strong) id down;
-@property(nonatomic, strong) id up;
+@property(nonatomic) BOOL started;
+@property(nonatomic) int32_t status;
+@property(nonatomic, strong) id recipient;
 @end
+
 @implementation SIPaste
+- (void)pasteboard:(NSPasteboard *)board item:(NSPasteboardItem *)item
+        provideDataForType:(NSPasteboardType)type {
+    @synchronized (self) {
+        if ([item setString:self.text forType:type] && !self.status)
+            self.status = self.started ? 1 : -1;
+    }
+}
 @end
 
 static NSArray<NSPasteboardItem *> *snapshot(NSPasteboard *board) {
-    // A pasteboard item belongs to one pasteboard. Materialize every advertised
-    // representation into fresh items, retaining file lists and image formats.
-    NSMutableArray *items = [NSMutableArray array];
+    // A partial snapshot is not a substitute for the original image or file.
+    // If a format cannot be saved, skip restoration, not the dictation.
     NSArray *contents = board.pasteboardItems;
     if (!contents.count && board.types.count) return nil;
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:contents.count];
     for (NSPasteboardItem *item in contents) {
         NSPasteboardItem *copy = [NSPasteboardItem new];
         if (!item.types.count) return nil;
@@ -203,116 +199,81 @@ static NSArray<NSPasteboardItem *> *snapshot(NSPasteboard *board) {
     return items;
 }
 
-static BOOL restore(SIPaste *paste) {
-    if (!paste.published) return YES;
-    NSPasteboard *board = NSPasteboard.generalPasteboard;
-    if (board.changeCount != paste.generation) return YES; // a later copy wins
-    NSInteger empty = [board clearContents];
-    return !paste.saved.count || board.changeCount != empty || [board writeObjects:paste.saved];
-}
-
-static CGKeyCode commandV(void) {
-    // Translate with Command active: some layouts switch to QWERTY for shortcuts.
-    CGKeyCode code = kVK_ANSI_V;
-    TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
-    if (!source) return code;
-    CFDataRef bytes = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
-    if (bytes) {
-        const UCKeyboardLayout *layout = (const UCKeyboardLayout *)CFDataGetBytePtr(bytes);
-        for (CGKeyCode key = 0; key < 128; key++) {
-            UInt32 state = 0;
-            UniChar chars[4];
-            UniCharCount size = 0;
-            if (UCKeyTranslate(layout, key, kUCKeyActionDown, cmdKey >> 8, LMGetKbdType(),
-                               kUCKeyTranslateNoDeadKeysMask, &state, 4, &size, chars) == noErr &&
-                size == 1 && (chars[0] == 'v' || chars[0] == 'V')) {
-                code = key;
-                break;
-            }
-        }
-    }
-    CFRelease(source);
-    return code;
-}
-
-static void onMain(dispatch_block_t block) {
-    if (NSThread.isMainThread) block();
-    else dispatch_sync(dispatch_get_main_queue(), block);
-}
-
-void *si_prepare(const void *identity, const char *utf8, size_t size) {
+void *si_publish(const char *utf8, size_t size, bool protect, const void *gate) {
     @autoreleasepool {
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        NSInteger original = board.changeCount;
         SIPaste *paste = [SIPaste new];
-        paste.focus = (__bridge SIFocus *)identity;
-        if (!CGPreflightPostEventAccess()) return NULL;
-        __block CGKeyCode code;
-        onMain(^{ code = commandV(); });
-        CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
-        if (!source) return NULL;
-        paste.down = CFBridgingRelease(CGEventCreateKeyboardEvent(source, code, true));
-        paste.up = CFBridgingRelease(CGEventCreateKeyboardEvent(source, code, false));
-        CFRelease(source);
-        if (!paste.down || !paste.up) return NULL;
-        CGEventSetFlags((__bridge CGEventRef)paste.down, kCGEventFlagMaskCommand);
-        CGEventSetFlags((__bridge CGEventRef)paste.up, kCGEventFlagMaskCommand);
-
-        NSString *text = [[NSString alloc] initWithBytes:utf8 length:size encoding:NSUTF8StringEncoding];
+        paste.text = [[NSString alloc] initWithBytes:utf8 length:size encoding:NSUTF8StringEncoding];
+        if (protect) paste.saved = snapshot(board);
         NSPasteboardItem *item = [NSPasteboardItem new];
         NSString *transient = @"org.nspasteboard.TransientType";
         NSData *tag = [NSUUID.UUID.UUIDString dataUsingEncoding:NSUTF8StringEncoding];
-        if (!text || ![item setString:text forType:NSPasteboardTypeString] ||
+        if (!paste.text || ![item setDataProvider:paste forTypes:@[NSPasteboardTypeString]] ||
             ![item setData:tag forType:transient]) return NULL;
-        paste.item = item;
-        NSPasteboard *board = NSPasteboard.generalPasteboard;
-        paste.generation = board.changeCount;
-        paste.saved = snapshot(board);
-        if (!paste.saved || board.changeCount != paste.generation) return NULL;
-        return (__bridge_retained void *)paste;
+
+        // Register the promise on the app run loop, not a short-lived worker.
+        __block BOOL published = NO;
+        onMain(^{
+            if (board.changeCount != original || !si_authorize(gate)) return;
+            NSInteger empty = [board clearContents];
+            if (board.changeCount != empty || ![board writeObjects:@[item]]) return;
+            paste.generation = board.changeCount;
+            published = paste.generation == empty || [tag isEqualToData:[board dataForType:transient]];
+        });
+        return published ? (__bridge_retained void *)paste : NULL;
     }
 }
 
-bool si_publish(void *lease, const void *gate) {
+bool si_start_command(const void *lease) {
     @autoreleasepool {
         SIPaste *paste = (__bridge SIPaste *)lease;
-        NSPasteboard *board = NSPasteboard.generalPasteboard;
-        NSString *transient = @"org.nspasteboard.TransientType";
-        NSData *tag = [paste.item dataForType:transient];
-        if (paste.published || IsSecureEventInputEnabled() ||
-            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != paste.focus.pid ||
-            board.changeCount != paste.generation || !si_authorize(gate)) return false;
-        paste.generation = [board clearContents];
-        paste.published = YES;
-        if (board.changeCount != paste.generation || ![board writeObjects:@[paste.item]]) return false;
-        // Some providers advance the generation on publish as well as clear.
-        // Never adopt a different writer's generation as our own.
-        NSInteger published = board.changeCount;
-        if (published != paste.generation) {
-            if (![tag isEqualToData:[board dataForType:transient]]) return false;
-            paste.generation = published;
+        // Only the response timer uses this PID. macOS routes the keystrokes.
+        pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+        if (pid > 0) {
+            paste.recipient = application(pid);
+            if (paste.recipient)
+                AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)paste.recipient, 0.1f);
         }
+        if (NSPasteboard.generalPasteboard.changeCount != paste.generation) return false;
+        @synchronized (paste) { paste.started = YES; }
         return true;
     }
 }
 
-bool si_dispatch(const void *lease, const void *gate) {
+int32_t si_read_status(const void *lease) {
     @autoreleasepool {
         SIPaste *paste = (__bridge SIPaste *)lease;
-        SIFocus *focus = paste.focus;
-        // The post-publication AX probe already checked this element and range.
-        if (!paste.published || IsSecureEventInputEnabled() ||
-            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != focus.pid ||
-            NSPasteboard.generalPasteboard.changeCount != paste.generation ||
-            !si_authorize(gate)) return false;
-        CGEventPostToPid(focus.pid, (__bridge CGEventRef)paste.down);
-        CGEventPostToPid(focus.pid, (__bridge CGEventRef)paste.up);
-        return true; // posting itself has no success signal
+        if (NSPasteboard.generalPasteboard.changeCount != paste.generation) return -1;
+        @synchronized (paste) { return paste.status; }
     }
 }
 
-bool si_finish(void *lease, bool protect) {
+bool si_responsive(const void *lease) {
+    @autoreleasepool {
+        SIPaste *paste = (__bridge SIPaste *)lease;
+        return attribute(paste.recipient, kAXRoleAttribute) != nil;
+    }
+}
+
+bool si_finish(void *lease, bool restore) {
     @autoreleasepool {
         SIPaste *paste = (__bridge_transfer SIPaste *)lease;
-        return !protect || restore(paste);
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        __block BOOL ok = YES;
+        onMain(^{
+            if (board.changeCount != paste.generation) return;
+            if (restore && paste.saved) {
+                NSInteger empty = [board clearContents];
+                if (board.changeCount != empty) return;
+                ok = !paste.saved.count || [board writeObjects:paste.saved];
+            } else {
+                // Fulfil any outstanding promise before releasing its provider.
+                // Do this only after the read verdict, never as a paste signal.
+                ok = [board dataForType:NSPasteboardTypeString] != nil;
+            }
+        });
+        return ok;
     }
 }
 

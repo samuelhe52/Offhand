@@ -26,14 +26,19 @@ void si_field(void *fields, int32_t key, const uint16_t *text, size_t size);
 void *si_capture(const void *expected, int32_t flags, SIInfo *info, void *fields);
 void si_release(void *focus);
 
-// Thread-confined lease. Each gate is borrowed only for the duration of
-// its native call. Authorize after preflight, never across a clipboard wait.
-// A rollback snapshot is mandatory until a command actually dispatches.
-void *si_prepare(const void *focus, const char *utf8, size_t size);
+// Gates are synchronous, borrowed only until the native call returns.
 bool si_authorize(const void *gate);
-bool si_publish(void *paste, const void *gate);
-bool si_dispatch(const void *paste, const void *gate);
+void *si_publish(const char *utf8, size_t size, bool protect, const void *gate);
 bool si_finish(void *paste, bool restore);
+#ifdef __APPLE__
+int32_t si_control_settings(void);
+bool si_start_command(const void *paste);
+int32_t si_read_status(const void *paste); // -1 early or replaced, 0 pending, 1 read
+bool si_responsive(const void *paste);
+int32_t si_send(int32_t method, const char *utf8, size_t size, const void *gate, const void *active);
+#else
+bool si_dispatch(const void *paste, const void *focus, const void *gate);
+#endif
 
 bool si_permissions(bool prompt);
 void si_bell(void);

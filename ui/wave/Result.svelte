@@ -18,8 +18,9 @@
   const hint = $derived(view.phase === 'translation_error'
     ? l(noAi ? 'overlay.translateNoAiHint' : 'overlay.translateFailedHint')
     : view.detail === 'selection_error' ? t('The selected text was not changed. Your spoken instruction is below.', '未修改选中的文字。下方是你说的指令。')
-    : view.detail === 'insertion_timeout' ? l('overlay.insertionTimeoutHint')
-    : t("It's unclear whether the text went in. Check the input field first, and copy it only if you need to.", '无法确认是否已写入。请先确认目标输入框，必要时再复制粘贴。'))
+    : view.detail === 'copy_failed' ? l('overlay.copyFailedHint')
+    : view.detail === 'blocked' ? t('Automatic insertion stopped. Check the field and clipboard before pasting manually.', '自动插入已停止。请先检查输入框和剪贴板，再手动粘贴。')
+    : t('Check the input field before pasting manually to avoid inserting the text twice.', '请先检查输入框，再决定是否手动粘贴，以免重复插入。'))
 
   // This component is keyed by turn and phase. A late clipboard response can
   // only update its own card; native code decides when a successful card closes.

@@ -264,13 +264,11 @@ void *si_capture(const void *prior, int32_t flags, SIInfo *info, void *fields) {
 
 void si_release(void *id) { delete static_cast<Identity *>(id); }
 
-// Clipboard snapshots own the actual Win32 handles, including GDI data, DIBs,
-// CF_HDROP and registered formats. An incomplete snapshot aborts before mutation.
 namespace {
 struct LockedClipboard {
     bool locked = false;
-    explicit LockedClipboard(HWND owner, int attempts = 12) {
-        for (int i = 0; i < attempts; ++i) {
+    explicit LockedClipboard(HWND owner) {
+        for (int i = 0; i < 12; ++i) {
             if (i) Sleep(10);
             if (OpenClipboard(owner)) { locked = true; break; }
         }
@@ -281,19 +279,48 @@ struct LockedClipboard {
 struct Format {
     UINT type = 0;
     HANDLE data = nullptr;
+
+    // Display variants have the same handle layout, but OleDuplicateData
+    // only special-cases the ordinary formats.
+    CLIPFORMAT storageType() const {
+        switch (type) {
+        case CF_DSPBITMAP: return CF_BITMAP;
+        case CF_DSPMETAFILEPICT: return CF_METAFILEPICT;
+        case CF_DSPENHMETAFILE: return CF_ENHMETAFILE;
+        default: return static_cast<CLIPFORMAT>(type);
+        }
+    }
     ~Format() {
         if (!data) return;
-        switch (type) {
-        case CF_BITMAP: case CF_DSPBITMAP: case CF_PALETTE: DeleteObject(data); return;
-        case CF_ENHMETAFILE: case CF_DSPENHMETAFILE: DeleteEnhMetaFile(static_cast<HENHMETAFILE>(data)); return;
-        case CF_METAFILEPICT: case CF_DSPMETAFILEPICT:
-            if (auto *picture = static_cast<METAFILEPICT *>(GlobalLock(data))) {
-                DeleteMetaFile(picture->hMF);
-                GlobalUnlock(data);
-            }
-            break;
+        switch (storageType()) {
+        case CF_BITMAP: case CF_PALETTE: DeleteObject(data); return;
+        case CF_ENHMETAFILE: DeleteEnhMetaFile(static_cast<HENHMETAFILE>(data)); return;
+        case CF_METAFILEPICT: {
+            // The HGLOBAL owns a nested HMETAFILE.
+            STGMEDIUM medium{};
+            medium.tymed = TYMED_MFPICT;
+            medium.hMetaFilePict = static_cast<HMETAFILEPICT>(data);
+            ReleaseStgMedium(&medium);
+            return;
         }
-        GlobalFree(data);
+        default: GlobalFree(data);
+        }
+    }
+    bool duplicate(UINT format) {
+        // These formats require the original owner's display or cleanup code.
+        if (format == CF_OWNERDISPLAY || (format >= CF_PRIVATEFIRST && format <= CF_PRIVATELAST) ||
+            (format >= CF_GDIOBJFIRST && format <= CF_GDIOBJLAST)) return false;
+        HANDLE source = GetClipboardData(format);
+        if (!source) return false;
+        type = format;
+        CLIPFORMAT kind = storageType();
+        if (kind == CF_METAFILEPICT && GlobalSize(source) < sizeof(METAFILEPICT)) return false;
+        HANDLE copy = kind == CF_ENHMETAFILE
+            ? CopyEnhMetaFileW(static_cast<HENHMETAFILE>(source), nullptr)
+            : OleDuplicateData(source, kind, GMEM_MOVEABLE);
+        if (!copy || copy == source) return false;
+        data = copy;
+        return true;
     }
     bool publish() {
         if (!SetClipboardData(type, data)) return false;
@@ -303,40 +330,39 @@ struct Format {
 };
 
 struct Paste {
-    const Identity *target = nullptr; // borrowed from Rust's Target until si_finish
     HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
                                   nullptr, GetModuleHandleW(nullptr), nullptr);
     DWORD generation = 0;
-    bool published = false;
-    Format text, markers[4];
-    int count = 0;
+    int savedCount = -1; // An empty clipboard (zero formats) is restorable.
     std::unique_ptr<Format[]> saved;
     ~Paste() { if (owner) DestroyWindow(owner); }
 
-    bool snapshot() {
+    // Keep the clipboard open through publication, but retain only a complete
+    // snapshot. A failed read must not prevent copying the transcript.
+    void snapshot() {
+        SetLastError(ERROR_SUCCESS);
         int total = CountClipboardFormats();
-        saved.reset(new (std::nothrow) Format[total]);
-        if (!saved) return false;
+        if (!total && GetLastError() != ERROR_SUCCESS) return;
+        std::unique_ptr<Format[]> formats;
+        if (total) {
+            formats.reset(new (std::nothrow) Format[total]);
+            if (!formats) return;
+        }
         UINT type = 0;
         for (int i = 0; i < total; ++i) {
             type = EnumClipboardFormats(type);
-            if (!type || type == CF_OWNERDISPLAY || (type >= CF_GDIOBJFIRST && type <= CF_GDIOBJLAST)) return false;
-            HANDLE source = GetClipboardData(type);
-            if (!source) return false;
-            saved[count].type = type;
-            saved[count].data = OleDuplicateData(source, static_cast<CLIPFORMAT>(type), GMEM_MOVEABLE);
-            if (!saved[count].data) return false;
-            ++count;
+            if (!type || !formats[i].duplicate(type)) return;
         }
-        return true;
+        SetLastError(ERROR_SUCCESS);
+        if (EnumClipboardFormats(type) || GetLastError() != ERROR_SUCCESS) return;
+        saved.swap(formats);
+        savedCount = total;
     }
+
     bool owns() const {
-        return published && GetClipboardOwner() == owner && generation == GetClipboardSequenceNumber();
+        return GetClipboardOwner() == owner && generation == GetClipboardSequenceNumber();
     }
-    // Rust rechecks the full UIA identity and range on either side of
-    // publication. Also reject held modifiers before touching the clipboard.
-    bool canSend() const {
-        const Window &window = target->window;
+    static bool canSend(const Window &window) {
         if (!window.current()) return false;
         if (window.direct)
             return !(GetWindowLongPtrW(window.control, GWL_STYLE) & (ES_PASSWORD | ES_READONLY));
@@ -345,12 +371,6 @@ struct Paste {
                 if (GetAsyncKeyState(key) & 0x8000) return false;
         }
         return true;
-    }
-    bool restoreLocked() {
-        if (!EmptyClipboard()) return false;
-        bool complete = true;
-        for (int i = 0; i < count; ++i) if (!saved[i].publish()) complete = false;
-        return complete;
     }
 };
 
@@ -386,42 +406,29 @@ bool encode(Format &text, const char *utf8, size_t size) {
 }
 } // namespace
 
-void *si_prepare(const void *id, const char *utf8, size_t size) {
+void *si_publish(const char *utf8, size_t size, bool protect, const void *gate) {
+    DWORD original = GetClipboardSequenceNumber();
     std::unique_ptr<Paste> paste(new (std::nothrow) Paste);
-    if (!paste || !paste->owner || !encode(paste->text, utf8, size)) return nullptr;
-    paste->target = static_cast<const Identity *>(id);
-    // Always suppress history and sync, independently of clipboard restoration.
-    if (!marker(paste->markers[0], L"CanIncludeInClipboardHistory") ||
-        !marker(paste->markers[1], L"CanUploadToCloudClipboard") ||
-        !marker(paste->markers[2], L"ExcludeClipboardContentFromMonitorProcessing") ||
-        !marker(paste->markers[3], L"Clipboard Viewer Ignore")) return nullptr;
+    Format text, markers[4];
+    if (!paste || !paste->owner || !encode(text, utf8, size)) return nullptr;
+    // Retaining the transcript locally does not opt it into history or sync.
+    if (!marker(markers[0], L"CanIncludeInClipboardHistory") ||
+        !marker(markers[1], L"CanUploadToCloudClipboard") ||
+        !marker(markers[2], L"ExcludeClipboardContentFromMonitorProcessing") ||
+        !marker(markers[3], L"Clipboard Viewer Ignore")) return nullptr;
     LockedClipboard access(paste->owner);
-    if (!access.locked || !paste->snapshot()) return nullptr;
+    if (!access.locked || GetClipboardSequenceNumber() != original) return nullptr;
+    if (protect) paste->snapshot();
+    if (!si_authorize(gate) || !EmptyClipboard()) return nullptr;
+    for (auto &data : markers) if (!data.publish()) return nullptr;
+    if (!text.publish()) return nullptr;
     paste->generation = GetClipboardSequenceNumber();
     return paste.release();
 }
 
-bool si_publish(void *lease, const void *gate) {
-    auto *paste = static_cast<Paste *>(lease);
-    LockedClipboard access(paste->owner, 1);
-    if (!access.locked || paste->published || !paste->canSend() ||
-        GetClipboardSequenceNumber() != paste->generation || !si_authorize(gate) ||
-        !EmptyClipboard()) return false;
-    paste->published = true;
-    for (auto &marker : paste->markers) {
-        if (!marker.publish()) {
-            paste->generation = GetClipboardSequenceNumber();
-            return false;
-        }
-    }
-    bool written = paste->text.publish();
-    paste->generation = GetClipboardSequenceNumber();
-    return written;
-}
-
-bool si_dispatch(const void *lease, const void *gate) {
+bool si_dispatch(const void *lease, const void *identity, const void *gate) {
     const auto *paste = static_cast<const Paste *>(lease);
-    const Window &window = paste->target->window;
+    const Window &window = static_cast<const Identity *>(identity)->window;
     if (window.direct || window.console) {
         // Ctrl+V is application input in raw-mode consoles. Ask the verified
         // foreground host to paste once, never activate it or fall back to keys.
@@ -429,7 +436,7 @@ bool si_dispatch(const void *lease, const void *gate) {
         UINT message = window.console ? WM_COMMAND : WM_PASTE;
         WPARAM command = window.console ? 0xfff1 : 0;
         DWORD_PTR result = 0;
-        if (!paste->canSend() || !paste->owns() || !si_authorize(gate)) return false;
+        if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return false;
         SetLastError(ERROR_SUCCESS);
         if (SendMessageTimeoutW(recipient, message, command, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG,
                                 350, &result)) return true;
@@ -451,7 +458,7 @@ bool si_dispatch(const void *lease, const void *gate) {
     key('V', KEYEVENTF_KEYUP);
     if (window.shiftPaste) key(VK_SHIFT, KEYEVENTF_KEYUP);
     key(VK_CONTROL, KEYEVENTF_KEYUP);
-    if (!paste->canSend() || !paste->owns() || !si_authorize(gate)) return false;
+    if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return false;
     UINT sent = SendInput(count, keys, sizeof(INPUT));
     // Only release our own still-depressed keys on a partial send.
     if (sent && sent < count) {
@@ -463,10 +470,16 @@ bool si_dispatch(const void *lease, const void *gate) {
 
 bool si_finish(void *lease, bool restore) {
     std::unique_ptr<Paste> paste(static_cast<Paste *>(lease));
-    if (!restore || !paste->owns()) return true;
+    if (!restore || paste->savedCount < 0 || !paste->owns()) return true;
     LockedClipboard access(paste->owner);
-    if (!access.locked) return !paste->owns();
-    return !paste->owns() || paste->restoreLocked();
+    // Another writer may have won while we waited for OpenClipboard.
+    if (!paste->owns()) return true;
+    if (!access.locked || !EmptyClipboard()) return false;
+    bool complete = true;
+    for (int i = 0; i < paste->savedCount; ++i) {
+        if (!paste->saved[i].publish()) complete = false;
+    }
+    return complete;
 }
 
 // Endpoint IDs, rather than COM interfaces, survive a worker-thread handoff.

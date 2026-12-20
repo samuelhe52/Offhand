@@ -39,7 +39,8 @@ pub enum Message {
     Final(Turn, Result<ResultText, String>),
     Caption(Turn, String),
     Writing(Turn),
-    Inserted(Turn, bool),
+    Inserted(Turn, Insertion),
+    ReadLate(Turn),
     Control(Turn, Key),
     Copied(Turn),
     Exit(Sender<()>),
@@ -115,6 +116,7 @@ struct Request {
 
 pub struct Capture {
     request: Request,
+    #[cfg(windows)]
     target: Option<Target>,
     input: Option<Stream>,
     session: Session,
@@ -138,9 +140,8 @@ fn mute_delay(mute: bool, cue: bool) -> Option<Duration> {
 
 impl Capture {
     fn target_read(p: &Preferences, action: &str) -> platform::TextRead {
-        // Translation can replace a selection. Compare it locally even though
-        // the provider must receive only the dictated words.
-        if action == "translate" {
+        // Only Windows compares the original selection before delivery.
+        if cfg!(windows) && action == "translate" {
             platform::TextRead::Selection
         } else {
             crate::policy::text_read(p, action)
@@ -151,7 +152,7 @@ impl Capture {
     }
     fn open(
         request: Request,
-        target: Option<Target>,
+        #[cfg(windows)] target: Option<Target>,
         cancel: Arc<AtomicBool>,
         session: Session,
     ) -> Result<Box<Self>, String> {
@@ -163,6 +164,7 @@ impl Capture {
         let now = Instant::now();
         Ok(Box::new(Self {
             request,
+            #[cfg(windows)]
             target,
             input: Some(input),
             session,
@@ -258,6 +260,7 @@ impl TurnClock {
 
 struct Pending {
     request: Request,
+    #[cfg(windows)]
     target: Option<Target>,
     original: Record,
     archived: bool,
@@ -295,6 +298,16 @@ struct Delivery {
     permit: Arc<Permit>,
     text: String,
     show_card: bool,
+    action_error: Option<&'static str>,
+}
+
+impl Delivery {
+    fn finish(&self, result: Insertion) -> Outcome {
+        // Copy failure must leave a selectable transcript even in bell mode.
+        let show = self.show_card || self.action_error.is_some() || result == Insertion::CopyFailed;
+        let quiet = matches!(result, Insertion::Confirmed | Insertion::Quiet);
+        self.permit.finish(quiet, show)
+    }
 }
 
 enum Phase {
@@ -442,8 +455,14 @@ fn spawn(
                 }
                 Ok(Message::Opened(..)) => (),
                 Ok(Message::Final(id, result)) => driver.complete(id, result),
-                Ok(Message::Inserted(id, ok)) if id == driver.turn => driver.inserted(ok),
-                Ok(Message::Inserted(..)) => (),
+                Ok(Message::Inserted(id, result)) if id == driver.turn => driver.inserted(result),
+                Ok(Message::ReadLate(id))
+                    if id == driver.turn
+                        && matches!(driver.phase, Phase::Feedback { paste: true, .. }) =>
+                {
+                    driver.idle()
+                }
+                Ok(Message::Inserted(..) | Message::ReadLate(_)) => (),
             }
         }
     });
@@ -578,7 +597,13 @@ impl<H: Host> Driver<H> {
                 thread::spawn(move || {
                     let _ = tx.send(Message::Opened(
                         id,
-                        Capture::open(request, target, cancel, session),
+                        Capture::open(
+                            request,
+                            #[cfg(windows)]
+                            target,
+                            cancel,
+                            session,
+                        ),
                     ));
                 });
             }
@@ -652,7 +677,13 @@ impl<H: Host> Driver<H> {
                     }
                 }
             }
-            Phase::Inserting(d) if d.permit.expired(now) => self.inserted(false),
+            Phase::Inserting(d) if d.permit.expired(now) => {
+                self.inserted(if d.permit.awaiting_copy() {
+                    Insertion::CopyFailed
+                } else {
+                    Insertion::Unconfirmed
+                })
+            }
             Phase::Feedback {
                 until: Some(until), ..
             } if now >= *until => self.idle(),
@@ -707,6 +738,7 @@ impl<H: Host> Driver<H> {
             id,
             Pending {
                 request: capture.request,
+                #[cfg(windows)]
                 target: capture.target,
                 original: record,
                 archived,
@@ -766,6 +798,7 @@ impl<H: Host> Driver<H> {
         if !active {
             return;
         }
+        let mut action_error = None;
         let final_text = match result {
             Err(_) if decision == Disposition::Timeout => {
                 self.host.log("warn", "timeout");
@@ -784,10 +817,8 @@ impl<H: Host> Driver<H> {
                 } else {
                     "translate_failed"
                 };
-                return self.notice(Feedback::TranslationError {
-                    text: r.text,
-                    detail: msg.into(),
-                });
+                action_error = Some(msg);
+                r.text
             }
             Ok(r) if r.record.status == "ask_error" => {
                 return self.fault(
@@ -804,10 +835,8 @@ impl<H: Host> Driver<H> {
                 )
             }
             Ok(r) if r.record.status == "selection_error" => {
-                return self.notice(Feedback::Paste {
-                    text: r.text,
-                    detail: "selection_error".into(),
-                })
+                action_error = Some("selection_error");
+                r.text
             }
             Ok(r) if p.request.action == "ask" => {
                 return self.notice(Feedback::Answer {
@@ -818,47 +847,72 @@ impl<H: Host> Driver<H> {
             }
             Ok(r) => r.text,
         };
-        let permit = Arc::new(Permit::new(Instant::now()));
+        let prefs = p.request.prefs;
+        let permit = Arc::new(Permit::for_text(&prefs.paste_method, final_text.len()));
         self.phase = Phase::Inserting(Delivery {
             permit: permit.clone(),
             text: final_text.clone(),
-            show_card: p.request.prefs.show_transcript_on_failure,
+            show_card: prefs.show_transcript_on_failure,
+            action_error,
         });
-        let Some(target) = p.target else {
-            return self.inserted(false);
-        };
         self.host.present(Update::Inserting);
-        let protect = p.request.prefs.protect_clipboard;
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let result = platform::insert(
-                &target,
-                &final_text,
-                protect,
-                || permit.begin(),
-                || permit.claim(),
-            );
-            let _ = tx.send(Message::Inserted(
-                id,
-                matches!(result, Ok(Insertion::Confirmed)),
-            ));
+            use platform::Destination::*;
+            // Never replace a selection with an unsuccessful edit instruction.
+            let destination = if action_error.is_some() {
+                CopyOnly
+            } else {
+                #[cfg(target_os = "macos")]
+                {
+                    Cursor(&prefs.paste_method)
+                }
+                #[cfg(windows)]
+                {
+                    p.target.as_ref().map_or(CopyOnly, Editor)
+                }
+            };
+            let delivery =
+                platform::insert(destination, &final_text, prefs.protect_clipboard, &*permit);
+            if tx.send(Message::Inserted(id, delivery.outcome)).is_ok() && delivery.read_late() {
+                let _ = tx.send(Message::ReadLate(id));
+            }
         });
     }
-    fn inserted(&mut self, confirmed: bool) {
+    fn inserted(&mut self, result: Insertion) {
         if !matches!(self.phase, Phase::Inserting(_)) {
             return;
         }
         let Phase::Inserting(d) = mem::replace(&mut self.phase, Phase::Idle) else {
             unreachable!()
         };
-        if !confirmed {
+        if result == Insertion::CopyFailed {
+            self.host.log("warn", "copy_failed");
+        } else if matches!(result, Insertion::Blocked | Insertion::Unconfirmed)
+            && d.action_error.is_none()
+        {
             self.host.log("warn", "paste_failed");
         }
-        match d.permit.finish(confirmed, d.show_card) {
+        match d.finish(result) {
             Outcome::Silent => self.idle(),
-            Outcome::Card => self.notice(Feedback::Paste {
-                text: d.text,
-                detail: String::new(),
+            Outcome::Card => self.notice(match d.action_error {
+                Some("selection_error") => Feedback::Paste {
+                    text: d.text,
+                    detail: "selection_error".into(),
+                },
+                Some(msg) => Feedback::TranslationError {
+                    text: d.text,
+                    detail: msg.into(),
+                },
+                None => Feedback::Paste {
+                    text: d.text,
+                    detail: match result {
+                        Insertion::CopyFailed => "copy_failed",
+                        Insertion::Blocked => "blocked",
+                        _ => "",
+                    }
+                    .into(),
+                },
             }),
             Outcome::Bell => {
                 self.idle();
@@ -878,7 +932,7 @@ mod tests {
         }
     }
     #[test]
-    fn translation_compares_the_local_selection_without_granting_provider_access() {
+    fn translation_only_reads_the_selection_for_windows_delivery() {
         let p = Preferences {
             ai_enabled: true,
             context_aware_writing_enabled: true,
@@ -886,12 +940,43 @@ mod tests {
         };
         assert_eq!(
             Capture::target_read(&p, "translate"),
-            platform::TextRead::Selection
+            if cfg!(windows) {
+                platform::TextRead::Selection
+            } else {
+                platform::TextRead::None
+            }
         );
         assert_eq!(
             crate::policy::text_read(&p, "translate"),
             platform::TextRead::None
         );
+    }
+
+    #[test]
+    fn paste_feedback_never_depends_on_history_or_repeats() {
+        for show_card in [false, true] {
+            let failed = if show_card {
+                Outcome::Card
+            } else {
+                Outcome::Bell
+            };
+            for (result, expected) in [
+                (Insertion::Confirmed, &Outcome::Silent),
+                (Insertion::Quiet, &Outcome::Silent),
+                (Insertion::Blocked, &failed),
+                (Insertion::Unconfirmed, &failed),
+                (Insertion::CopyFailed, &Outcome::Card),
+            ] {
+                let d = Delivery {
+                    permit: Arc::new(Permit::new(Instant::now())),
+                    text: "dictation".into(),
+                    show_card,
+                    action_error: None,
+                };
+                assert_eq!(&d.finish(result), expected);
+                assert_eq!(d.finish(result), Outcome::Silent);
+            }
+        }
     }
 
     #[test]
@@ -944,6 +1029,7 @@ mod tests {
             cancel: tokio_util::sync::CancellationToken::new(),
             archived: true,
             original: Record::default(),
+            #[cfg(windows)]
             target: None,
             request: Request {
                 prefs: Arc::default(),

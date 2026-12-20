@@ -1,10 +1,12 @@
+#[cfg(windows)]
+use std::sync::Arc;
 use std::{
     ffi::c_void,
     ptr::{self, NonNull},
-    sync::{Arc, Mutex},
-    thread,
-    time::{Duration, Instant},
 };
+
+mod paste;
+pub use paste::{insert, Delivery, DeliveryPermit, Destination, Insertion};
 
 #[derive(Clone)]
 pub struct Target {
@@ -18,17 +20,12 @@ pub struct Target {
     pub before: String,
     pub after: String,
     pub secure: bool,
-    pub editable: Option<bool>,
+    #[cfg(windows)]
     identity: Arc<Identity>,
+    #[cfg(windows)]
     original: Info,
+    #[cfg(windows)]
     read: TextRead,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Insertion {
-    Confirmed,
-    Unconfirmed,
-    Blocked(String),
 }
 
 #[repr(C)]
@@ -75,6 +72,7 @@ impl TextRead {
 }
 
 // A verified console host can paste by command without exposing a caret.
+#[cfg(any(windows, test))]
 const CONSOLE_NO_CARET: i64 = -3;
 
 #[derive(Default)]
@@ -98,11 +96,9 @@ extern "C" {
         fields: *mut c_void,
     ) -> *mut c_void;
     fn si_release(identity: *mut c_void);
-    fn si_prepare(identity: *const c_void, text: *const u8, size: usize) -> *mut c_void;
-    fn si_publish(paste: *mut c_void, gate: *const c_void) -> bool;
-    fn si_dispatch(paste: *const c_void, gate: *const c_void) -> bool;
-    fn si_finish(paste: *mut c_void, restore: bool) -> bool;
     fn si_permissions(prompt: bool) -> bool;
+    #[cfg(target_os = "macos")]
+    fn si_control_settings() -> i32;
     fn si_bell();
     fn si_ready_sound();
     fn si_input_muted(uid: *const u8, size: usize) -> bool;
@@ -155,9 +151,10 @@ unsafe extern "C" fn si_field(output: *mut c_void, key: i32, text: *const u16, s
 }
 
 struct Identity(NonNull<c_void>);
-// Immutable AX references, or copied Win32 handles and runtime ID integers. No COM
-// apartment, UI object mutation or thread-bound clipboard handle crosses threads.
+// Only copied Win32 handles and runtime ID integers cross threads.
+#[cfg(windows)]
 unsafe impl Send for Identity {}
+#[cfg(windows)]
 unsafe impl Sync for Identity {}
 
 impl Drop for Identity {
@@ -197,7 +194,7 @@ fn capture(expected: Option<&Identity>, flags: i32) -> Option<Probe> {
     })
 }
 
-/// The requested text scope also limits rechecks and paste confirmation.
+/// Context is for AI and app rules. Only Windows retains a delivery target.
 pub fn target(read: TextRead) -> Result<Target, String> {
     let flags = DETAILS | read.flags();
     let Probe {
@@ -205,6 +202,8 @@ pub fn target(read: TextRead) -> Result<Target, String> {
         info,
         fields,
     } = capture(None, flags).ok_or("No foreground application is available.")?;
+    #[cfg(target_os = "macos")]
+    drop(identity);
     Ok(Target {
         app: fields.app,
         process: fields.process,
@@ -216,17 +215,16 @@ pub fn target(read: TextRead) -> Result<Target, String> {
         before: fields.before,
         after: fields.after,
         secure: info.secure != 0,
-        editable: match info.editable {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        },
+        #[cfg(windows)]
         identity: Arc::new(identity),
+        #[cfg(windows)]
         original: info,
+        #[cfg(windows)]
         read,
     })
 }
 
+#[cfg(any(windows, test))]
 impl Info {
     fn obstruction(self, selection: Option<&str>) -> Option<&'static str> {
         if self.secure != 0 {
@@ -266,6 +264,7 @@ impl Info {
     }
 }
 
+#[cfg(windows)]
 fn recheck(target: &Target) -> Option<Info> {
     let selected = (target.read != TextRead::None).then_some(target.selection.as_str());
     let flags = if selected.is_some_and(|s| !s.is_empty()) {
@@ -280,158 +279,7 @@ fn recheck(target: &Target) -> Option<Info> {
         .then_some(probe.info)
 }
 
-struct Clipboard(Option<NonNull<c_void>>);
-
-impl Clipboard {
-    fn finish(mut self, restore: bool) -> Result<(), String> {
-        let paste = self.0.take().unwrap();
-        if unsafe { si_finish(paste.as_ptr(), restore) } {
-            Ok(())
-        } else {
-            Err("Could not restore the previous clipboard.".into())
-        }
-    }
-}
-
-impl Drop for Clipboard {
-    fn drop(&mut self) {
-        if let Some(paste) = self.0 {
-            unsafe {
-                si_finish(paste.as_ptr(), true);
-            }
-        }
-    }
-}
-
-// A second hotkey must not snapshot our own temporary clipboard as the user's.
-static CLIPBOARD: Mutex<()> = Mutex::new(());
-const DELIVERY_WINDOW: Duration = Duration::from_millis(500);
-
-// Native code borrows the address of a Rust closure reference synchronously.
-// Check *after* native preflight, immediately before the operation it authorizes.
-#[no_mangle]
-unsafe extern "C" fn si_authorize(gate: *const c_void) -> bool {
-    let authorize = &*gate.cast::<&dyn Fn() -> bool>();
-    authorize()
-}
-
-fn submit_paste(
-    mut recheck: impl FnMut() -> Option<Info>,
-    begin: impl Fn() -> bool,
-    claim: impl Fn() -> bool,
-    publish: impl FnOnce(&dyn Fn() -> bool) -> bool,
-    dispatch: impl FnOnce(&dyn Fn() -> bool) -> bool,
-) -> Result<Info, &'static str> {
-    const CHANGED: &str = "The focused field or its selection changed.";
-    recheck().ok_or(CHANGED)?;
-    if !publish(&begin) {
-        return Err("Clipboard publication was blocked.");
-    }
-    // Clipboard providers can stall or move the caret. Compare the original
-    // element, range and (if requested) selected text again before claiming.
-    let before = recheck().ok_or(CHANGED)?;
-    if !dispatch(&claim) {
-        return Err("The paste command was blocked.");
-    }
-    Ok(before)
-}
-
-/// The two synchronous decisions must not panic or perform I/O. Publication
-/// does not reserve dispatch: either step can lose to cancellation or timeout.
-pub fn insert(
-    target: &Target,
-    text: &str,
-    protect_clipboard: bool,
-    begin: impl Fn() -> bool,
-    claim: impl Fn() -> bool,
-) -> Result<Insertion, String> {
-    use Insertion::*;
-    if text.is_empty() || text.contains('\0') {
-        return Ok(Blocked("There is no valid text to insert.".into()));
-    }
-    let selected = (target.read != TextRead::None).then_some(target.selection.as_str());
-    if let Some(reason) = target.original.obstruction(selected) {
-        return Ok(Blocked(reason.into()));
-    }
-    let _exclusive = CLIPBOARD
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if recheck(target).is_none() {
-        return Ok(Blocked("The focused field or its selection changed.".into()));
-    }
-    let paste =
-        NonNull::new(unsafe { si_prepare(target.identity.0.as_ptr(), text.as_ptr(), text.len()) })
-            .ok_or("Could not prepare a safe clipboard paste.")?;
-    let clipboard = Clipboard(Some(paste));
-    let outcome = deliver(target, text, paste, begin, claim);
-    complete(outcome, protect_clipboard, |restore| clipboard.finish(restore))
-}
-
-fn deliver(
-    target: &Target,
-    text: &str,
-    paste: NonNull<c_void>,
-    begin: impl Fn() -> bool,
-    claim: impl Fn() -> bool,
-) -> Insertion {
-    use Insertion::*;
-    // Materializing promised clipboard formats may have taken time. Check the
-    // actual element and selection again, not just the executable or window title.
-    let before = match submit_paste(
-        || recheck(target),
-        begin,
-        claim,
-        |gate| unsafe { si_publish(paste.as_ptr(), ptr::from_ref(&gate).cast()) },
-        |gate| unsafe { si_dispatch(paste.as_ptr(), ptr::from_ref(&gate).cast()) },
-    ) {
-        Ok(before) => before,
-        Err(reason) => return Blocked(reason.into()),
-    };
-
-    let deadline = Instant::now() + DELIVERY_WINDOW;
-    let units = insertion_units(text, before);
-    let flags = target.read.flags() & LEFT;
-    let mut outcome = Unconfirmed;
-    // A delivered key event is not evidence of a paste. Give asynchronous editors
-    // time to consume it, even if the accessibility provider has no caret API.
-    for delay in [25, 50, 100, 150] {
-        if before.start < 0 || Instant::now() >= deadline {
-            break;
-        }
-        thread::sleep(Duration::from_millis(delay));
-        let Some(after) = capture(Some(&target.identity), flags) else {
-            break;
-        };
-        if before.confirms(after.info, units) && matching_tail(text, &after.fields.before) {
-            outcome = Confirmed;
-            break;
-        }
-    }
-    if outcome == Unconfirmed {
-        thread::sleep(deadline.saturating_duration_since(Instant::now()));
-    }
-    outcome
-}
-
-fn complete(
-    outcome: Insertion,
-    protect: bool,
-    finish: impl FnOnce(bool) -> Result<(), String>,
-) -> Result<Insertion, String> {
-    // Protection governs retention after a real command, not rollback. An
-    // unconfirmed command may still be delivered and must not be retried.
-    let restore = protect || matches!(outcome, Insertion::Blocked(_));
-    if let Err(error) = finish(restore) {
-        if outcome != Insertion::Confirmed {
-            return Err(error);
-        }
-        // The caller must not suggest retrying text that is already in the editor.
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr().lock(), "SayIt: {error}");
-    }
-    Ok(outcome)
-}
-
+#[cfg(windows)]
 fn insertion_units(text: &str, _before: Info) -> i64 {
     let units = text.encode_utf16().count() as i64;
     #[cfg(windows)]
@@ -448,6 +296,7 @@ fn insertion_units(text: &str, _before: Info) -> i64 {
     units
 }
 
+#[cfg(any(windows, test))]
 fn matching_tail(text: &str, observed: &str) -> bool {
     // Providers may return fewer characters than requested. Only compare the
     // overlap, and accept caret evidence alone when reading is disabled.
@@ -466,6 +315,16 @@ pub fn on_terminate(callback: extern "C" fn()) {
 
 pub fn permissions(prompt: bool) -> bool {
     unsafe { si_permissions(prompt) }
+}
+
+pub fn control_settings() -> &'static str {
+    #[cfg(target_os = "macos")]
+    match unsafe { si_control_settings() } {
+        2 => return "protectionOverride",
+        1 => return "deviceControl",
+        _ => (),
+    }
+    "accessibility"
 }
 pub fn bell() {
     unsafe { si_bell() }
@@ -647,116 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn unprotected_clipboard_keeps_only_dispatched_text() {
-        for (protect, outcome, expected) in [
-            (false, Insertion::Blocked("focus changed".into()), "original"),
-            (false, Insertion::Unconfirmed, "dictation"),
-            (false, Insertion::Confirmed, "dictation"),
-            (true, Insertion::Confirmed, "original"),
-        ] {
-            let mut board = "original";
-            let saved = std::mem::replace(&mut board, "dictation");
-            complete(outcome, protect, |restore| {
-                if restore {
-                    board = saved;
-                }
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(board, expected);
-        }
-    }
-
-    #[test]
-    fn expiration_during_clipboard_publication_prevents_dispatch() {
-        let active = std::cell::Cell::new(true);
-        let mut sent = false;
-        let result = submit_paste(
-            || Some(range(2, 2, 10)),
-            || true,
-            || active.get(),
-            |begin| {
-                assert!(begin());
-                active.set(false);
-                true
-            },
-            |claim| {
-                sent = claim();
-                sent
-            },
-        );
-        assert!(!sent);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn movement_or_selected_text_change_during_publication_blocks_paste() {
-        let original = range(2, 5, 10);
-        for (after, text) in [(range(4, 7, 10), "cat"), (original, "dog")] {
-            let published = std::cell::Cell::new(false);
-            let mut sent = false;
-            let result = submit_paste(
-                || {
-                    let (now, selected) = if published.get() {
-                        (after, text)
-                    } else {
-                        (original, "cat")
-                    };
-                    original
-                        .unchanged(Some("cat"), now, selected)
-                        .then_some(now)
-                },
-                || true,
-                || true,
-                |begin| {
-                    published.set(begin());
-                    published.get()
-                },
-                |claim| {
-                    sent = claim();
-                    sent
-                },
-            );
-            assert!(published.get());
-            assert!(!sent);
-            assert!(result.is_err());
-        }
-    }
-
-    #[test]
-    fn revoked_turn_cannot_publish_even_after_preparation() {
-        let mut published = false;
-        let result = submit_paste(
-            || Some(range(2, 2, 10)),
-            || false,
-            || panic!("revoked turn claimed dispatch"),
-            |begin| {
-                published = begin();
-                published
-            },
-            |_| panic!("revoked turn dispatched"),
-        );
-        assert!(result.is_err());
-        assert!(!published);
-    }
-
-    #[test]
-    fn a_copy_between_preparation_and_the_permit_wins() {
-        let generation = std::cell::Cell::new(1);
-        let result = submit_paste(
-            || {
-                generation.set(2);
-                Some(range(2, 2, 10))
-            },
-            || true,
-            || true,
-            |begin| generation.get() == 1 && begin(),
-            |_| panic!("newer clipboard would have been pasted"),
-        );
-        assert!(result.is_err());
-    }
-
-    #[test]
     fn console_without_caret_can_receive_a_command_but_cannot_confirm_it() {
         let console = range(CONSOLE_NO_CARET, CONSOLE_NO_CARET, -1);
         assert!(console.unchanged(None, console, ""));
@@ -781,14 +530,6 @@ mod tests {
             ""
         ));
         assert!(original.confirms(range(6, 6, 11), 4));
-    }
-
-    #[test]
-    fn restore_failure_does_not_turn_a_confirmed_paste_into_recovery() {
-        assert_eq!(
-            complete(Insertion::Confirmed, true, |_| Err("Clipboard busy".into())),
-            Ok(Insertion::Confirmed)
-        );
     }
 
     #[test]
