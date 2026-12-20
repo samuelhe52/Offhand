@@ -474,13 +474,16 @@ impl<H: Host> Driver<H> {
         self.host.present(Update::Idle);
     }
     fn notice(&mut self, feedback: Feedback) {
-        let persistent = matches!(
-            feedback,
-            Feedback::Paste { .. } | Feedback::TranslationError { .. } | Feedback::Answer { .. }
-        );
+        let until = match feedback {
+            Feedback::Empty => Some(Instant::now() + Duration::from_millis(1500)),
+            Feedback::Paste { .. } | Feedback::TranslationError { .. } | Feedback::Answer { .. } => {
+                None
+            }
+            _ => Some(Instant::now() + Duration::from_secs(5)),
+        };
         self.phase = Phase::Feedback {
             paste: matches!(feedback, Feedback::Paste { .. }),
-            until: (!persistent).then(|| Instant::now() + Duration::from_secs(5)),
+            until,
         };
         self.host.present(Update::Feedback(feedback));
     }
