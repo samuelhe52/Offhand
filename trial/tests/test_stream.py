@@ -405,3 +405,19 @@ def test_proxy_chain_does_not_trust_client_supplied_prefix():
     assert client_ip(scope, {"guard": guard}) == "10.0.0.9"
     scope["client"] = ("198.51.100.101", 443)
     assert client_ip(scope, {"guard": guard}) == "198.51.100.101"
+
+
+def test_deferred_cleanup_needs_explicit_consent_and_respects_limits(service):
+    make, speech, cleanup = service
+    guard = {"ai_budget": {**ENFORCE, "max_system_prompt_chars": 4}}
+    start = {**START, "defer_cleanup": True}
+    enable = {**STOP, "disable_ai": False, "system_prompt": "edit"}
+    with make(guard=guard).websocket_connect(PATH) as ws:
+        assert ws.receive_json()["capabilities"]["deferred_cleanup"]
+        assert complete(ws, start, STOP)["ai_status"] == "skipped"
+        assert complete(ws, start, {**enable, "disable_ai": True})["ai_status"] == "skipped"
+        assert complete(ws, {**start, "disable_ai": True}, enable)["ai_status"] == "skipped"
+        assert complete(ws, start, {**enable, "system_prompt": "12345"})["llm_skipped"] == "quota"
+        assert complete(ws, start, enable)["llm_text"] == speech.text.upper()
+        assert len(cleanup.requests) == 1
+        assert cleanup.requests[0]["prompt"] == "edit"

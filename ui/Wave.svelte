@@ -79,7 +79,8 @@
   }
 </script>
 
-<div class={{ pill: true, preview: !phase }}>
+<div class={{ pill: true, preview: !phase, cleaning: phase === 'recording' && sparkle }}>
+  <span class="cleanup" style:color={colors.progress} aria-hidden="true"><Sparkles size={14} strokeWidth={2.2} /></span>
   <div class="measure" {@attach morph}>
     {#if phase === 'preparing'}
       <span class="waiting" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -119,6 +120,13 @@
   .preview { box-shadow: inset 0 0 0 1px #ffffff1a, 0 5px 12px #0004 }
   .measure, .waiting, .bars, .work, .spark { display: flex; align-items: center }
   .measure { width: max-content; max-width: calc(100vw - 48px); height: 20px }
+  /* Keep the animated gap outside the width observed by morph. */
+  .pill.cleaning { padding-left: 36px }
+  .cleanup {
+    position: absolute; left: 16px; top: 12px; display: flex; pointer-events: none;
+    opacity: 0; transform: translateX(-14px) scale(.45) rotate(-20deg);
+  }
+  .cleaning .cleanup { opacity: 1; transform: none }
   .waiting { gap: 3px; width: 16px; justify-content: center }
   i { display: block; border-radius: 999px }
   .waiting i { width: 3px; height: 3px; background: #666 }
@@ -135,7 +143,9 @@
   .fill { transform: scaleX(.86) }
   .fill div { background: currentColor; border-radius: 4px }
   @media (prefers-reduced-motion: no-preference) {
-    .pill { animation: appear 120ms ease-out }
+    .pill { animation: appear 120ms ease-out; transition: padding-left .26s cubic-bezier(.22,1,.36,1) }
+    .cleanup { transition: opacity .15s ease-out, transform .26s cubic-bezier(.22,1,.36,1) }
+    .cleaning .cleanup { transition-delay: .04s, 0s }
     .waiting i { animation: pulse .8s ease-in-out infinite }
     .waiting i:nth-child(2) { animation-delay: .11s }
     .waiting i:nth-child(3) { animation-delay: .22s }

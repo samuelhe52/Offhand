@@ -14,6 +14,7 @@ pub struct View {
     #[cfg_attr(test, ts(type = "number"))]
     pub elapsed_ms: u64,
     pub level: f32,
+    pub cleanup: Option<bool>,
     pub detail: String,
     pub text: String,
     pub locale: String,

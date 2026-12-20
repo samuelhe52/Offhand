@@ -42,7 +42,7 @@
     switch(action) {
       case 'toggle':return l('settings.shortcuts.handsFree')
       case 'hold':return l('settings.shortcuts.ptt')
-      case 'toggle-ai':return t('Toggle AI cleanup','切换 AI 整理')
+      case 'toggle-ai':return l('aiProofread.shortcutLabel')
       case 'ask':return l('voiceActions.ask.title')
       case 'translate':return l('voiceActions.translate.title')
       default:{

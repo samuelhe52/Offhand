@@ -304,3 +304,36 @@ async fn selected_edit_requires_verified_context_and_cleanup_evidence() {
         assert!(!result.ai_provider.contains("private"));
     }
 }
+
+#[tokio::test]
+async fn deferred_cleanup_keeps_the_prompt_private_until_an_enabled_stop() {
+    for (supported, enabled) in [(true, true), (true, false), (false, false)] {
+        let (listener, mut request) = fixture().await;
+        request.disable_ai = true;
+        request.context = None;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (release, stop) = oneshot::channel();
+        let (ack, mut ready) = oneshot::channel();
+        let client = transcribe_live(request, rx, stop, Arc::new(|_| {}), Some(ack));
+        let result = run(client, async {
+            let mut peer = accept(listener).await;
+            send_json(&mut peer, json!({"type":"ready","asr":true,"llm":true,"capabilities":{"deferred_cleanup":supported}})).await;
+            let start = read_json(&mut peer).await;
+            assert!(!start.to_string().contains("private"));
+            assert_eq!(start["disable_ai"], !supported);
+            assert_eq!(start["defer_cleanup"] == true, supported);
+            assert_eq!(ready.try_recv().is_ok(), supported);
+            tx.send(vec![1; 8000]).unwrap();
+            drop(tx);
+            release.send(Stop {disable_ai: !enabled, hold_ms: Some(500)}).ok().unwrap();
+            for _ in 0..3 {
+                assert!(next(&mut peer).await.is_binary());
+            }
+            let stop = read_json(&mut peer).await;
+            assert_eq!(stop["disable_ai"], !enabled);
+            assert_eq!(stop["system_prompt"].as_str(), enabled.then_some("private instruction"));
+            send_json(&mut peer, json!({"type":"final","asr_text":"raw","llm_text":"clean","ai_status":"applied"})).await;
+        }).await.unwrap();
+        assert_eq!(result.cleaned, if enabled { "clean" } else { "raw" });
+    }
+}

@@ -18,6 +18,7 @@
   const saved = $derived((p.promptPresets as Preset[] | undefined) ?? [])
   const presets = $derived(choices(definitions,saved,language))
   const rules = $derived(orderedRules(p.appPromptRules as AppPromptRule[] | undefined,app.library!.rules))
+  const canClean = $derived(p.aiEnabled || !!p.shortcutToggleAi)
   const seconds = $derived(p.aiMinDurationSec ?? 0)
   const mode = $derived(p.workMode)
   const profile = $derived(app.asr?.id)
@@ -52,13 +53,13 @@
     <div class="line">
       <div>
         <div class="actions threshold">
-          <label for="threshold" class={{inert:!p.aiEnabled}}>{l('aiProofread.minDurationLabel')}</label>
-          {#if p.aiEnabled}
+          <label for="threshold" class={{inert:!canClean}}>{l('aiProofread.minDurationLabel')}</label>
+          {#if canClean}
             <span class={{badge:true,highlight:seconds>0}}>{seconds ? l('aiProofread.minDurationActiveHint',{seconds}) : t('Any speech','有说话就整理')}</span>
           {/if}
         </div>
-        <small id="threshold-info">{p.aiEnabled ? l('aiProofread.minDurationDesc') : l('aiProofread.minDurationDisabled')}</small>
-        {#if p.aiEnabled}
+        <small id="threshold-info">{canClean ? l('aiProofread.minDurationDesc') : l('aiProofread.minDurationDisabled')}</small>
+        {#if canClean}
           <small id="speech-time">{t('Count only speech, not pauses. Set 0–300 seconds. At 0, silence is still skipped.','只计算实际说话的时间，不计停顿。可设 0–300 秒；设为 0 也会跳过静音。')}</small>
         {/if}
         {#if p.workMode==='cloud_api' && integrated}
@@ -66,8 +67,8 @@
         {/if}
       </div>
       <div class="actions unit">
-        <input id="threshold" type="number" min="0" max="300" step="1" value={seconds} disabled={!p.aiEnabled}
-          aria-describedby={p.aiEnabled?'threshold-info speech-time':'threshold-info'} placeholder={l('aiProofread.minDurationOff')}
+        <input id="threshold" type="number" min="0" max="300" step="1" value={seconds} disabled={!canClean}
+          aria-describedby={canClean?'threshold-info speech-time':'threshold-info'} placeholder={l('aiProofread.minDurationOff')}
           onchange={e=>changeDuration(e.currentTarget)} onkeydown={e=>{if(e.key==='Enter') e.currentTarget.blur()}}/>
         {l('aiProofread.seconds')}
       </div>
@@ -76,10 +77,10 @@
   <Context {language}/>
   <section class="group row">
     <div>
-      <h2 class={{inert:!p.aiEnabled}}>{l('hotwordInject.title')}</h2>
-      <small>{l(p.aiEnabled ? 'hotwordInject.desc':'aiInstructions.requiresAiCleanup')}</small>
+      <h2 class={{inert:!canClean}}>{l('hotwordInject.title')}</h2>
+      <small>{l(canClean ? 'hotwordInject.desc':'aiInstructions.requiresAiCleanup')}</small>
     </div>
-    <Toggle name="injectHotwordsToPrompt" label={l('hotwordInject.title')} checked={p.aiEnabled && !!p.injectHotwordsToPrompt} disabled={!p.aiEnabled}/>
+    <Toggle name="injectHotwordsToPrompt" label={l('hotwordInject.title')} checked={canClean && !!p.injectHotwordsToPrompt} disabled={!canClean}/>
   </section>
   <Presets {presets} {definitions} {language} {saved} {rules}/>
   <Rules {rules} {presets}/>

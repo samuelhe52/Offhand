@@ -243,7 +243,7 @@ fn command(
         main_only(&window)?;
         if !matches!(
             action.as_str(),
-            "toggle" | "ask" | "translate" | "toggle-ai"
+            "toggle" | "ask" | "translate" | "toggle-default-ai"
         ) {
             return Err("Unknown action".into());
         }
@@ -535,7 +535,10 @@ fn tray_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, title: &str| MenuItem::with_id(app, id, title, true, None::<&str>);
     let show = item("open", label("Open SayIt Local", "打开 SayIt Local"))?;
     let capture = item("toggle", label("Start / stop dictation", "开始或停止听写"))?;
-    let ai = item("toggle-ai", label("Toggle AI cleanup", "切换 AI 润色"))?;
+    let ai = item(
+        "toggle-default-ai",
+        label("Toggle default AI cleanup", "切换默认 AI 整理"),
+    )?;
     let quit = item("quit", label("Quit", "退出"))?;
     Menu::with_items(app, &[&show, &capture, &ai, &quit])
 }
@@ -560,7 +563,7 @@ fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
                 let _ = app.emit_to("main", "open-sheet", "about");
             }
             "quit" => app.exit(0),
-            action @ ("toggle" | "toggle-ai") => {
+            action @ ("toggle" | "toggle-default-ai") => {
                 let _ = app.state::<State>().send(action);
             }
             _ => (),

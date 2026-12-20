@@ -84,6 +84,10 @@ impl Listener {
         Ok(())
     }
 
+    pub fn set_cleanup_enabled(&self, enabled: bool) {
+        self.shared.lock().set_cleanup_enabled(enabled);
+    }
+
     pub fn set_cancel_enabled(&self, enabled: bool) {
         self.shared.lock().cancel = enabled;
     }
@@ -158,7 +162,7 @@ struct Rule {
 
 fn compile(bindings: Vec<Binding>) -> Result<Vec<Rule>, String> {
     let chords = binding::check(&bindings, cfg!(target_os = "macos"))?;
-    Ok(bindings
+    let mut rules: Vec<_> = bindings
         .into_iter()
         .filter(|b| !b.shortcut.is_empty())
         .zip(chords)
@@ -168,7 +172,11 @@ fn compile(bindings: Vec<Binding>) -> Result<Vec<Rule>, String> {
             chord,
             phase: Phase::Idle,
         })
-        .collect())
+        .collect();
+    // A relative binding can coincide with a global chord once the hold
+    // modifiers are added. Give it priority only while it is active.
+    rules.sort_by_key(|rule| rule.action != "toggle-ai");
+    Ok(rules)
 }
 
 struct Press {
@@ -237,6 +245,7 @@ struct State {
     down: Vec<Press>,
     modifiers: u16,
     cancel: bool,
+    cleanup: bool,
     #[cfg(any(target_os = "macos", windows))]
     copy: Option<native::CopyTarget>,
     paused: bool,
@@ -258,9 +267,21 @@ impl State {
             send,
             modifiers: 0,
             cancel: false,
+            cleanup: false,
             #[cfg(any(target_os = "macos", windows))]
             copy: None,
             paused: false,
+        }
+    }
+
+    fn set_cleanup_enabled(&mut self, enabled: bool) {
+        self.cleanup = enabled;
+        if !enabled {
+            for rule in &mut self.rules {
+                if rule.action == "toggle-ai" {
+                    rule.phase = Phase::Idle;
+                }
+            }
         }
     }
 
@@ -462,15 +483,43 @@ impl State {
         {
             return emit(&self.send, "copy", Edge::Down);
         }
+        // The secondary shortcut is recorded independently of push-to-talk.
+        // Ignore only the physical keys that actually started the hold.
+        let hold = if self.cleanup {
+            self.rules.iter().find_map(|r| match r.phase {
+                Phase::Held(bits) if r.action == "hold" => Some((bits, r.chord.main)),
+                _ => None,
+            })
+        } else {
+            None
+        };
+        let (held, held_main) = hold.unwrap_or_default();
         let mut consume = false;
         for rule in &mut self.rules {
-            if rule.phase != Phase::Idle || !rule.chord.matches(self.modifiers) {
+            let secondary = rule.action == "toggle-ai";
+            let modifiers = if secondary {
+                if !self.cleanup {
+                    continue;
+                }
+                let extra = self.modifiers & !held;
+                if rule.chord.matches(extra) {
+                    extra
+                } else {
+                    self.modifiers
+                }
+            } else {
+                self.modifiers
+            };
+            if rule.phase != Phase::Idle || !rule.chord.matches(modifiers) {
                 continue;
             }
             match (key, rule.chord.main) {
                 (Key::Modifier(bit), main) => {
                     if main.is_none()
-                        && self.down.iter().any(|p| !matches!(p.key, Key::Modifier(_)))
+                        && self.down.iter().any(|p| {
+                            !matches!(p.key, Key::Modifier(_))
+                                && !(secondary && Some(p.key) == held_main)
+                        })
                     {
                         // In the main-first order a longer hold can complete on
                         // this very edge. Don't also arm the modifier alone.
@@ -496,7 +545,7 @@ impl State {
                 (_, Some(main)) if main == key => (),
                 _ => continue,
             }
-            let sides = self.modifiers & rule.chord.modifiers;
+            let sides = modifiers & rule.chord.modifiers;
             if !rule.hold && rule.chord.main.is_none() {
                 // Delay only modifier taps: until release, this may still be
                 // Cmd+C, an unrelated chord or a longer configured binding.
@@ -506,6 +555,9 @@ impl State {
                     rule.phase = Phase::Held(sides);
                 }
                 consume |= !matches!(key, Key::Modifier(_));
+            }
+            if secondary {
+                break;
             }
         }
         consume

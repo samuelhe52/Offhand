@@ -84,6 +84,7 @@ impl Host for Desktop {
         let phase = self.view.phase;
         if phase != previous {
             if let Some(listener) = state.keys.lock().unwrap().as_ref() {
+                listener.set_cleanup_enabled(phase == "recording" && self.view.cleanup.is_some());
                 listener.set_cancel_enabled(phase != "idle");
                 listener.set_copy_enabled(phase == "paste");
             }
@@ -135,7 +136,12 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 "idle"
             }
             Update::Preparing => "preparing",
-            Update::Recording { elapsed_ms, level } => {
+            Update::Recording {
+                elapsed_ms,
+                level,
+                cleanup,
+            } => {
+                view.cleanup = cleanup;
                 view.elapsed_ms = elapsed_ms;
                 view.level = level;
                 "recording"
@@ -187,6 +193,9 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 phase
             }
         };
+    if view.phase != "recording" {
+        view.cleanup = None;
+    }
     true
 }
 
@@ -204,10 +213,13 @@ mod tests {
             Update::Recording {
                 elapsed_ms: 600,
                 level: 0.4,
+                cleanup: Some(true),
             }
         ));
         assert_eq!(view.caption, "partial");
+        assert_eq!(view.cleanup, Some(true));
         apply(&mut view, Update::Processing);
+        assert_eq!(view.cleanup, None);
         assert!(apply(&mut view, Update::Caption("complete".into())));
         assert_eq!(view.caption, "complete");
         assert_eq!(view.phase, "processing");

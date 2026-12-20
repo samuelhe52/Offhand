@@ -53,6 +53,7 @@ pub(super) struct Ready {
     pub asr: bool,
     pub llm: bool,
     context: bool,
+    pub deferred_cleanup: bool,
     pub report: Value,
 }
 
@@ -77,6 +78,7 @@ impl Ready {
             asr,
             llm,
             context,
+            deferred_cleanup: event["capabilities"]["deferred_cleanup"] == true,
             report,
         })
     }
@@ -92,6 +94,7 @@ pub(super) fn start(
     request: ServerRequest,
     ready: &Ready,
     veto: bool,
+    deferred: bool,
 ) -> Result<(Message, Policy), String> {
     if !ready.asr {
         return Err("Speech recognition is unavailable on this server".into());
@@ -118,7 +121,9 @@ pub(super) fn start(
         msg["hotwords"] = request.hotwords.into();
     }
     let mut context = false;
-    if enabled {
+    if deferred {
+        msg["defer_cleanup"] = true.into();
+    } else if enabled {
         if !request.prompt.is_empty() {
             msg["system_prompt"] = request.prompt.into();
         }

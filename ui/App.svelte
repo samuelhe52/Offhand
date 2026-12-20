@@ -69,7 +69,7 @@
     <header data-tauri-drag-region>
       {#if !mac}{@render brand()}{/if}
       <div class="space" data-tauri-drag-region></div>
-      <button type="button" class="ai quiet" role="switch" aria-checked={p.aiEnabled} aria-label={l('titleBar.aiCleanupToggle')} title={l('titleBar.presetTooltip',{name:app.preset})} onclick={()=>app.command('toggle-ai')}><WandSparkles size={14}/>{l('titleBar.aiCleanup')}<span></span></button>
+      <button type="button" class="ai quiet" role="switch" aria-checked={p.aiEnabled} aria-label={l('titleBar.aiCleanupToggle')} title={l('titleBar.presetTooltip',{name:app.preset})} onclick={()=>app.command('toggle-default-ai')}><WandSparkles size={14}/>{l('titleBar.aiCleanup')}<span></span></button>
       {#if !mac}
         <div class="windows">
           <button class="icon" aria-label={l('window.minimize')} onclick={()=>win.minimize()}><Minus size={14}/></button>

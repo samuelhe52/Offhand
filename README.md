@@ -57,6 +57,10 @@ If SayIt detects a missed paste, it shows the transcript. Turn **Show transcript
 
 In **AI providers**, add a service, choose a model, enter the API key and test the connection. Select the profile, enable **AI cleanup** and choose the writing instructions. In server mode, choose between server cleanup and your own profile. Leave context sharing off if only the transcript should go to the provider.
 
+The **AI cleanup** switch sets the default for new dictations. Under **Toggle cleanup during dictation**, assign only the extra key or shortcut. Tap it while holding push-to-talk or recording hands-free. A sparkle in the bubble means cleanup is enabled for this recording. Tap again to switch back. Existing cleanup shortcuts now work only during dictation.
+
+Context sharing uses the setting at recording start. Turning cleanup on later uses the transcript without reading the editor. Turning it off cannot retract context already sent to a managed server. If you enable cleanup mid-recording, the bundled server can receive the prompt at release. With older servers that lack this feature, SayIt may need to resend the recording in real time.
+
 The minimum counts detected speech, not pauses. If cleanup fails, ordinary dictation still returns the recognized text. Setting the minimum to zero does not send silence for cleanup.
 
 Saved keys and WebDAV passwords are not shown again. You can replace them in Settings or the provider editor. If you change a provider address, enter the key again for the new destination.

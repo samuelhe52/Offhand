@@ -555,3 +555,88 @@ fn lost_release_ends_a_hold_once_without_synthesizing_a_tap() {
     s.input(LEFT_CTRL, false, false);
     expect(&rx, &[("hold", Edge::Up)]);
 }
+
+#[test]
+fn cleanup_is_scoped_to_recording_and_preserves_press_ownership() {
+    let (mut s, rx) = setup(vec![
+        bind("hold", "AltRight", true),
+        bind("toggle-ai", "F4", false),
+    ]);
+    s.input(RIGHT_ALT, true, false);
+    assert!(!s.input(F4, true, false));
+    s.set_cleanup_enabled(true);
+    assert!(!s.input(F4, true, true));
+    assert!(!s.input(F4, false, false));
+    expect(&rx, &[("hold", Edge::Down)]);
+    for _ in 0..2 {
+        assert!(s.input(F4, true, false));
+        assert!(s.input(F4, true, true));
+        assert!(s.input(F4, false, false));
+        expect(&rx, &[("toggle-ai", Edge::Down)]);
+    }
+    s.input(RIGHT_ALT, false, false);
+    s.set_cleanup_enabled(false);
+    expect(&rx, &[("hold", Edge::Up)]);
+    assert!(!s.input(F4, true, false));
+    assert!(!s.input(F4, false, false));
+    expect(&rx, &[]);
+    s.set_cleanup_enabled(true); // hands-free
+    assert!(s.input(F4, true, false));
+    s.set_cleanup_enabled(false);
+    assert!(s.input(F4, false, false));
+    expect(&rx, &[("toggle-ai", Edge::Down)]);
+}
+
+#[test]
+fn modifier_cleanup_taps_ignore_the_ptt_key_but_not_other_activity() {
+    let (mut s, rx) = setup(vec![
+        bind("hold", "AltRight+F4", true),
+        bind("toggle-ai", "ControlLeft", false),
+    ]);
+    s.input(RIGHT_ALT, true, false);
+    s.input(F4, true, false);
+    s.set_cleanup_enabled(true);
+    s.input(LEFT_CTRL, true, false);
+    s.input(LEFT_CTRL, false, false);
+    expect(&rx, &[("hold", Edge::Down), ("toggle-ai", Edge::Down)]);
+    s.input(LEFT_CTRL, true, false);
+    s.input(K, true, false);
+    s.input(K, false, false);
+    s.input(LEFT_CTRL, false, false);
+    expect(&rx, &[]);
+    s.input(LEFT_CTRL, true, false);
+    s.set_cleanup_enabled(false);
+    s.set_cleanup_enabled(true);
+    s.input(LEFT_CTRL, false, false);
+    s.input(F4, false, false);
+    s.input(RIGHT_ALT, false, false);
+    expect(&rx, &[("hold", Edge::Up)]);
+}
+
+#[test]
+fn cleanup_chord_does_not_also_fire_a_global_action() {
+    let (mut s, rx) = setup(vec![
+        bind("hold", "ControlLeft+F4", true),
+        bind("preset:one", "ControlLeft+ShiftRight+F5", false),
+        bind("toggle-ai", "ShiftRight+F5", false),
+    ]);
+    let shift = Key::Modifier(128);
+    let f5 = Key::Keyboard(if cfg!(target_os = "macos") { 96 } else { 0x74 });
+    s.input(LEFT_CTRL, true, false);
+    s.input(F4, true, false);
+    s.set_cleanup_enabled(true);
+    s.input(shift, true, false);
+    assert!(s.input(f5, true, false));
+    s.input(f5, false, false);
+    s.input(shift, false, false);
+    s.input(F4, false, false);
+    s.input(LEFT_CTRL, false, false);
+    expect(
+        &rx,
+        &[
+            ("hold", Edge::Down),
+            ("toggle-ai", Edge::Down),
+            ("hold", Edge::Up),
+        ],
+    );
+}

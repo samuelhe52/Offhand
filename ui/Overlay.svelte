@@ -36,7 +36,7 @@
   const label = $derived.by(() => {
     switch (phase) {
       case 'preparing': return t('Preparing', '准备中')
-      case 'recording': return l('overlay.listening')
+      case 'recording': return view?.cleanup ? `${l('overlay.listening')} · ${l('titleBar.aiCleanup')}` : l('overlay.listening')
       case 'grace': {
         const waiting = l('overlay.awaitingLateResult')
         return view?.remaining ? `${waiting} · ${l('recording.remainingSeconds', { seconds: view.remaining })}` : waiting
@@ -129,7 +129,7 @@
           <Wave wave={view.wave} custom={view.custom} width={view.width} showTime={view.showTime}
             elapsedMs={view.elapsedMs} level={view.level} {locale} {label}
             phase={recording ? 'recording' : working ? 'working' : notice ? 'notice' : 'preparing'}
-            sparkle={phase === 'processing' && (cleanup || action === 'ask' || action === 'translate')}
+            sparkle={recording ? view.cleanup === true : phase === 'processing' && (cleanup || action === 'ask' || action === 'translate')}
             warning={phase === 'muted' || phase === 'interrupted'} />
           {#if recording}
             <button class="stop" title={stopLabel} aria-label={stopLabel} onclick={() => command('stop')}>

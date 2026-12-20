@@ -132,6 +132,11 @@ class Connection:
         if turn is not None:
             turn.hold = hold_ms(data)
             turn.veto |= bool(data.get("disable_ai"))
+            if turn.defer_cleanup:
+                # A deferred turn needs an explicit opt-in at stop.
+                turn.veto |= data.get("disable_ai") is not False
+                if not turn.veto:
+                    turn.prompt = string(data.get("system_prompt"))
             if turn.source == "live" and turn.buffer.tell() and turn.hold is None and not self.internal:
                 self.guard.reject("admission", "ptt")
             if self.demo:
@@ -194,7 +199,7 @@ class Connection:
             "type": "ready", "connection_id": secrets.token_hex(4),
             "client": "web_demo" if self.demo else "desktop",
             "asr": engine is not None, "llm": polisher is not None and polisher.available(self.demo),
-            "capabilities": {"text_context": not self.demo},
+            "capabilities": {"text_context": not self.demo, "deferred_cleanup": not self.demo},
         })
         while True:
             try:

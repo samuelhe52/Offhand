@@ -373,9 +373,9 @@ impl Plan {
         } else {
             ai(p, override_id)
         };
+        // Routing is fixed at capture. The user can still toggle cleanup until stop.
         let managed = p.work_mode == "server"
             && p.text("server.aiSource", "managed") == "managed"
-            && p.ai_enabled
             && matches!(action, "selection" | "dictate")
             && saved_ai(p, override_id).is_none();
         Self {

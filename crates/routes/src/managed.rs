@@ -208,8 +208,20 @@ fn caption_event(event: &Value, caption: &Captions, last: &mut String) -> Result
 pub async fn transcribe(
     request: ServerRequest,
     rx: Samples,
+    stop: oneshot::Receiver<Stop>,
+    caption: Captions,
+) -> Result<ManagedResult, String> {
+    transcribe_live(request, rx, stop, caption, None).await
+}
+
+/// Acknowledge only streams that can accept a cleanup prompt at stop.
+/// Older servers retain their one-way disable_ai veto.
+pub async fn transcribe_live(
+    mut request: ServerRequest,
+    rx: Samples,
     mut stop: oneshot::Receiver<Stop>,
     caption: Captions,
+    deferred: Option<oneshot::Sender<()>>,
 ) -> Result<ManagedResult, String> {
     let live = admission(&request)?;
     // Stop may already be known for History, or arrive during the handshake.
@@ -227,8 +239,17 @@ pub async fn transcribe(
         }
     };
     let (mut writer, mut reader, ready) = connected;
-    let mut veto = request.disable_ai || early.as_ref().is_some_and(|s| s.disable_ai);
-    let (frame, policy) = start(request, &ready, veto)?;
+    let prompt = deferred
+        .filter(|_| {
+            live && ready.deferred_cleanup && request.disable_ai && request.context.is_none()
+        })
+        .map(|ack| {
+            let _ = ack.send(());
+            std::mem::take(&mut request.prompt)
+        });
+    let mut veto =
+        (request.disable_ai && prompt.is_none()) || early.as_ref().is_some_and(|s| s.disable_ai);
+    let (frame, policy) = start(request, &ready, veto, prompt.is_some())?;
     let mut last = String::new();
     let (stop, samples) = {
         let recording = async {
@@ -255,6 +276,11 @@ pub async fn transcribe(
     };
     veto |= stop.disable_ai;
     let mut message = json!({"cmd":"stop", "disable_ai": veto || !policy.enabled});
+    if !veto && policy.enabled {
+        if let Some(prompt) = prompt {
+            message["system_prompt"] = prompt.into();
+        }
+    }
     if live && samples > 0 {
         let hold = stop
             .hold_ms

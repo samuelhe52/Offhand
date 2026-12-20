@@ -78,6 +78,7 @@ enum Update<'a> {
     Recording {
         elapsed_ms: u64,
         level: f32,
+        cleanup: Option<bool>,
     },
     Caption(String),
     Processing,
@@ -534,7 +535,15 @@ impl<H: Host> Driver<H> {
             }
             return;
         }
-        if key.action == "toggle-ai" && key.edge == Edge::Down {
+        if key.action == "toggle-ai" {
+            if let Phase::Recording(c) = &mut self.phase {
+                if key.edge == Edge::Down {
+                    c.session.toggle_cleanup(&mut c.request.prefs);
+                }
+            }
+            return;
+        }
+        if key.action == "toggle-default-ai" && key.edge == Edge::Down {
             if let Err(err) = self.host.toggle_ai() {
                 if matches!(self.phase, Phase::Idle) {
                     self.fault(err)
@@ -648,6 +657,7 @@ impl<H: Host> Driver<H> {
                 self.host.present(Update::Recording {
                     elapsed_ms: c.started.elapsed().as_millis() as u64,
                     level: c.level,
+                    cleanup: c.session.cleanup(&c.request.prefs),
                 });
                 self.last_display = Instant::now();
             }
@@ -727,7 +737,8 @@ impl<H: Host> Driver<H> {
         }
         let id = self.turn;
         let cancel = tokio_util::sync::CancellationToken::new();
-        let clock = Arc::new(TurnClock::new(timeout(count, &prefs.work_mode)));
+        let replay = capture.session.finish_capture(count, prefs.ai_enabled);
+        let clock = Arc::new(TurnClock::new(timeout(count, &prefs.work_mode) + replay));
         let job = Job {
             prefs,
             samples: capture.samples,

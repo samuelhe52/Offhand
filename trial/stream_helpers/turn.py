@@ -78,6 +78,7 @@ class Turn:
     context: dict | None
     compare: bool
     veto: bool
+    defer_cleanup: bool = False
     sid: int | None = None
     start: float = field(default_factory=time.monotonic)
     buffer: io.BytesIO = field(default_factory=io.BytesIO)
@@ -100,7 +101,8 @@ class Turn:
                 raise Refusal("Invalid control message", "invalid_control") from None
         return cls(source, string(data.get("language")) or None, words, string(prompt),
                    None if demo else _editor(data.get("text_context")),
-                   bool(data.get("compare")), bool(data.get("disable_ai")))
+                   bool(data.get("compare")), bool(data.get("disable_ai")),
+                   source == "live" and data.get("defer_cleanup") is True)
 
     @property
     def duration_ms(self):
