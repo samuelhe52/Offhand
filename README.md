@@ -33,7 +33,7 @@ Run `make setup` once after cloning or when npm dependencies change. Use **`make
 
 With one valid Developer ID Application certificate in Keychain, selection is automatic. If several are available, set `APPLE_SIGNING_IDENTITY` to the full certificate name or SHA-1 fingerprint. An ad hoc build cannot preserve its permission grants across code changes. If the installed copy is ad hoc, quit it and move it out of `/Applications` before the first signed install, then grant permissions again.
 
-Use `make release` to build without installing, `make verify` to check the installed app, and `make help` for development and test commands. Local builds skip timestamping and notarization. Use the tagged release procedure below for distribution.
+Use `make release` to build without installing, `make verify` to check the installed app, and `make clean` to remove Rust and UI build outputs. Run `make help` for all commands. Local builds skip timestamping and notarization. Use the tagged release procedure below for distribution.
 
 ### Speech recognition setup
 
