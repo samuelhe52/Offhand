@@ -7,7 +7,7 @@
   type Summary={
     generatedAt:string; systemInfo:{platform:string;appVersion:string}; filesScanned:number
     totalTimelineEntries:number; summary:{errors:number;warnings:number}; rangeStart:string|null;rangeEnd:string|null
-    settings:{workMode:string;aiEnabled:boolean;aiMinDurationSec:number;micNoiseSuppression:boolean;protectClipboard:boolean;showTranscriptOnFailure:boolean}
+    settings:{workMode:string;aiEnabled:boolean;aiMinDurationSec:number;micNoiseSuppression:boolean;pasteMethod:string;protectClipboard:boolean;showTranscriptOnFailure:boolean}
   }
   const issues=[['insert_failed','insertFailed'],['no_text','noText'],['wrong_text','wrongText'],['shortcut_dead','shortcutDead'],['overlay','overlay'],['ai_result','aiResult'],['crash','crash'],['update_failed','updateFailed'],['other','other']]
   const ranges={within_1h:'withinHour',today:'today',older:'older'}
@@ -36,8 +36,10 @@
       [tr('imageCount'),tr('images',{count:pictures.length})], [tr('summary'),summaryText],
       [l('diagnostics.health.workMode'),l(`diagnostics.mode.${s.workMode==='cloud_api'?'cloud':s.workMode}`)],
       [l('diagnostics.health.ai'),flag(s.aiEnabled)], [t('Minimum speech','最短说话时长'),`${s.aiMinDurationSec} s`],
-      [t('Noise suppression','降噪'),flag(s.micNoiseSuppression)], [l('settings.prefs.protectClipboard'),flag(s.protectClipboard)],
-      [t('Show transcript on insertion failure','插入失败时显示转录'),flag(s.showTranscriptOnFailure)]
+      [t('Noise suppression','降噪'),flag(s.micNoiseSuppression)],
+      [l('settings.prefs.pasteMethod'),l(`settings.prefs.pasteMethod.${s.pasteMethod}`)],
+      [l('settings.prefs.protectClipboard'),flag(s.protectClipboard)],
+      [l('settings.prefs.showTranscriptOnFailure'),flag(s.showTranscriptOnFailure)]
     ]
   })
   $effect(()=>{

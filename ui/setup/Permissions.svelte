@@ -31,9 +31,10 @@
   {#each ['accessibility','microphone'] as kind}
     {const mic=$derived(kind==='microphone')}
     {const granted=$derived(mic?health?.microphone==='authorized':health?.permission)}
+    {const label=$derived(mic?kind:health?.controlSettings??kind)}
     <div class="row">
       {#if mic}<Mic size={19}/>{:else}<Accessibility size={19}/>{/if}
-      <div class="description"><strong>{l(`permissions.${kind}.title`)}</strong><small>{l(`permissions.${kind}.desc`)}</small></div>
+      <div class="description"><strong>{l(`permissions.${label}.title`)}</strong><small>{l(`permissions.${label}.desc`)}</small></div>
       {#if granted}<span class="actions good"><CircleCheck size={16}/>{l('permissions.granted')}</span>
       {:else}<button disabled={!!pending} onclick={()=>grant(kind)}>{l(pending===kind?'common.checking':mic&&health?.microphone==='not_determined'?'permissions.allowMicrophone':'permissions.openSettings')}</button>{/if}
     </div>

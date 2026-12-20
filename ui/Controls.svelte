@@ -57,10 +57,26 @@
   <h2>{l('settings.prefs.title')}</h2>
   <Switch name="readySoundEnabled" label={l('settings.prefs.readySound')} hint={l('settings.prefs.readySoundDesc')}/>
   <Switch name="muteSystemAudioWhileRecording" label={l('settings.prefs.muteSystemAudio')} hint={l('settings.prefs.muteSystemAudioDesc')}/>
+</div>
+<div class="group fields">
+  <div><h2>{l('settings.prefs.insertion')}</h2><small>{mac?l('settings.prefs.insertionDesc'):t('Keep the original text field focused. SayIt copies the transcript before it tries to paste.','请保持原输入框的焦点。SayIt 会先复制转写结果，再尝试粘贴。')}</small></div>
+  {#if mac}
+    <div class="row">
+      <div>
+        <label for="pasteMethod">{l('settings.prefs.pasteMethod')}</label>
+        <small id="pasteMethodHint">{l(`settings.prefs.pasteMethod.${p.pasteMethod}Desc`)}</small>
+      </div>
+      <select id="pasteMethod" aria-describedby="pasteMethodHint" value={p.pasteMethod} onchange={async e=>{const input=e.currentTarget;if(!await app.save({pasteMethod:input.value}))input.value=p.pasteMethod}}>
+        {#each ['standard','appleScript','directTyping','remoteTyping'] as method}
+          <option value={method}>{l(`settings.prefs.pasteMethod.${method}`)}</option>
+        {/each}
+      </select>
+    </div>
+  {/if}
   <Switch name="protectClipboard" label={l('settings.prefs.protectClipboard')} hint={l('settings.prefs.protectClipboardDesc')}/>
-  <Switch name="showTranscriptOnFailure" checked={p.showTranscriptOnFailure!==false} label={t('Show transcript when paste fails','粘贴失败时显示转写结果')} hint={t('When off, SayIt sounds one bell without showing a popup, copying the transcript or retrying.','关闭后只响一声提示音，不弹窗、不复制转写结果，也不重试。')}/>
-  {#if p.showTranscriptOnFailure===false&&!p.historyEnabled}<small class="warning">{t('History is off. A failed paste may be unrecoverable.','历史记录已关闭。粘贴失败后文字可能无法恢复。')}</small>{/if}
+  <Switch name="showTranscriptOnFailure" label={l('settings.prefs.showTranscriptOnFailure')} hint={l('settings.prefs.showTranscriptOnFailureDesc')}/>
 </div>
 <style>
+  #pasteMethod{flex-shrink:0}
   .devices,.result{margin-top:8px}.devices select,progress{flex:1;min-width:0}progress{accent-color:var(--good);height:8px}h2+small{margin-top:4px}.group.fields>:global(.line){margin-top:0}.shortcut{position:relative;padding-left:24px}.shortcut>.icon{position:absolute;left:0;top:0;width:20px;min-height:20px;height:20px;color:var(--muted);padding:0}.explanation{margin-top:10px;padding:12px;background:var(--side);border-radius:8px;white-space:pre-line}
 </style>

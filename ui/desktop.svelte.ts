@@ -13,7 +13,7 @@ type Localized<T> = Record<'en'|'zh-CN',T>
 type Library = {presets:Localized<PromptPreset[]>;rules:AppPromptRule[];groups:WordGroup[];selection:Localized<string>;translate:Localized<string>;ask:Localized<string>}
 type Catalog = {asr:RemoteModel[];ai:AiService[]}
 export type Progress = {id:string;bytes:number;total:number}
-export type Health = {permission:boolean;keys:boolean;keyError:string;loaded:string|null;os:'macos'|'windows';version:string;sourceRevision:string|null;microphone:'authorized'|'denied'|'restricted'|'not_determined';secureInput:boolean;translocated:boolean}
+export type Health = {permission:boolean;controlSettings:'accessibility'|'deviceControl'|'protectionOverride';keys:boolean;keyError:string;loaded:string|null;os:'macos'|'windows';version:string;sourceRevision:string|null;microphone:'authorized'|'denied'|'restricted'|'not_determined';secureInput:boolean;translocated:boolean}
 export type Mic = {id:string;name:string;default:boolean}
 export type Language = (english:string,chinese:string)=>string
 export function translator(locale?:string):Language {
