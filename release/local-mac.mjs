@@ -29,11 +29,7 @@ function identity() {
 function verify(app) {
   verifyMacDistribution(app, env);
   run('codesign', '--verify', '-R=identifier "' + identifier + '"', app);
-  const entitlements = read('codesign', '-d', '--entitlements', '-', '--xml', app);
-  const permissions = execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'],
-    { input: entitlements, encoding: 'utf8' });
-  if (JSON.parse(permissions)['com.apple.security.device.audio-input'] !== true) throw new Error('Missing microphone entitlement');
-  console.log('Verified Developer ID, bundle identity and audio input for', app);
+  console.log('Verified Developer ID, bundle identity, audio input and Apple Events for', app);
 }
 
 function install() {

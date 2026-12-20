@@ -7,7 +7,7 @@ help:
 	@echo 'make test     Run packaging and Rust workspace tests'
 	@echo 'make release  Build and verify a local Developer ID signed macOS app'
 	@echo 'make install  Build, verify, replace /Applications/SayIt Local.app and launch'
-	@echo 'make verify   Check the installed macOS signature and microphone entitlement'
+	@echo 'make verify   Check the installed macOS signature and entitlements'
 
 setup:
 	npm ci
