@@ -12,7 +12,7 @@ The main window currently starts recording, so a hidden WebKit page can keep a g
 
 Let the Rust app own the shortcut, microphone, active turn and permission to insert. Begin with one local model and a real editor. Use CPAL for native capture, preserve device choice and noise suppression, and feed recognition from one normalized audio stream. Tauri 2 delivers state and level events to the UI. The main window need not exist.
 
-Keep the target from the start of the turn. Recheck it before insertion. An older result cannot insert after a new turn or cancellation. A recognition timeout, the late-result grace period and an insertion timeout have different effects. Honor [recording retention](../009-recording-recovery/000-plan.md) independently of insertion.
+Keep the target from the start of the turn. Recheck it before insertion. **On macOS this rule is superseded by [027](../027-cursor-paste/000-plan.md).** An older result cannot insert after a new turn or cancellation. A recognition timeout, the late-result grace period and an insertion timeout have different effects. Honor [recording retention](../009-recording-recovery/000-plan.md) independently of insertion.
 
 ## Acceptance
 

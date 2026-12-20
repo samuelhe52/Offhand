@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Implemented ([action](001-action.md)) |
+| **Status** | Superseded by [027 · Paste at the cursor](../027-cursor-paste/000-plan.md) ([original action](001-action.md)) |
 | **Anchor date** | 2026-12-20 |
 | **Stage** | 1 · [Dictation](../README.md#new-implementation) |
 

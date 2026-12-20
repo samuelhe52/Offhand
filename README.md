@@ -23,11 +23,11 @@ npm ci
 npm start
 ```
 
-Grant microphone access. On macOS also grant the shortcut and Accessibility permissions shown in the app. Quit the original app or choose different shortcuts if both are installed.
+Grant microphone access. On macOS, follow **Settings → System permissions** for shortcuts and text insertion. On macOS 27.3 or later, **Choose Apps** alone does not grant system-wide keyboard access. Quit the original app or choose different shortcuts if both are installed.
 
 ### Local macOS builds
 
-Run `make setup` once after cloning or when npm dependencies change. Use **`make install`** for everyday updates. It builds the optimized app, signs it with Developer ID Application, checks the signature and microphone entitlement, and checks the replacement against the installed app's signing requirement before quitting it. Finish dictation and close any result overlay first. The installer swaps the bundles in `/Applications` and launches the new copy.
+Run `make setup` once after cloning or when npm dependencies change. Use **`make install`** for everyday updates. It builds the optimized app, signs it with Developer ID Application, checks the signature and microphone and Apple Events entitlements, and checks the replacement against the installed app's signing requirement before quitting it. Finish dictation and close any result overlay first. The installer swaps the bundles in `/Applications` and launches the new copy.
 
 With one valid Developer ID Application certificate in Keychain, selection is automatic. If several are available, set `APPLE_SIGNING_IDENTITY` to the full certificate name or SHA-1 fingerprint. An ad hoc build cannot preserve its permission grants across code changes. If the installed copy is ad hoc, quit it and move it out of `/Applications` before the first signed install, then grant permissions again.
 
@@ -41,7 +41,15 @@ In **Voice engine** choose where the audio goes:
 - **Cloud API mode:** add a speech provider, choose the model, enter its API key and test the profile. Confirm the recognition language and whether to use live captions. For a compatible custom endpoint, enter the provider’s base URL.
 - **Server mode:** enter the base address of your [private server](#private-trial) and test the connection before recording.
 
-Set a shortcut in **Settings**. If insertion fails, SayIt normally shows a transcript you can copy. Switch **Show transcript when paste fails** off for a bell instead. With History also disabled, a missed paste may be unrecoverable.
+### Text insertion
+
+Set a shortcut in **Settings**. On macOS you can switch apps while speaking. When the transcript is ready, SayIt sends it wherever keyboard input goes at that moment. Keep focus there until it finishes. Press Escape to cancel before delivery.
+
+**Standard** sends ⌘V. **AppleScript** sends the same shortcut through System Events and requires Automation access. **Direct typing** sends Unicode text. **Remote typing** sends physical keys, so match the keyboard layouts on both machines. It can replace or skip unsupported characters. A line break sends Return, which can submit a command.
+
+SayIt copies the full transcript first, even without permission to paste. **Restore clipboard after inserting** is off for new profiles. Turn it on to restore the previous clipboard after a successful paste or full typing sequence. Failed, uncertain or incomplete attempts leave the transcript available. A newer copy always wins.
+
+If SayIt detects a missed paste, it shows the transcript. Turn **Show transcript when paste fails** off for a single bell instead. If the clipboard write itself fails, the card still appears. Check the field before pasting manually: an app can read the clipboard without inserting the text.
 
 ### AI cleanup setup
 

@@ -29,7 +29,7 @@ Keep the personal fork and its ancestry. The `rewrite` worktree starts without t
 | --- | --- | --- | --- | --- |
 | 0 · Baseline | 013 · Compatibility baseline | Implemented | [Plan](013-compatibility/000-plan.md) | [Action](013-compatibility/001-action.md) |
 | 1 · Dictation | 014 · Native dictation | Implemented | [Plan](014-native-dictation/000-plan.md) | [Action](014-native-dictation/001-action.md) |
-| 1 · Dictation | 015 · Feedback after a failed paste | Implemented | [Plan](015-paste-feedback/000-plan.md) | [Action](015-paste-feedback/001-action.md) |
+| 1 · Dictation | 015 · Feedback after a failed paste | Superseded by 027 | [Plan](015-paste-feedback/000-plan.md) | [Action](015-paste-feedback/001-action.md) |
 | 2 · Engines | 016 · Speech time for AI cleanup | Implemented | [Plan](016-speech-time/000-plan.md) | [Action](016-speech-time/001-action.md) |
 | 2 · Engines | 017 · Local model lifetime | Implemented | [Plan](017-model-lifetime/000-plan.md) | [Action](017-model-lifetime/001-action.md) |
 | 2 · Engines | 018 · Recognition routes and voice actions | Implemented | [Plan](018-recognition-routes/000-plan.md) | [Action](018-recognition-routes/001-action.md) |
@@ -46,6 +46,7 @@ Keep the personal fork and its ancestry. The `rewrite` worktree starts without t
 | 024 · Release comparison | Implemented | [Plan](024-release-comparison/000-plan.md) | [Action](024-release-comparison/001-action.md) |
 | 025 · Desktop ownership | Implemented | [Plan](025-desktop-boundary/000-plan.md) | [Action](025-desktop-boundary/001-action.md) |
 | 026 · Startup | Implemented | [Plan](026-startup/000-plan.md) | [Action](026-startup/001-action.md) |
+| 027 · Paste at the cursor | Implemented | [Plan](027-cursor-paste/000-plan.md) | [Action](027-cursor-paste/001-action.md) |
 
 ## Stage reviews
 

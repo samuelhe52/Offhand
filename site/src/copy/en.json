@@ -779,8 +779,13 @@
               "enabled": false
             },
             {
-              "label": "Restore the clipboard after inserting",
-              "description": "Puts your previous clipboard content back once the text is inserted",
+              "label": "Restore clipboard after inserting",
+              "description": "Restores only after the full text goes through. Failed or uncertain pastes leave the transcript on the clipboard. Newer copies take priority.",
+              "enabled": false
+            },
+            {
+              "label": "Show transcript when paste fails",
+              "description": "Turn off for one bell instead of a popup. If copying fails, the transcript card always appears.",
               "enabled": true
             }
           ]
@@ -1021,24 +1026,24 @@
           "q": "The transcript wasn’t inserted after recognition finished",
           "items": [
             [
-              "Click the text box first ",
-              "so the cursor sits inside it."
+              "Check the cursor: ",
+              "on Mac you can switch apps while dictating. On Windows, keep the original field focused until the text appears."
             ],
             [
-              "Don’t switch windows while talking: ",
-              "the cursor must still be in the text box when you finish."
+              "Check before pasting again: ",
+              "SayIt copies the transcript first. If insertion fails or can’t be confirmed, paste manually only if the text is missing."
             ],
             [
-              "Nothing works anywhere: ",
-              "security software is usually the cause. Add SayIt to its trusted list."
+              "No app receives text: ",
+              "check whether your security software blocked SayIt’s keyboard input."
             ],
             [
-              "Games and installers fail: ",
-              "they run as administrator, so run SayIt as administrator too."
+              "Only elevated apps fail: ",
+              "Windows can block input to apps running as administrator. Try a regular window."
             ],
             [
               "Only one app fails: ",
-              "SayIt can’t recognize its text box yet. Use the copy button on the card to grab the text."
+              "try its Paste command. If copying failed, use the transcript card to copy the text again."
             ]
           ],
           "footer": "Still stuck? Use \"Report a problem\" below and pick \"Text not inserted\"."

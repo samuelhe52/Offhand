@@ -1,5 +1,7 @@
 # 015 — Feedback after a failed paste: Action Log
 
+Superseded by [027 · Paste at the cursor](../027-cursor-paste/000-plan.md). The original design below tied clipboard recovery to the result of the paste.
+
 The card is the default. With **Show transcript when paste fails** off, only the operating system’s bell sounds. If both History and the card are off there may be no way to recover the result. The controls explain that combination rather than saving an undisclosed copy.
 
 The app no longer forces the old Windows window to the foreground or retries a failed paste. A delayed retry could overwrite something copied after the first attempt. Accessibility checks now compare the original window, control and selection; if the target cannot be verified the app prefers recovery to an unsolicited edit.
