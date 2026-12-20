@@ -20,6 +20,7 @@ fn portable(key: &str) -> bool {
             | "workMode"
             | "micNoiseSuppression"
             | "muteSystemAudioWhileRecording"
+            | "pasteMethod"
             | "protectClipboard"
             | "showTranscriptOnFailure"
             | "readySoundEnabled"

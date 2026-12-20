@@ -61,7 +61,9 @@ pub(super) fn settings(p: &Preferences) -> Value {
     json!({
         "workMode": match p.work_mode.as_str() { "server" => "server", "cloud_api" => "cloud_api", _ => "local" },
         "aiEnabled": p.ai_enabled, "aiMinDurationSec": p.ai_min_duration_sec,
-        "micNoiseSuppression": p.mic_noise_suppression, "protectClipboard": p.protect_clipboard,
+        "micNoiseSuppression": p.mic_noise_suppression,
+        "pasteMethod": p.validated_paste_method().unwrap_or("standard"),
+        "protectClipboard": p.protect_clipboard,
         "showTranscriptOnFailure": p.show_transcript_on_failure
     })
 }
@@ -202,6 +204,7 @@ mod tests {
         assert!(screenshot(&spec, b"<svg/>").is_err());
         let mut prefs = Preferences {
             selected_mic: "private".into(),
+            paste_method: "private".into(),
             ..Preferences::default()
         };
         prefs

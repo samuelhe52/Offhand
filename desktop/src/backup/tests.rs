@@ -204,7 +204,10 @@ fn settings_only_restore_discloses_shorter_retention_and_defaults_paste_recovery
     let f = Fixture::new();
     f.db.set(
         "settings",
-        &json!({"showTranscriptOnFailure":false,"audioRetentionDays":-1}),
+        &json!({
+            "showTranscriptOnFailure":false,"audioRetentionDays":-1,
+            "protectClipboard":true,"pasteMethod":"appleScript"
+        }),
     )
     .unwrap();
     f.seed("existing");
@@ -215,22 +218,41 @@ fn settings_only_restore_discloses_shorter_retention_and_defaults_paste_recovery
     let preview = f.preview(&f.json(&legacy.to_string()));
     assert_eq!(preview["shorterRetention"], 7);
     f.apply(&preview);
-    assert!(f.db.prefs().unwrap().show_transcript_on_failure);
+    let restored = f.db.prefs().unwrap();
+    assert!(restored.show_transcript_on_failure);
+    assert!(restored.protect_clipboard);
+    assert_eq!(restored.paste_method, "appleScript");
     let mut archive = backup();
     archive.as_object_mut().unwrap().remove("history");
     archive["scope"] = json!({"includeHistory":false,"includeAudio":false});
     archive["appSettings"]["audioRetentionDays"] = json!(3);
     archive["appSettings"]["showTranscriptOnFailure"] = json!(false);
+    archive["appSettings"]["protectClipboard"] = json!(false);
+    archive["appSettings"]["pasteMethod"] = json!("directTyping");
     let path = f.archive(&archive, &[]);
     let preview = f.preview(&path);
     assert_eq!(preview["shorterRetention"], 3);
     f.apply(&preview);
-    assert!(!f.db.prefs().unwrap().show_transcript_on_failure);
+    let restored = f.db.prefs().unwrap();
+    assert!(!restored.show_transcript_on_failure);
+    assert!(!restored.protect_clipboard);
+    assert_eq!(restored.paste_method, "directTyping");
     assert!(f.preview(&path)["shorterRetention"].is_null());
     assert_eq!(
         read_pcm(&f.db.recording("existing").unwrap()).unwrap(),
         [100, 200, 300]
     );
+}
+
+#[test]
+fn invalid_paste_preferences_are_rejected_before_restore() {
+    let f = Fixture::new();
+    for (key, value) in [("pasteMethod", "unknown"), ("protectClipboard", "false")] {
+        let mut settings: Value = serde_json::from_str(SETTINGS).unwrap();
+        settings["appSettings"][key] = json!(value);
+        let path = f.json(&settings.to_string());
+        assert!(stage(&f.vault, &f.db, &path, None).is_err());
+    }
 }
 
 #[test]
@@ -420,12 +442,15 @@ fn cloud_addresses_and_credentials_are_never_reassigned() {
 #[test]
 fn legacy_audio_directory_metadata_is_ignored_not_restored() {
     let f = Fixture::new();
-    let path = f.archive(&backup(), &[
-        ("audio/.DS_Store", b"finder metadata"),
-        ("audio/zh.wav", ZH),
-        ("audio/Thumbs.db", b"thumbnails"),
-        ("audio/说明 notes.txt", b"notes"),
-    ]);
+    let path = f.archive(
+        &backup(),
+        &[
+            ("audio/.DS_Store", b"finder metadata"),
+            ("audio/zh.wav", ZH),
+            ("audio/Thumbs.db", b"thumbnails"),
+            ("audio/说明 notes.txt", b"notes"),
+        ],
+    );
     let preview = f.preview(&path);
     assert_eq!(preview["linked"], 1);
     assert_eq!(preview["unlinked"], 0);
@@ -580,6 +605,7 @@ fn settings_json_does_not_export_machine_state_or_replace_history() {
     let source = Fixture::new();
     source.db.set("settings", &json!({
         "theme":"claude", "webdav.password":"local", "server.url":"https://my.invalid",
+        "protectClipboard":true, "pasteMethod":"remoteTyping",
         "selectedMic":"local-input", "asrCorrectionConsentVersion":"1", "deviceId":"local-machine",
         "localAsr.unloadIdleSeconds":90, "pendingUpdate":{"filePath":"never"}, "textReplacements":[]
     })).unwrap();
@@ -612,6 +638,8 @@ fn settings_json_does_not_export_machine_state_or_replace_history() {
     let next = target.db.prefs().unwrap();
     assert_eq!(next.idle, Some(90));
     assert_eq!(next.theme, "claude");
+    assert!(next.protect_clipboard);
+    assert_eq!(next.paste_method, "remoteTyping");
     assert_eq!(next.extra["textReplacements"], json!([]));
     assert_eq!(target.db.list(1, 0).unwrap()[0].id, "kept");
     assert_eq!(

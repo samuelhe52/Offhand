@@ -15,6 +15,7 @@ pub struct Preferences {
     pub selected_mic: String,
     pub mic_noise_suppression: bool,
     pub mute_system_audio_while_recording: bool,
+    pub paste_method: String,
     pub protect_clipboard: bool,
     pub show_transcript_on_failure: bool,
     pub ready_sound_enabled: bool,
@@ -61,7 +62,8 @@ impl Default for Preferences {
             selected_mic: String::new(),
             mic_noise_suppression: true,
             mute_system_audio_while_recording: false,
-            protect_clipboard: true,
+            paste_method: "standard".into(),
+            protect_clipboard: false,
             show_transcript_on_failure: true,
             ready_sound_enabled: true,
             history_enabled: true,
@@ -162,6 +164,13 @@ impl Preferences {
             .unwrap_or(default)
     }
 
+    pub fn validated_paste_method(&self) -> Option<&str> {
+        match self.paste_method.as_str() {
+            method @ ("standard" | "appleScript" | "directTyping" | "remoteTyping") => Some(method),
+            _ => None,
+        }
+    }
+
     pub fn check(&self) -> Result<(), String> {
         weight(&self.model)?;
         if self.idle.is_some_and(|n| n > 86_400)
@@ -171,6 +180,7 @@ impl Preferences {
             return Err("Time interval out of range".into());
         }
         if !matches!(self.work_mode.as_str(), "local" | "server" | "cloud_api")
+            || self.validated_paste_method().is_none()
             || !matches!(self.accelerator.as_str(), "auto" | "gpu" | "cpu")
             || !matches!(self.locale.as_str(), "en" | "zh-CN" | "system")
             || !matches!(self.theme.as_str(), "light" | "dark" | "claude" | "system")
