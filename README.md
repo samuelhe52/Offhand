@@ -4,7 +4,7 @@ Press a shortcut, speak, and SayIt Local types into the app you’re using on ma
 
 ## About the rewrite
 
-[**crosswk**](https://github.com/crosswk) created the original [SayIt](https://github.com/crosswk/SayIt). We liked the app, but we found the implementation bloated and felt it fell short of good engineering practices. So we rewrote it from scratch, just for fun.
+[**crosswk**](https://github.com/crosswk) created the original [SayIt](https://github.com/crosswk/SayIt). We liked the app, but we found the implementation bloated and felt it fell short of good engineering practices. **So we rewrote it from scratch, just for fun.**
 
 We maintain SayIt Local independently. We kept the original dictation workflow, English and Chinese interface, and Git history from SayIt v0.2.7.
 
