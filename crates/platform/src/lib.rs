@@ -31,7 +31,7 @@ pub struct Target {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
     pub x: f64,
     pub y: f64,
@@ -105,6 +105,10 @@ extern "C" {
     fn si_area(area: *mut Area) -> bool;
     #[cfg(windows)]
     fn si_scale() -> f64;
+    #[cfg(windows)]
+    fn si_foreground() -> usize;
+    #[cfg(windows)]
+    fn si_raise(window: usize, editor: usize);
     #[cfg(target_os = "macos")]
     fn si_window_pointer(window: usize, x: *mut f64, y: *mut f64) -> bool;
     #[cfg(target_os = "macos")]
@@ -394,6 +398,18 @@ impl Drop for OutputMute {
 #[cfg(windows)]
 pub fn monitor_scale() -> f64 {
     unsafe { si_scale() }
+}
+
+#[cfg(windows)]
+pub fn foreground() -> usize {
+    unsafe { si_foreground() }
+}
+
+/// Lift the overlay above other topmost windows without activating it. If it
+/// has taken the foreground anyway, hand that back to the editor.
+#[cfg(windows)]
+pub fn raise(window: usize, editor: usize) {
+    unsafe { si_raise(window, editor) }
 }
 
 pub fn area() -> Option<Area> {

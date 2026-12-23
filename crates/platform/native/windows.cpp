@@ -654,7 +654,10 @@ static thread_local double destinationScale = 1.0;
 extern "C" double si_scale() { return destinationScale; }
 
 bool si_area(SIArea *area) {
-    HMONITOR screen = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+    // The pointer is on the display being looked at. The focused window may not be.
+    POINT pointer{};
+    HMONITOR screen = GetCursorPos(&pointer) ? MonitorFromPoint(pointer, MONITOR_DEFAULTTONEAREST)
+        : MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfoW(screen, &monitor)) return false;
@@ -665,4 +668,13 @@ bool si_area(SIArea *area) {
     *area = {96.0 * work.left / horizontal, 96.0 * work.top / vertical,
              96.0 * (work.right - work.left) / horizontal, 96.0 * (work.bottom - work.top) / vertical};
     return true;
+}
+
+uintptr_t si_foreground() { return reinterpret_cast<uintptr_t>(GetForegroundWindow()); }
+
+void si_raise(uintptr_t window, uintptr_t editor) {
+    HWND panel = reinterpret_cast<HWND>(window);
+    SetWindowPos(panel, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (editor && editor != window && GetForegroundWindow() == panel)
+        SetForegroundWindow(reinterpret_cast<HWND>(editor));
 }

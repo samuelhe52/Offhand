@@ -56,6 +56,9 @@ bool si_area(SIArea *area);
 #ifdef __APPLE__
 bool si_window_pointer(uintptr_t native_window, double *x, double *y);
 void si_set_frame(uintptr_t native_window, SIArea frame);
+#else
+uintptr_t si_foreground(void);
+void si_raise(uintptr_t window, uintptr_t editor);
 #endif
 
 #ifdef __cplusplus
