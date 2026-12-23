@@ -5,8 +5,8 @@ use std::sync::{
 
 use silero_vad_crs::SAMPLE_RATE as HZ;
 use transcribe_cpp::{
-    Backend, DeviceType, Error, Feature, Itn, Model, ModelOptions, Pnc, RunOptions, Session,
-    TimestampKind,
+    Backend, Device, DeviceType, Error, Feature, Itn, Model, ModelOptions, Pnc, RunOptions,
+    Session, TimestampKind,
 };
 
 use crate::{audio::Clip, Config};
@@ -20,26 +20,26 @@ static BACKENDS: LazyLock<Result<(), String>> = LazyLock::new(|| {
     transcribe_cpp::init_backends_default().map_err(|e| e.to_string())
 });
 
-fn adapters() -> impl Iterator<Item = (String, i32)> {
+fn adapters() -> impl Iterator<Item = (String, Device)> {
     transcribe_cpp::devices().into_iter().filter_map(|d| {
         if !matches!(d.device_type, DeviceType::Gpu | DeviceType::Igpu) {
             return None;
         }
-        let index = i32::try_from(d.index?).ok()?;
-        let id = d.device_id.filter(|id| !id.is_empty()).unwrap_or_else(|| {
+        let id = d.device_id.clone().filter(|id| !id.is_empty());
+        let id = id.unwrap_or_else(|| {
             let name = if d.description.is_empty() {
-                d.name
+                &d.name
             } else {
-                d.description
+                &d.description
             };
             format!("{}:{name}", d.kind)
         });
-        Some((id, index))
+        Some((id, d))
     })
 }
 
 /// Persisted GPU choices. A missing adapter falls back to automatic selection;
-/// never persist a native registry index, which can change with driver updates.
+/// never persist a native device handle, which is only valid in this process.
 pub fn devices() -> Vec<String> {
     if BACKENDS.is_err() {
         return Vec::new();
@@ -53,23 +53,26 @@ fn target(config: &Config) -> ModelOptions {
         "gpu" if cfg!(windows) => Backend::Vulkan,
         _ => Backend::Auto,
     };
-    let gpu_device = if config.device.is_empty() {
-        0
+    let device = if config.device.is_empty() {
+        None
     } else {
         adapters()
             .find(|(id, _)| *id == config.device)
-            .map_or(0, |(_, index)| index)
+            .map(|(_, device)| device)
     };
     ModelOptions {
         backend,
-        gpu_device,
+        device,
+        ..ModelOptions::default()
     }
 }
 
-const CPU: ModelOptions = ModelOptions {
-    backend: Backend::Cpu,
-    gpu_device: 0,
-};
+fn cpu() -> ModelOptions {
+    ModelOptions {
+        backend: Backend::Cpu,
+        ..ModelOptions::default()
+    }
+}
 
 pub(crate) enum Request<'a> {
     Preload,
@@ -87,7 +90,7 @@ pub(crate) struct Decoder {
 impl Decoder {
     fn open(config: &Config, target: &ModelOptions) -> transcribe_cpp::Result<Self> {
         let model = Model::load_with(&config.path, target)?;
-        let capabilities = model.capabilities();
+        let capabilities = model.capabilities()?;
         let session = model.session()?;
         let limit = window(
             capabilities.max_audio_ms,
@@ -139,7 +142,7 @@ impl Decoder {
             let mut gpu = !cpu_only;
             let attempt = (|| {
                 if cold {
-                    let options = if cpu_only { CPU } else { target(config) };
+                    let options = if cpu_only { cpu() } else { target(config) };
                     *slot = Some(Self::open(config, &options)?);
                     mark_loaded(true);
                 }

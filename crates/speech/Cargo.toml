@@ -7,11 +7,11 @@ links = "sayit_speech"
 
 [dependencies]
 silero-vad-crs = { version = "=0.4.0", features = ["auto"] }
-transcribe-cpp = { version = "=0.1.3", default-features = false }
+transcribe-cpp = { version = "=0.6.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-transcribe-cpp = { version = "=0.1.3", default-features = false, features = ["metal"] }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"] }
 
 # Keep the Vulkan loader optional at runtime, including on CPU-only PCs.
 [target.'cfg(windows)'.dependencies]
-transcribe-cpp = { version = "=0.1.3", default-features = false, features = ["vulkan", "dynamic-backends"] }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["vulkan", "dynamic-backends"] }
