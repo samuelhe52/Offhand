@@ -1,4 +1,5 @@
 #pragma once
+// The Rust side repeats these declarations and constants in src/lib.rs and src/paste.rs.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -36,6 +37,7 @@ int32_t si_control_settings(void);
 bool si_start_command(const void *paste);
 int32_t si_read_status(const void *paste); // -1 early or replaced, 0 pending, 1 read
 bool si_responsive(const void *paste);
+enum { SI_PASTE, SI_APPLE_SCRIPT, SI_TYPE_TEXT, SI_TYPE_KEYS };
 int32_t si_send(int32_t method, const char *utf8, size_t size, const void *gate, const void *active);
 #else
 // What a focused control reveals about itself. src/editable.rs decides.
@@ -50,7 +52,6 @@ int32_t si_dispatch(const void *paste, const void *focus, const void *gate);
 #endif
 
 bool si_permissions(bool prompt);
-bool si_running(const char *bundle); // macOS only
 void si_bell(void);
 void si_ready_sound(void);
 bool si_input_muted(const char *uid, size_t size);
@@ -60,7 +61,10 @@ bool si_area(SIArea *area);
 #ifdef __APPLE__
 bool si_window_pointer(uintptr_t native_window, double *x, double *y);
 void si_set_frame(uintptr_t native_window, SIArea frame);
+bool si_running(const char *bundle);
+void si_will_terminate(void (*stop)(void));
 #else
+double si_scale(void);
 uintptr_t si_foreground(void);
 void si_raise(uintptr_t window, uintptr_t editor);
 #endif

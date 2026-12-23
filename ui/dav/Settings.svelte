@@ -174,5 +174,5 @@
   .choices button{font-size:12px;padding:3px 12px;min-height:24px;border:0;background:transparent;border-radius:6px}
   .choices button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 2px #0002;color:var(--text)}
   .footer{margin-top:20px}.footer>div{flex:1;overflow-wrap:anywhere}.footer .danger{color:var(--danger)}.footer .muted{color:var(--muted)}
-  small{font-size:11px;line-height:16px;margin-top:4px}.footer :global(.spin){animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
+  small{font-size:11px;line-height:16px;margin-top:4px}
 </style>

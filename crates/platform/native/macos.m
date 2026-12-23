@@ -433,7 +433,7 @@ bool si_area(SIArea *area) {
 
 void si_will_terminate(void (*stop)(void)) {
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillTerminateNotification
-        object:NSApp queue:nil usingBlock:^(NSNotification *event) { stop(); }];
+        object:NSApp queue:nil usingBlock:^(__unused NSNotification *event) { stop(); }];
 }
 
 bool si_window_pointer(uintptr_t native_window, double *x, double *y) {

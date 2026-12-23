@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 pub use export::{write_zip, Export};
 
-const MAX_ZIP: u64 = 16 << 30;
+pub(crate) const MAX_ZIP: u64 = 16 << 30;
 const MAX_JSON: u64 = 64 << 20;
 const CHANGED: &str = "backup_changed";
 const INVALID: &str = "invalid_backup";

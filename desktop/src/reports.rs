@@ -1,7 +1,7 @@
 mod archive;
 mod journal;
 
-use crate::{main_only, preferences::Preferences, store::message as err, State};
+use crate::{main_only, store::message as err, State};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -113,11 +113,6 @@ pub async fn diagnostic_preview(
     .map_err(err)?
 }
 
-fn chinese(p: &Preferences) -> bool {
-    p.locale == "zh-CN"
-        || (p.locale == "system" && sys_locale::get_locale().is_some_and(|s| s.starts_with("zh")))
-}
-
 /// Returns false when the save dialog is dismissed.
 #[tauri::command]
 pub async fn diagnostic_report(
@@ -141,7 +136,7 @@ pub async fn diagnostic_report(
             .file()
             .set_file_name(name)
             .add_filter(
-                if chinese(&p) {
+                if crate::chinese(&p.locale) {
                     "诊断包"
                 } else {
                     "Diagnostics archive"

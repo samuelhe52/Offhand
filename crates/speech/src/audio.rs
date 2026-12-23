@@ -179,7 +179,7 @@ mod tests {
         a.voice(48_000..48_300);
         a.pad();
         assert_eq!(a.voiced_samples, 3 * HZ);
-        assert_eq!(a.regions.as_slice(), &[0..48_300 + MARGIN]);
+        assert_eq!(a.regions, std::slice::from_ref(&(0..48_300 + MARGIN)));
     }
 
     #[test]
@@ -224,7 +224,9 @@ mod tests {
     #[test]
     fn quiet_speech_uses_the_same_frame_grid_with_extra_silence() {
         let quiet: Vec<i16> = include_bytes!("../../../fixtures/zh.wav")[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|x| i16::from_le_bytes([x[0], x[1]]) / 32)
             .collect();
         let mut padded = vec![0; HZ + 19];

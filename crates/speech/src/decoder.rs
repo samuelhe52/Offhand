@@ -214,7 +214,9 @@ impl Decoder {
     fn prime(&mut self) -> transcribe_cpp::Result<()> {
         // The project's fixed PCM16 mono fixture has a canonical 44-byte WAV header.
         let samples: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .take(self.limit.min(2 * HZ))
             .map(|bytes| f32::from(i16::from_le_bytes([bytes[0], bytes[1]])) / 32_768.0)
             .collect();

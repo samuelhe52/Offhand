@@ -1,11 +1,10 @@
 <script lang="ts">
-  import {invoke} from '@tauri-apps/api/core'
   import {ExternalLink,Info} from '@lucide/svelte'
   import {app} from './desktop.svelte'
-  import {needsBrightening,visibleOnBlack} from './wave/colors'
+  import {openLink} from './engines/services'
+  import {needsBrightening,visibleOnBlack,type CustomWave} from './wave/colors'
   import Switch from './Switch.svelte'
   import Wave from './Wave.svelte'
-  type Custom={mode:string;from:string;to:string}
   const themes=[
     {id:'light',label:'light',colors:['#fff','#fff','#18181b','#f4f4f5']},
     {id:'dark',label:'dark',colors:['#202020','#141414','#569bd5','#2a2a2a']},
@@ -17,7 +16,7 @@
   const p=$derived(app.prefs!)
   const wave=$derived(String(p.overlayWaveTheme??'black-rainbow'))
   const width=$derived(String(p.overlayWidth??'short'))
-  const stored=$derived((p.overlayWaveCustom??{mode:'gradient',from:gradients[0][0],to:gradients[0][1]}) as Custom)
+  const stored=$derived((p.overlayWaveCustom??{mode:'gradient',from:gradients[0][0],to:gradients[0][1]}) as CustomWave)
   let custom=$derived(stored)
   const solid=$derived(custom.mode==='solid')
   const styles=$derived([
@@ -27,7 +26,7 @@
     {id:'custom',label:'custom',colors:[custom.from,custom.from,solid?custom.from:custom.to,solid?custom.from:custom.to].map(color=>visibleOnBlack(color))}
   ])
   let help=$state(false)
-  async function update(patch:Partial<Custom>){
+  async function update(patch:Partial<CustomWave>){
     const next={...custom,...patch}
     custom=next
     if(!await app.save({overlayWaveCustom:next}))custom=stored
@@ -104,7 +103,7 @@
     <Switch name="overlayShowDuration" label={l('appearance.showDuration')} hint={l('appearance.showDurationDesc')}/>
     <div class="stream">
       <Switch name="streamingDisplayEnabled" label={l('appearance.streaming')}/>
-      <small>{l('appearance.streamingDesc')}{l('appearance.streamingShortNote')}<button class="link" onclick={()=>invoke('open_link',{url:'https://console.volcengine.com/speech/new/setting/activate?projectName=default'}).catch(app.error)}>{l('appearance.streamingActivate')}<ExternalLink size={11}/></button>
+      <small>{l('appearance.streamingDesc')}{l('appearance.streamingShortNote')}<button class="link" onclick={()=>openLink('https://console.volcengine.com/speech/new/setting/activate?projectName=default')}>{l('appearance.streamingActivate')}<ExternalLink size={11}/></button>
         <button class="link" aria-expanded={help} title={l('appearance.streamingHelp')+'\n'+l('appearance.streamingSetupNote')} aria-label={l('appearance.streaming')} onclick={()=>help=!help}><Info size={14}/></button>
       </small>
       {#if help}<small class="explanation">{l('appearance.streamingHelp')}<br/>{l('appearance.streamingSetupNote')}</small>{/if}

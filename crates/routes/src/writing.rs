@@ -212,7 +212,7 @@ pub async fn generate(
         .await
 }
 
-const SEARCH_URL: &str = "https://api.deepseek.com/v1/tools/search";
+pub const SEARCH_URL: &str = "https://api.deepseek.com/v1/tools/search";
 
 #[derive(Debug)]
 pub struct Answer {

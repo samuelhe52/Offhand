@@ -227,7 +227,7 @@ pub fn retry(
     let plan = Plan::new(&prefs, "dictate", None);
     let session = Session::new(&prefs, plan, None)?;
     record.work_mode = prefs.work_mode.clone();
-    record.duration_sec = pcm.len() as f64 / 16000.;
+    record.duration_sec = pcm.len() as f64 / f64::from(crate::store::SAMPLE_RATE);
     let result = Job {
         session,
         prefs: Arc::new(prefs),

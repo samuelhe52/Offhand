@@ -2,6 +2,7 @@
 name = "offhand-keys"
 version = "0.1.0"
 edition = "2021"
+publish = false
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

@@ -40,12 +40,6 @@ export function list(login:Login) {
   return invoke<Entry[]>('webdav_list', {login})
 }
 
-export function bytes(n:number) {
-  if (n < 1024) return `${n} B`
-  const unit = Math.min(Math.floor(Math.log2(n)/10),3)
-  return `${(n/1024**unit).toFixed(1)} ${['B','KB','MB','GB'][unit]}`
-}
-
 export function describe(error:unknown, url:string) {
   const code = String(error).trim()
   const {l,t} = app

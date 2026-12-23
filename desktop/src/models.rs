@@ -292,10 +292,7 @@ impl Models {
         let w = weight(&p.model)?;
         let path = self.dir.lock().unwrap().join(w.file);
         let meta = installed(&path, w).ok_or_else(|| {
-            if p.locale == "zh-CN"
-                || (p.locale == "system"
-                    && sys_locale::get_locale().is_some_and(|lang| lang.starts_with("zh")))
-            {
+            if crate::chinese(&p.locale) {
                 format!("模型未下载，请先在设置里下载 {}", w.name)
             } else {
                 format!("Download {} in Settings first", w.name)
@@ -459,10 +456,7 @@ impl Models {
                     .headers()
                     .get(header::CONTENT_RANGE)
                     .and_then(|v| v.to_str().ok())
-                    .is_some_and(|s| s.starts_with(&format!("bytes {offset}-"))) =>
-            {
-                ()
-            }
+                    .is_some_and(|s| s.starts_with(&format!("bytes {offset}-"))) => {}
             StatusCode::OK => offset = 0,
             code => return Err(format!("Unexpected download response: {code}")),
         }

@@ -9,7 +9,7 @@ use crate::{
     policy::Plan,
     preferences::Preferences,
     recognition::Session,
-    store::Record,
+    store::{Record, MAX_SECONDS, SAMPLE_RATE},
     Core,
 };
 use offhand_input::{Event as InputEvent, Stream};
@@ -28,7 +28,7 @@ use std::{
 };
 use tokio::sync::RwLock;
 
-const LIMIT: usize = 300 * 16_000;
+const LIMIT: usize = (MAX_SECONDS * SAMPLE_RATE) as usize;
 const MINIMUM: usize = 8_000;
 
 type Turn = u64;
@@ -653,7 +653,9 @@ impl<H: Host> Driver<H> {
                 }
                 c.zeros = 32_000;
             }
-            if c.started.elapsed() >= Duration::from_secs(300) || c.samples.len() >= LIMIT {
+            if c.started.elapsed() >= Duration::from_secs(MAX_SECONDS.into())
+                || c.samples.len() >= LIMIT
+            {
                 return self.stop();
             }
             if !c.samples.is_empty() && self.last_display.elapsed() >= Duration::from_millis(45) {

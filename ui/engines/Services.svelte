@@ -2,7 +2,7 @@
   import {CircleCheck, Info, Pencil, Plus, RefreshCw, Trash2, X} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
   import Editor from './Editor.svelte'
-  import {grade, latency, missing, subtitle, test, title, type Check, type Kind, type Service} from './services'
+  import {clipSeconds, grade, latency, missing, subtitle, test, title, type Check, type Kind, type Service} from './services'
 
   let {kind}:{kind:Kind}=$props()
   const l=$derived(app.l), p=$derived(app.prefs!)
@@ -84,7 +84,7 @@
       return
     }
     const language=app.t('en','zh')
-    const audioSec=ai?undefined:language==='zh'?3.05:10.84
+    const audioSec=ai?undefined:clipSeconds[language]
     total=ready.length;pending=ready.map(s=>s.id);feedback('')
     const results=await Promise.all(ready.map(async profile=>{
       const label=title(profile)

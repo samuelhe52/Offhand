@@ -21,11 +21,17 @@ pub fn message(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Recordings are 16-bit mono at this rate everywhere in the app.
+pub const SAMPLE_RATE: u32 = 16_000;
+pub const MAX_SECONDS: u32 = 300;
+/// The longest clip a file may hold. A recording can run slightly past the limit.
+pub const MAX_CLIP: u32 = SAMPLE_RATE * (MAX_SECONDS + 1);
+
 pub fn wav(pcm: &[i16]) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(44 + pcm.len() * 2);
     let spec = hound::WavSpec {
         channels: 1,
-        sample_rate: 16_000,
+        sample_rate: SAMPLE_RATE,
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
@@ -43,9 +49,9 @@ pub fn read_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
     let mut reader = hound::WavReader::new(Cursor::new(bytes)).map_err(message)?;
     let spec = reader.spec();
     if spec.channels != 1
-        || spec.sample_rate != 16_000
+        || spec.sample_rate != SAMPLE_RATE
         || spec.bits_per_sample != 16
-        || reader.duration() > 16_000 * 301
+        || reader.duration() > MAX_CLIP
         || reader.duration() == 0
     {
         return Err("Expected 16 kHz, 16-bit mono WAV, up to five minutes".into());
@@ -81,7 +87,7 @@ impl Record {
         Self {
             id: Uuid::new_v4().to_string(),
             timestamp: now(),
-            duration_sec: count as f64 / 16_000.0,
+            duration_sec: count as f64 / f64::from(SAMPLE_RATE),
             work_mode: prefs.work_mode.clone(),
             status: "processing".to_owned(),
             meta: Map::from_iter([("action".into(), json!(action))]),

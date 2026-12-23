@@ -20,19 +20,12 @@ fn builtin_name(folded: &str) -> bool {
             })
 }
 
-fn items<'a>(prefs: &'a Preferences, key: &str) -> &'a [Value] {
-    prefs
-        .extra
-        .get(key)
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
-}
-
 pub(super) fn active_count(prefs: &Preferences) -> usize {
     let Some(active) = prefs.extra.get("customThemeActive") else {
         return 0;
     };
-    items(prefs, "customHotwordThemes")
+    prefs
+        .list("customHotwordThemes")
         .iter()
         .filter(|g| g["id"].as_str().is_some_and(|id| active[id] == true))
         .flat_map(|g| g["words"].as_array().into_iter().flatten())
@@ -52,7 +45,7 @@ pub(super) fn export(
         let active = prefs.extra.get("customThemeActive");
         let wanted: HashSet<_> = groups.iter().map(String::as_str).collect();
         let mut list = Vec::new();
-        for group in items(prefs, "customHotwordThemes") {
+        for group in prefs.list("customHotwordThemes") {
             let id = group["id"].as_str().ok_or(INVALID)?;
             if wanted.contains(id) {
                 list.push(json!({"name":group["name"],"words":group["words"],"enabled":active.is_some_and(|a|a[id]==true)}));
@@ -79,7 +72,7 @@ pub(super) fn export(
     if !presets.is_empty() {
         let wanted: HashSet<_> = presets.iter().map(String::as_str).collect();
         let mut list = Vec::new();
-        for preset in items(prefs, "promptPresets") {
+        for preset in prefs.list("promptPresets") {
             let id = preset["id"].as_str().ok_or(INVALID)?;
             if wanted.contains(id) && !BUILTIN.contains(&id) && preset["builtin"] != true {
                 list.push(json!({"name":preset["name"], "systemPrompt":preset["systemPrompt"]}));

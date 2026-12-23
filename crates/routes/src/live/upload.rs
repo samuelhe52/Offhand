@@ -153,7 +153,7 @@ pub(super) async fn run(
             packets += 1;
             // A buffered upload can make many immediately-ready writes.
             // Give the read half a turn even on fast links.
-            if packets % 8 == 0 {
+            if packets.is_multiple_of(8) {
                 tokio::task::yield_now().await;
             }
         }

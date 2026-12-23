@@ -52,7 +52,7 @@
 </script>
 <section class="group row">
   <div><h2 id="local-lang">{l('local.languageTitle')}</h2><small>{l('local.languageNote')}</small></div>
-  <select aria-labelledby="local-lang" value={p['localAsr.language']} onchange={e=>app.save({'localAsr.language':e.currentTarget.value})}>
+  <select aria-labelledby="local-lang" value={p['localAsr.language']} onchange={e=>app.choose(e.currentTarget,'localAsr.language')}>
     <option value="auto">{l('common.auto')}</option>
     {#each app.selected?.languages ?? [] as code}<option value={code}>{names.of(code)}</option>{/each}
   </select>
@@ -62,13 +62,13 @@
     <div><div class="actions"><h2 id="backend">{l('local.backendTitle')}</h2><span class="badge">{l(hardwareError?'local.backendCheckFailed':!devices?'local.backendChecking':devices.length?'local.backendGpuReady':'local.backendCpuOnly')}</span></div>
       <small>{l(hardwareError?'local.backendHintError':!devices?'local.backendHintLoading':devices.length?'local.backendHintGpu':'local.backendHintCpu')}</small>
     </div>
-    <select aria-labelledby="backend" disabled={locked} value={p['localAsr.accelerator']} onchange={e=>app.save({'localAsr.accelerator':e.currentTarget.value})}>
+    <select aria-labelledby="backend" disabled={locked} value={p['localAsr.accelerator']} onchange={e=>app.choose(e.currentTarget,'localAsr.accelerator')}>
       <option value="auto">{l('common.auto')}</option><option value="cpu">CPU</option><option value="gpu">GPU</option>
     </select>
   </div>
   {#if devices?.length && p['localAsr.accelerator']!=='cpu'}
     <div class="row"><div><span id="gpu">{l('local.gpuDeviceTitle')}</span><small>{l('local.gpuDeviceHint')}</small></div>
-      <select aria-labelledby="gpu" disabled={locked} value={p['localAsr.gpuDevice']} onchange={e=>app.save({'localAsr.gpuDevice':e.currentTarget.value})}><option value="">{l('local.gpuDeviceAuto')}</option>{#each devices as device}<option value={device}>{device}</option>{/each}</select>
+      <select aria-labelledby="gpu" disabled={locked} value={p['localAsr.gpuDevice']} onchange={e=>app.choose(e.currentTarget,'localAsr.gpuDevice')}><option value="">{l('local.gpuDeviceAuto')}</option>{#each devices as device}<option value={device}>{device}</option>{/each}</select>
     </div>
   {/if}
 </section>

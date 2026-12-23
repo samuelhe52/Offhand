@@ -19,7 +19,7 @@
         { "identifier": "desktop", "windows": ["main", "overlay"], "permissions": ["core:default"] },
         { "identifier": "dialogs", "windows":["main"], "permissions":["dialog:allow-open", "dialog:allow-save", "core:window:allow-start-dragging", "core:window:allow-minimize", "core:window:allow-close", "core:window:allow-toggle-maximize", "core:window:allow-set-theme"] }
       ],
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: asset:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; font-src 'self' data:; frame-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; font-src 'self'; frame-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {

@@ -119,6 +119,19 @@ extern "C" {
     fn si_will_terminate(callback: extern "C" fn());
 }
 
+/// What a piece of text from the native side is, as in native/platform.h.
+mod field {
+    pub const APP: i32 = 0;
+    pub const PROCESS: i32 = 1;
+    pub const TITLE: i32 = 2;
+    pub const SELECTION: i32 = 3;
+    pub const BEFORE: i32 = 4;
+    pub const AFTER: i32 = 5;
+    pub const BUNDLE_ID: i32 = 6;
+    pub const WINDOW_CLASS: i32 = 7;
+    pub const AUTOMATION_ID: i32 = 8;
+}
+
 // Called only inside si_capture; neither the Rust pointer nor native slices escape it.
 #[no_mangle]
 unsafe extern "C" fn si_field(output: *mut c_void, key: i32, text: *const u16, size: usize) {
@@ -127,27 +140,27 @@ unsafe extern "C" fn si_field(output: *mut c_void, key: i32, text: *const u16, s
     }
     let fields = &mut *output.cast::<Fields>();
     let field = match key {
-        0 => &mut fields.app,
-        1 => &mut fields.process,
-        2 => &mut fields.title,
-        3 => &mut fields.selection,
-        4 => &mut fields.before,
-        5 => &mut fields.after,
-        6 => &mut fields.bundle_id,
-        7 => &mut fields.window_class,
-        8 => &mut fields.automation_id,
+        field::APP => &mut fields.app,
+        field::PROCESS => &mut fields.process,
+        field::TITLE => &mut fields.title,
+        field::SELECTION => &mut fields.selection,
+        field::BEFORE => &mut fields.before,
+        field::AFTER => &mut fields.after,
+        field::BUNDLE_ID => &mut fields.bundle_id,
+        field::WINDOW_CLASS => &mut fields.window_class,
+        field::AUTOMATION_ID => &mut fields.automation_id,
         _ => return,
     };
     let mut units = std::slice::from_raw_parts(text, size);
     // A bounded surrounding range can split a surrogate pair at its outer
     // edge. Never coerce two malformed selections into the same replacement.
-    if key == 4 && (0xdc00..=0xdfff).contains(&units[0]) {
+    if key == field::BEFORE && (0xdc00..=0xdfff).contains(&units[0]) {
         units = &units[1..];
     }
-    if key == 5 && (0xd800..=0xdbff).contains(&units[size - 1]) {
+    if key == field::AFTER && (0xd800..=0xdbff).contains(&units[size - 1]) {
         units = &units[..size - 1];
     }
-    *field = if key == 3 {
+    *field = if key == field::SELECTION {
         String::from_utf16(units).unwrap_or_default()
     } else {
         String::from_utf16_lossy(units)
@@ -302,10 +315,9 @@ fn recheck(target: &Target) -> Option<Info> {
 }
 
 #[cfg(windows)]
-fn insertion_units(text: &str, _before: Info) -> i64 {
+fn insertion_units(text: &str, before: Info) -> i64 {
     let units = text.encode_utf16().count() as i64;
-    #[cfg(windows)]
-    if _before.length >= 0 {
+    if before.length >= 0 {
         // Classic Edit offsets include the extra CR in CF_UNICODETEXT.
         let bytes = text.as_bytes();
         let extra = bytes
@@ -497,9 +509,9 @@ mod tests {
                 )
             }
         };
-        emit(6, "org.example.browser");
-        emit(7, "Chrome_WidgetWin_1");
-        emit(8, "SearchBox");
+        emit(field::BUNDLE_ID, "org.example.browser");
+        emit(field::WINDOW_CLASS, "Chrome_WidgetWin_1");
+        emit(field::AUTOMATION_ID, "SearchBox");
         assert_eq!(fields.window_class, "Chrome_WidgetWin_1");
         assert_eq!(fields.automation_id, "SearchBox");
         assert_eq!(fields.bundle_id, "org.example.browser");
@@ -524,9 +536,9 @@ mod tests {
                 units.len(),
             )
         };
-        emit(4, &[0xdc00, 0x4e2d]);
-        emit(5, &[0x6587, 0xd800]);
-        emit(3, &[0x4e2d, 0xd800]);
+        emit(field::BEFORE, &[0xdc00, 0x4e2d]);
+        emit(field::AFTER, &[0x6587, 0xd800]);
+        emit(field::SELECTION, &[0x4e2d, 0xd800]);
         assert_eq!(fields.before, "中");
         assert_eq!(fields.after, "文");
         assert!(fields.selection.is_empty());

@@ -39,7 +39,7 @@
   <div>
     <label for="input">{l('mic.select')}</label>
     <div class="actions devices">
-      <select id="input" value={p.selectedMic} disabled={testing} onchange={async e=>{peak=undefined;testError='';const input=e.currentTarget;if(!await app.save({selectedMic:input.value}))input.value=p.selectedMic}}>
+      <select id="input" value={p.selectedMic} disabled={testing} onchange={e=>{peak=undefined;testError='';void app.choose(e.currentTarget,'selectedMic')}}>
         <option value="">{system?l('mic.systemDefaultWith',{device:system.name}):l('mic.systemDefault')}</option>
         {#if p.selectedMic && !app.mics.some(m=>m.id===p.selectedMic)}<option value={p.selectedMic}>{l('mic.unavailable')}</option>{/if}
         {#each app.mics as mic}<option value={mic.id}>{mic.name||l('mic.unnamed',{id:mic.id.slice(0,8)})}</option>{/each}
@@ -66,7 +66,7 @@
         <label for="pasteMethod">{l('settings.prefs.pasteMethod')}</label>
         <small id="pasteMethodHint">{l(`settings.prefs.pasteMethod.${p.pasteMethod}Desc`)}</small>
       </div>
-      <select id="pasteMethod" aria-describedby="pasteMethodHint" value={p.pasteMethod} onchange={async e=>{const input=e.currentTarget;if(!await app.save({pasteMethod:input.value}))input.value=p.pasteMethod}}>
+      <select id="pasteMethod" aria-describedby="pasteMethodHint" value={p.pasteMethod} onchange={e=>app.choose(e.currentTarget,'pasteMethod')}>
         {#each ['standard','appleScript','directTyping','remoteTyping'] as method}
           <option value={method}>{l(`settings.prefs.pasteMethod.${method}`)}</option>
         {/each}

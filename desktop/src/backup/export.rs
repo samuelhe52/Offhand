@@ -183,6 +183,16 @@ fn pack(
             .map_err(message)?;
         let mut rows = stmt.query([]).map_err(message)?;
         let mut last = Instant::now();
+        let mut packed = |bytes: u64| {
+            progress.processed_files += 1;
+            progress.processed_bytes += bytes;
+            if last.elapsed().as_millis() >= 120 || progress.processed_files == progress.total_files
+            {
+                progress.percent = 10 + 86 * progress.processed_bytes / progress.total_bytes.max(1);
+                emit(progress.clone());
+                last = Instant::now();
+            }
+        };
         while let Some(row) = rows.next().map_err(message)? {
             let id = row.get_ref(0).map_err(message)?.as_str().map_err(message)?;
             if !valid_id(id) {
@@ -196,14 +206,7 @@ fn pack(
             zip.start_file(format!("audio/{id}.wav"), options)
                 .map_err(message)?;
             zip.write_all(wav).map_err(message)?;
-            progress.processed_files += 1;
-            progress.processed_bytes += wav.len() as u64;
-            if last.elapsed().as_millis() >= 120 || progress.processed_files == progress.total_files
-            {
-                progress.percent = 10 + 86 * progress.processed_bytes / progress.total_bytes.max(1);
-                emit(progress.clone());
-                last = Instant::now();
-            }
+            packed(wav.len() as u64);
         }
         let mut buffer = Vec::new();
         for (path, len) in loose {
@@ -222,14 +225,7 @@ fn pack(
             zip.start_file(format!("audio/{}.wav", uuid::Uuid::new_v4()), options)
                 .map_err(message)?;
             zip.write_all(&buffer).map_err(message)?;
-            progress.processed_files += 1;
-            progress.processed_bytes += len;
-            if last.elapsed().as_millis() >= 120 || progress.processed_files == progress.total_files
-            {
-                progress.percent = 10 + 86 * progress.processed_bytes / progress.total_bytes.max(1);
-                emit(progress.clone());
-                last = Instant::now();
-            }
+            packed(len);
         }
     }
     progress.phase = "finalizing";

@@ -16,7 +16,7 @@
 <div class="stack">
   <div class="group row">
     <div><h2><label for="language">{l('settings.general.language.title')}</label></h2><p class="help">{l('settings.general.language.hint')}</p></div>
-    <select id="language" value={p['ui.language']} onchange={async e=>{const input=e.currentTarget;if(!await app.save({'ui.language':input.value}))input.value=p['ui.language']}}>
+    <select id="language" value={p['ui.language']} onchange={e=>app.choose(e.currentTarget,'ui.language')}>
       <option value="system">{l('language.auto')}</option><option value="zh-CN">{l('language.zhCN')}</option><option value="en">{l('language.en')}</option>
     </select>
   </div>

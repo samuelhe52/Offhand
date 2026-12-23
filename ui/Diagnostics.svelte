@@ -2,6 +2,7 @@
   import {onMount} from 'svelte'
   import {invoke} from '@tauri-apps/api/core'
   import {ChevronDown, CircleCheck, CircleHelp, CircleMinus, CircleSlash, CircleX, FolderOpen, Info, RefreshCw} from '@lucide/svelte'
+  import Bold from './Bold.svelte'
   import {app} from './desktop.svelte'
   import {missing, providerName, recognitionModel, type Check, type Service} from './engines/services'
   import Report from './reports/Report.svelte'
@@ -27,7 +28,7 @@
     const provider=providerName(key,model?.provider??profile.provider)
     const name=l('diagnostics.providerModel',{provider,model:profile.model||model?.id||profile.provider})
     const problem=missing(profile)
-    if(problem)return {key,status:'error',detail:key==='ai'?l('diagnostics.incomplete'):problem===l('asrProvider.missingKey')?l('diagnostics.missingKey',{provider:name}):`${name} — ${problem}`}
+    if(problem)return {key,status:'error',detail:key==='ai'?l('diagnostics.incomplete'):profile.problem==='asrProvider.missingKey'?l('diagnostics.missingKey',{provider:name}):`${name} — ${problem}`}
     const check=(p.serviceChecks as Record<string,Check>|undefined)?.[profile.id]
     const known=check && Date.now()-check.at<86400000
     return {key,status:known?(check.ok?'ok':'error'):'unknown',detail:known && check.ok?name:`${name} — ${l(`${key}.status.${known?'unavailable':'untested'}`)}`}
@@ -89,7 +90,7 @@
       <div class="answer">
         <ol>
           {#each [1,2,3,4,5] as n}
-            <li>{#each l(`diagnostics.faq.insert${n}${mac&&(n===3||n===4)?'Mac':''}`).split('**') as part,i}{#if i%2}<b>{part}</b>{:else}{part}{/if}{/each}</li>
+            <li><Bold text={l(`diagnostics.faq.insert${n}${mac&&(n===3||n===4)?'Mac':''}`)}/></li>
           {/each}
         </ol>
         <p>{l('diagnostics.faq.insertFooter')}</p>
@@ -131,9 +132,9 @@
   .health{display:grid;gap:8px;min-width:0}.check,.info,details{border:1px solid var(--border);border-radius:6px}.check,.info{padding:8px 12px}.check strong{flex-shrink:0;max-width:45%}.check span{margin-left:auto;text-align:right;overflow-wrap:anywhere}
   .info{background:color-mix(in srgb,var(--subtle) 45%,transparent);align-items:flex-start;color:var(--muted);font-size:12px;margin-top:4px}.info :global(svg){margin-top:3px}
   summary{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;font-weight:500}summary:hover{background:var(--hover)}summary::-webkit-details-marker{display:none}details:not([open]) summary :global(svg){transform:rotate(-90deg)}
-  .answer{padding:12px 16px;font-size:12px;line-height:1.625;color:var(--muted);border-top:1px solid var(--border)}ol{margin:0 0 10px;padding-left:20px}li+li{margin-top:6px}li b{color:var(--text)}
+  .answer{padding:12px 16px;font-size:12px;line-height:1.625;color:var(--muted);border-top:1px solid var(--border)}ol{margin:0 0 10px;padding-left:20px}li+li{margin-top:6px}li :global(b){color:var(--text)}
   .logs>.row,.tabs{flex-wrap:wrap}.tabs{gap:6px}.tabs button{padding:4px 10px;min-height:26px;font-size:12px;border-radius:6px;color:var(--muted)}.tabs button[aria-pressed=true]{color:var(--primary);background:color-mix(in srgb,var(--primary) 10%,transparent)}
   .events{min-height:48px;max-height:256px;overflow:auto;margin:12px 0;user-select:text;-webkit-user-select:text}.events p{text-align:center;padding:14px 0}.event{--tone:var(--muted);border-radius:4px;padding:6px 12px;font-size:12px;border:1px solid color-mix(in srgb,var(--tone) 20%,transparent);background:color-mix(in srgb,var(--tone) 9%,transparent)}.event+.event{margin-top:4px}.event.warn{--tone:var(--warn)}.event.error{--tone:var(--danger)}.event strong{color:var(--tone);text-transform:uppercase}
   .tools{border-top:1px solid var(--border);padding-top:12px}.tools .actions{gap:2px}pre{font-size:12px;padding:12px;margin:12px 0 0;color:var(--muted);background:var(--subtle);border-radius:6px;max-height:192px;overflow:auto}
-  :global(svg.spin){animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+  
 </style>

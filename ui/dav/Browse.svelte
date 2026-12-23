@@ -2,7 +2,8 @@
   import {onMount} from 'svelte'
   import {invoke} from '@tauri-apps/api/core'
   import {app} from '../desktop.svelte'
-  import {bytes, describe, destination, list, type Login, type Entry} from './model'
+  import {bytes} from '../transfer/messages'
+  import {describe, destination, list, type Login, type Entry} from './model'
 
   let {login,onclose,onpreview}:{login:Login;onclose:()=>void;onpreview:(preview:unknown)=>void} = $props()
   const l = $derived(app.l)

@@ -105,7 +105,6 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 turn: id,
                 action,
                 locale: prefs.locale.clone(),
-                theme: prefs.theme.clone(),
                 detail: if action == "translate" {
                     prefs.text("translate.targetLanguage", "en").into()
                 } else {
@@ -114,7 +113,7 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 wave: prefs.text("overlayWaveTheme", "black-rainbow").into(),
                 width: prefs.text("overlayWidth", "short").into(),
                 custom: prefs.extra.get("overlayWaveCustom").cloned().unwrap_or_else(|| {
-                    serde_json::json!({"mode":"gradient","from":"#60a5fa","to":"#e879f9"})
+                    serde_json::json!({"mode":"gradient","from":"#a78bfa","to":"#f472b6"})
                 }),
                 show_time: prefs.flag("overlayShowDuration", true),
                 ..View::default()

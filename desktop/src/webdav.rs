@@ -313,7 +313,7 @@ async fn upload(app: &AppHandle, settings: &Settings, name: &str) -> Result<(u64
     if bytes == 0 {
         return Err("packing".into());
     }
-    if bytes > transport::MAX_ARCHIVE {
+    if bytes > crate::backup::MAX_ZIP {
         return Err("largeArchive".into());
     }
     let cleaned = remote

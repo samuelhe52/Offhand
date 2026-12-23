@@ -1,5 +1,5 @@
 use super::{message, APP, FOLDER_PREFIX, INVALID, MAX_JSON, MAX_ZIP, ORIGINAL};
-use crate::store::{now, INSERT_AUDIO};
+use crate::store::{now, INSERT_AUDIO, MAX_CLIP, SAMPLE_RATE};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 use std::{
@@ -146,9 +146,9 @@ pub(super) fn validate_wav(bytes: &[u8]) -> Result<(), String> {
     let samples = reader.duration();
     if spec.channels != 1
         || spec.bits_per_sample != 16
-        || spec.sample_rate != 16000
+        || spec.sample_rate != SAMPLE_RATE
         || spec.sample_format != hound::SampleFormat::Int
-        || !(1..=16_000 * 301).contains(&samples)
+        || !(1..=MAX_CLIP).contains(&samples)
         || reader.into_inner().position() + u64::from(samples) * 2 > bytes.len() as u64
     {
         return Err(INVALID.into());

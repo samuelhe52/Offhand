@@ -2,6 +2,7 @@
   import {onDestroy, untrack} from 'svelte'
   import {invoke} from '@tauri-apps/api/core'
   import {Archive, Check, FileJson, FolderOpen, TriangleAlert} from '@lucide/svelte'
+  import {limit} from '../customize/words'
   import {app, keyName} from '../desktop.svelte'
   import Dialog from './Dialog.svelte'
   import {transferError} from './messages'
@@ -109,7 +110,7 @@
       {#if cleared}<div class="transfer-note"><TriangleAlert size={15}/>{t(`${cleared} provider addresses are unsafe or unsupported. Their addresses and keys will be cleared. Re-enter them before use.`,`${cleared} 个供应商地址不安全或不受支持，将同时清除地址与密钥。使用前请重新填写。`)}</div>{/if}
       {#if archive}<div class="transfer-note"><TriangleAlert size={15}/>{l('configTransfer.rollbackHint')}</div>{/if}
     {/if}
-    {#if item.hotwords>1000}<div class="transfer-note"><TriangleAlert size={15}/>{l('configTransfer.hotwordLimitWarning',{current:item.hotwords,limit:1000})}</div>{/if}
+    {#if item.hotwords>limit}<div class="transfer-note"><TriangleAlert size={15}/>{l('configTransfer.hotwordLimitWarning',{current:item.hotwords,limit})}</div>{/if}
     {#if item.shortcuts.length}
       <div class="transfer-note"><TriangleAlert size={15}/>
         <div class="path">

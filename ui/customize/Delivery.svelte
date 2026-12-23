@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X } from '@lucide/svelte'
   import { invoke } from '@tauri-apps/api/core'
+  import Bold from '../Bold.svelte'
   import { app } from '../desktop.svelte'
   import { platformName } from '../engines/services'
   import type { Model } from '../routes'
@@ -25,7 +26,6 @@
   })
   function delivery(model:Model,stream:boolean) {
     const path = stream && model.live ? model.liveKeywords : model.fileKeywords
-    if(path==='unknown' || path==='auto') return 'undecided'
     return path==='none' ? 'notSent':'sent'
   }
   const status = $derived(mode==='local'?'notSent':current?delivery(current,live):'undecidedQueryFailed')
@@ -39,16 +39,12 @@
   }
 </script>
 
-{#snippet rich(text:string)}
-  {#each text.split('**') as part,i}{#if i%2}<b>{part}</b>{:else}{part}{/if}{/each}
-{/snippet}
-
 <div class="actions intro">{l('dict.intro')}<Help label={l('nav.hotwords')} text={l('dict.caveat')}/></div>
 <div class={{details:true,warning:status==='notSent'}}>
   {#if current!==undefined}
-    <p>{@render rich(l(`dict.delivery.${status}`))} <button class="link" onclick={()=>table.showModal()}>{l('dict.delivery.openTable')}</button></p>
+    <p><Bold text={l(`dict.delivery.${status}`)}/> <button class="link" onclick={()=>table.showModal()}>{l('dict.delivery.openTable')}</button></p>
     {#if current && varies(current)}<p>{l('dict.delivery.pathDependent')}</p>{/if}
-    {#if keywords==='vocabulary' && count>100}<p class="warning">{@render rich(l('dict.delivery.clientCap',{count,cap:100}))}</p>{/if}
+    {#if keywords==='vocabulary' && count>100}<p class="warning"><Bold text={l('dict.delivery.clientCap',{count,cap:100})}/></p>{/if}
     {#if status==='notSent'}<p>{l('dict.delivery.fallbackHint')}</p>{/if}
     {#if mode==='cloud_api' && status!=='sent'}<p class="muted">{l('dict.delivery.spacingRestore')}</p>{/if}
   {/if}
@@ -59,7 +55,7 @@
     <h2 id="keyword-support">{l('dict.table.title')}</h2>
     <button class="icon" aria-label={l('common.close')} onclick={()=>table.close()}><X size={16}/></button>
   </div>
-  <small>{@render rich(l('dict.table.intro'))}</small>
+  <small><Bold text={l('dict.table.intro')}/></small>
   {#if !models.length}<small class="warning">{l('dict.table.unavailable')}</small>{/if}
   <table>
     <thead><tr><th>{l('dict.tableModel')}</th><th>{l('dict.tableHotword')}</th><th>{l('dict.tableNote')}</th></tr></thead>
@@ -77,8 +73,8 @@
       {/each}
     </tbody>
   </table>
-  <small>{@render rich(l('dict.table.otherModes'))}</small>
-  <small>{@render rich(l('dict.table.footer'))}</small>
+  <small><Bold text={l('dict.table.otherModes')}/></small>
+  <small><Bold text={l('dict.table.footer')}/></small>
 </dialog>
 
 <style>

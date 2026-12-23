@@ -2,6 +2,7 @@
   import {invoke} from '@tauri-apps/api/core'
   import {Eye,EyeOff,Info,X} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
+  import {openLink} from '../engines/services'
   import type {AiProfile} from '../routes'
   import Shortcut from '../Shortcut.svelte'
   import Switch from '../Switch.svelte'
@@ -124,7 +125,7 @@
                 {/if}
                 <button disabled={testing} onclick={test}>{l(testing?'voiceActions.search.testing':'voiceActions.search.test')}</button>
               </div>
-              <small>{l('voiceActions.search.keyHint')} <button class="link" onclick={()=>invoke('open_link',{url:'https://platform.deepseek.com/api_keys'}).catch(app.error)}>{l('voiceActions.search.keyLink')}</button></small>
+              <small>{l('voiceActions.search.keyHint')} <button class="link" onclick={()=>openLink('https://platform.deepseek.com/api_keys')}>{l('voiceActions.search.keyLink')}</button></small>
               {#if result}<small role="status" class="good">{result}</small>{:else if error}<small role="alert" class="danger">{error}</small>{/if}
             </div>
           {/if}

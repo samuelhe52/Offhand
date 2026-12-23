@@ -169,6 +169,12 @@ mod mac {
         }
     }
 
+    // As in native/platform.h.
+    const PASTE: i32 = 0;
+    const APPLE_SCRIPT: i32 = 1;
+    const TYPE_TEXT: i32 = 2;
+    const TYPE_KEYS: i32 = 3;
+
     pub(super) fn send(
         paste: &Clipboard,
         method: &str,
@@ -179,14 +185,14 @@ mod mac {
             return Blocked;
         }
         let method = match method {
-            "standard" => 0,
-            "appleScript" => 1,
-            "directTyping" => 2,
-            "remoteTyping" => 3,
+            "standard" => PASTE,
+            "appleScript" => APPLE_SCRIPT,
+            "directTyping" => TYPE_TEXT,
+            "remoteTyping" => TYPE_KEYS,
             _ => return Blocked,
         };
-        let uses_clipboard = method < 2;
-        if method != 2 {
+        let uses_clipboard = matches!(method, PASTE | APPLE_SCRIPT);
+        if method != TYPE_TEXT {
             thread::sleep(Duration::from_millis(50));
         }
         let gate: &Gate = &|| (!uses_clipboard || paste.start_command()) && permit.claim();

@@ -219,9 +219,9 @@ static int32_t typePhysical(Sender *sender, NSString *text) {
 
 int32_t si_send(int32_t method, const char *utf8, size_t size, const void *gate, const void *active) {
     @autoreleasepool {
-        if (method == 1) return pasteWithScript(gate);
+        if (method == SI_APPLE_SCRIPT) return pasteWithScript(gate);
         NSString *text = nil;
-        if (method == 2 || method == 3) {
+        if (method == SI_TYPE_TEXT || method == SI_TYPE_KEYS) {
             text = [[NSString alloc] initWithBytes:utf8 length:size encoding:NSUTF8StringEncoding];
             if (!text.length) return 0;
             if ([text containsString:@"\r"]) {
@@ -233,9 +233,9 @@ int32_t si_send(int32_t method, const char *utf8, size_t size, const void *gate,
         if (!sender.source) return 0;
         int32_t result = 0;
         switch (method) {
-            case 0: result = postStroke(&sender, commandV(), kCGEventFlagMaskCommand, NULL, 0); break;
-            case 2: result = typeUnicode(&sender, text); break;
-            case 3: result = typePhysical(&sender, text); break;
+            case SI_PASTE: result = postStroke(&sender, commandV(), kCGEventFlagMaskCommand, NULL, 0); break;
+            case SI_TYPE_TEXT: result = typeUnicode(&sender, text); break;
+            case SI_TYPE_KEYS: result = typePhysical(&sender, text); break;
         }
         CFRelease(sender.source);
         return result;
