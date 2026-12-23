@@ -16,7 +16,7 @@ fn cut(pcm: &[i16]) -> usize {
     let mut quietest = (u64::MAX, LOW);
     let mut start = LOW;
     let mut pause = (0, LOW);
-    for (i, window) in pcm[LOW..HIGH].chunks_exact(WINDOW).enumerate() {
+    for (i, window) in pcm[LOW..HIGH].as_chunks::<WINDOW>().0.iter().enumerate() {
         let offset = LOW + i * WINDOW;
         let energy = window
             .iter()

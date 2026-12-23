@@ -20,7 +20,6 @@ pub struct View {
     pub detail: String,
     pub text: String,
     pub locale: String,
-    pub theme: String,
     pub wave: String,
     #[cfg_attr(test, ts(type = "CustomWave"))]
     pub custom: serde_json::Value,

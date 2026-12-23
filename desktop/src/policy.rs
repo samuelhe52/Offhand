@@ -1,17 +1,10 @@
-use crate::{preferences::Preferences, styles, system::content};
+use crate::{preferences::Preferences, store::SAMPLE_RATE, styles, system::content};
 use offhand_platform::TextRead;
 use offhand_routes::{catalog, AiProfile, Cloud, Context, Profile};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
 
-fn rows<'a>(p: &'a Preferences, key: &str) -> &'a [Value] {
-    p.extra
-        .get(key)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-}
 fn strings(v: &Value) -> impl Iterator<Item = &str> {
     v.as_array()
         .into_iter()
@@ -50,7 +43,7 @@ fn words(p: &Preferences) -> Vec<String> {
             add(w)
         }
     }
-    for group in rows(p, "customHotwordThemes") {
+    for group in p.list("customHotwordThemes") {
         if map("customThemeActive")[group["id"].as_str().unwrap_or_default()] == true {
             for w in strings(&group["words"]) {
                 add(w)
@@ -64,7 +57,7 @@ fn saved_ai<'a>(p: &'a Preferences, id: &str) -> Option<&'a Value> {
     if id.is_empty() {
         return None;
     }
-    rows(p, "cloudAi.profiles").iter().find(|r| r["id"] == id)
+    p.list("cloudAi.profiles").iter().find(|r| r["id"] == id)
 }
 
 pub fn configured(row: &Value) -> Option<AiProfile> {
@@ -99,7 +92,7 @@ pub fn speech_profile(row: &Value) -> Result<Profile, &'static str> {
 }
 
 pub fn service<'a>(p: &'a Preferences, collection: &str, id: &str) -> Result<&'a Value, String> {
-    rows(p, collection)
+    p.list(collection)
         .iter()
         .find(|r| !id.is_empty() && r["id"] == id)
         .ok_or_else(|| "Select a saved service first. / 请先选择已保存的服务。".into())
@@ -166,7 +159,7 @@ pub fn ask_profile(p: &Preferences, override_id: &str) -> Option<AiProfile> {
     };
     active
         .and_then(searchable)
-        .or_else(|| rows(p, "cloudAi.profiles").iter().find_map(searchable))
+        .or_else(|| p.list("cloudAi.profiles").iter().find_map(searchable))
         .or_else(|| active.and_then(configured))
 }
 
@@ -320,7 +313,7 @@ impl Plan {
                         window_class: &t.window_class,
                         automation_id: &t.automation_id,
                     };
-                    rows(p, "appPromptRules")
+                    p.list("appPromptRules")
                         .iter()
                         .find(|r| matches_app(r, &app))
                 });
@@ -331,7 +324,7 @@ impl Plan {
                     .into_iter()
                     .find_map(|id| {
                         let builtin = builtins.iter().find(|r| r["id"] == id);
-                        rows(p, "promptPresets")
+                        p.list("promptPresets")
                             .iter()
                             .find(|r| {
                                 r["id"] == id
@@ -398,7 +391,9 @@ impl Plan {
         match samples {
             None => Some("detector_unavailable"),
             Some(0) => Some("silence"),
-            Some(n) if (n as f64) < p.ai_min_duration_sec * 16000. => Some("speech_below_min"),
+            Some(n) if (n as f64) < p.ai_min_duration_sec * f64::from(SAMPLE_RATE) => {
+                Some("speech_below_min")
+            }
             _ => None,
         }
     }

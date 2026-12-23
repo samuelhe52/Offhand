@@ -87,9 +87,12 @@ Rust does the recording, recognition and typing. The interface is Svelte, in a [
 | --- | --- |
 | `npm start` | Run the app with live reload |
 | `make check` | Type-check and build the interface |
-| `make test` | Run all tests |
+| `make test` | Run the tests that need no speech model |
+| `make types` | Rewrite the TypeScript types after changing the Rust ones |
 | `make release` | Build and sign without installing |
 | `./release/icons.sh` | Rebuild the icons from `desktop/icons/source` |
+
+The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 
 [Design records](docs-ai/README.md) explain why things work the way they do.
 

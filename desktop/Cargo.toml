@@ -2,6 +2,7 @@
 name = "offhand"
 version = "0.4.0"
 edition = "2021"
+publish = false
 license = "AGPL-3.0-only"
 default-run = "offhand"
 
@@ -30,7 +31,6 @@ reqwest = { version = "0.12", features = ["json", "stream"] }
 futures-util = "0.3"
 sha2 = "0.10"
 hound = "3.5"
-base64 = "0.22"
 tempfile = "3"
 chrono = "0.4"
 zip = {version="4",default-features=false,features= ["deflate"] }

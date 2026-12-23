@@ -102,7 +102,9 @@ fn openai_interpolation_and_keywords_survive_packet_boundaries() {
         let bytes = STANDARD.decode(body["audio"].as_str().unwrap()).unwrap();
         samples.extend(
             bytes
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|b| i16::from_le_bytes([b[0], b[1]])),
         );
     }

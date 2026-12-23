@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import { open, save } from '@tauri-apps/plugin-dialog'
   import { app, type WordGroup } from './desktop.svelte'
+  import Bold from './Bold.svelte'
   import Delivery from './customize/Delivery.svelte'
   import WordCard from './customize/WordCard.svelte'
   import TextProcessing from './customize/TextProcessing.svelte'
@@ -133,7 +134,7 @@
     <Delivery count={active.size}/>
     {#if active.size>200 && !dismissed}
       <div class="actions warning">
-        <span>{#each l('dict.countHint',{count:active.size}).split('**') as part,i}{#if i%2}<b>{part}</b>{:else}{part}{/if}{/each}</span>
+        <span><Bold text={l('dict.countHint',{count:active.size})}/></span>
         <button class="icon" aria-label={l('dict.dismissHint')} onclick={()=>dismissed=true}><X size={13}/></button>
       </div>
     {/if}

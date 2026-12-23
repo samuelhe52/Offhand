@@ -118,7 +118,7 @@ fn usage_counts_failed_attempts_but_not_their_duration_as_dictation() {
         (all.count, all.characters, all.seconds, all.longest),
         (2, 5, 1.0, 1.0)
     );
-    assert_eq!((all.first, all.last), (first.timestamp, failed.timestamp));
+    assert_eq!(all.first, first.timestamp);
     assert_eq!((all.transcripts, all.active_days), (1, 2));
     let recent = totals(&db, Some(failed.timestamp)).unwrap();
     assert_eq!(

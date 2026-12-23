@@ -19,6 +19,9 @@ export function origin(value: string) {
   } catch { return '' }
 }
 
+/** Length of the recordings in fixtures, which the speech test uses. */
+export const clipSeconds: Record<string, number> = {zh: 3.05, en: 10.84}
+
 export function openLink(url: string) {
   void invoke('open_link', {url}).catch(app.error)
 }

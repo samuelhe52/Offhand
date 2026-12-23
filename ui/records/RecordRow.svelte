@@ -285,8 +285,6 @@
   .raw strong {font-weight:500}
   .error {color:var(--danger); overflow-wrap:anywhere}
   dialog {width:min(420px,90vw)}
-  article :global(.spin) {animation:spin 1s linear infinite}
-  @keyframes spin {to {transform:rotate(360deg)}}
   @keyframes open {from {opacity:0; transform:translateY(-3px)}}
   @media (hover:none) {.tools {opacity:1}}
 </style>

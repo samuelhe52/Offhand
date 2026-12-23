@@ -103,5 +103,4 @@
   .saved{background:color-mix(in srgb,var(--good) 10%,transparent);white-space:nowrap}.saved span{min-width:0;flex:1;color:var(--text)}.saved .icon{min-height:22px;height:22px;width:22px}
   .danger{background:color-mix(in srgb,var(--danger) 10%,transparent);overflow-wrap:anywhere}
   .progress{border:1px solid var(--border);font-variant-numeric:tabular-nums}progress{width:100%;height:6px;accent-color:var(--primary)}
-  :global(.choice .spin){animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 </style>

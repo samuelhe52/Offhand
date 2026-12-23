@@ -8,71 +8,6 @@ use offhand_routes::{files, live, Captions, Cloud, Transcript};
 use std::sync::{mpsc::Sender, Arc};
 use tokio::sync::mpsc;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cleanup_changes_only_this_dictation_and_respects_the_speech_threshold() {
-        for default in [false, true] {
-            let saved = Arc::new(Preferences {
-                ai_enabled: default,
-                ai_min_duration_sec: 1.,
-                ..Default::default()
-            });
-            let mut turn = saved.clone();
-            let session = Session::new(&turn, Plan::new(&turn, "dictate", None), None).unwrap();
-            for expected in [!default, default, !default] {
-                session.toggle_cleanup(&mut turn);
-                assert_eq!(session.cleanup(&turn), Some(expected));
-                assert_eq!(
-                    session.plan.skip(&turn, Some(16000), false),
-                    (!expected).then_some("ai_off")
-                );
-                assert_eq!(
-                    session.plan.skip(&turn, Some(8000), false),
-                    Some(if expected {
-                        "speech_below_min"
-                    } else {
-                        "ai_off"
-                    })
-                );
-                assert_eq!(saved.ai_enabled, default);
-            }
-            for action in ["ask", "translate", "selection"] {
-                let other = Session::new(&saved, Plan::new(&saved, action, None), None).unwrap();
-                let mut next = saved.clone();
-                other.toggle_cleanup(&mut next);
-                assert_eq!(other.cleanup(&next), None);
-                assert_eq!(next.ai_enabled, default);
-            }
-        }
-    }
-
-    #[test]
-    fn no_live_upload_when_captions_are_off() {
-        let mut p = Preferences {
-            work_mode: "cloud_api".into(),
-            ..Default::default()
-        };
-        p.extra
-            .insert("streamingDisplayEnabled".into(), false.into());
-        p.extra
-            .insert("cloudAsr.activeProfileId".into(), "file".into());
-        p.extra.insert(
-            "cloudAsr.profiles".into(),
-            serde_json::json!([{"id":"file","provider":"openai","model":"gpt-live-transcribe","apiKey":"fixture-only"}]),
-        );
-        let mut session = Session::new(&p, Plan::new(&p, "dictate", None), None).unwrap();
-        assert!(session.cloud.as_ref().unwrap().model.live);
-        session.push(&[100; 8000], 0);
-        assert!(
-            session.live.is_none(),
-            "Audio would be sent to the realtime endpoint before stop"
-        );
-    }
-}
-
 type Response = Result<Transcript, String>;
 struct Live {
     tx: Option<mpsc::UnboundedSender<Vec<i16>>>,
@@ -178,5 +113,70 @@ impl Session {
             pcm,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_changes_only_this_dictation_and_respects_the_speech_threshold() {
+        for default in [false, true] {
+            let saved = Arc::new(Preferences {
+                ai_enabled: default,
+                ai_min_duration_sec: 1.,
+                ..Default::default()
+            });
+            let mut turn = saved.clone();
+            let session = Session::new(&turn, Plan::new(&turn, "dictate", None), None).unwrap();
+            for expected in [!default, default, !default] {
+                session.toggle_cleanup(&mut turn);
+                assert_eq!(session.cleanup(&turn), Some(expected));
+                assert_eq!(
+                    session.plan.skip(&turn, Some(16000), false),
+                    (!expected).then_some("ai_off")
+                );
+                assert_eq!(
+                    session.plan.skip(&turn, Some(8000), false),
+                    Some(if expected {
+                        "speech_below_min"
+                    } else {
+                        "ai_off"
+                    })
+                );
+                assert_eq!(saved.ai_enabled, default);
+            }
+            for action in ["ask", "translate", "selection"] {
+                let other = Session::new(&saved, Plan::new(&saved, action, None), None).unwrap();
+                let mut next = saved.clone();
+                other.toggle_cleanup(&mut next);
+                assert_eq!(other.cleanup(&next), None);
+                assert_eq!(next.ai_enabled, default);
+            }
+        }
+    }
+
+    #[test]
+    fn no_live_upload_when_captions_are_off() {
+        let mut p = Preferences {
+            work_mode: "cloud_api".into(),
+            ..Default::default()
+        };
+        p.extra
+            .insert("streamingDisplayEnabled".into(), false.into());
+        p.extra
+            .insert("cloudAsr.activeProfileId".into(), "file".into());
+        p.extra.insert(
+            "cloudAsr.profiles".into(),
+            serde_json::json!([{"id":"file","provider":"openai","model":"gpt-live-transcribe","apiKey":"fixture-only"}]),
+        );
+        let mut session = Session::new(&p, Plan::new(&p, "dictate", None), None).unwrap();
+        assert!(session.cloud.as_ref().unwrap().model.live);
+        session.push(&[100; 8000], 0);
+        assert!(
+            session.live.is_none(),
+            "Audio would be sent to the realtime endpoint before stop"
+        );
     }
 }

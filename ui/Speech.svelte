@@ -3,18 +3,17 @@
   import {invoke} from '@tauri-apps/api/core'
   import {ChevronDown, CircleCheck, Cloud, Cpu, Info, Pause, Play} from '@lucide/svelte'
   import {app} from './desktop.svelte'
-  import type {Profile} from './routes'
   import Advanced from './engines/Advanced.svelte'
   import Models from './engines/Models.svelte'
   import Services from './engines/Services.svelte'
-  import {missing, recognitionModel, test, title, type Result} from './engines/services'
+  import {clipSeconds, missing, recognitionModel, test, title, type Result} from './engines/services'
   import english from '../fixtures/en.wav?url'
   import chinese from '../fixtures/zh.wav?url'
 
   const l=$derived(app.l), t=$derived(app.t), p=$derived(app.prefs!)
   const mode=$derived(p.workMode), local=$derived(mode==='local')
   const modes=[{id:'local',key:'local',icon:Cpu},{id:'cloud_api',key:'cloudApi',icon:Cloud}]
-  const profile=$derived((p['cloudAsr.profiles'] as Profile[] | undefined)?.find(item=>item.id===p['cloudAsr.activeProfileId']))
+  const profile=$derived(app.asr)
   const language=$derived(String(p['cloudAsr.language'] || 'auto'))
   const languages='zh yue en ja ko ar bg bs ca cs da de el es fa fi fr hi hr hu id it mk ms nl pl pt ro ru sk sv th tr uk ur vi'.split(' ')
   const names=$derived(new Intl.DisplayNames([t('en','zh-CN')],{type:'language'}))
@@ -81,7 +80,7 @@
         <div><div class="actions"><h2 id="cloud-language">{l('cloudAsrLanguage.title')}</h2><span title={l('cloudAsrLanguage.help')}><Info size={14}/></span></div><small>{l('cloudAsrLanguage.desc')}</small>
           {#if language!=='auto' && profile && !recognitionModel(profile)?.language}<small class="warning">{l('cloudAsrLanguage.unsupported',{name:title(profile)})}</small>{/if}
         </div>
-        <select aria-labelledby="cloud-language" value={language} onchange={e=>app.save({'cloudAsr.language':e.currentTarget.value})}>
+        <select aria-labelledby="cloud-language" value={language} onchange={e=>app.choose(e.currentTarget,'cloudAsr.language','auto')}>
           <option value="auto">{l('common.auto')}</option>
           {#each languages as code}<option value={code}>{names.of(code)}</option>{/each}
         </select>
@@ -101,7 +100,7 @@
     {#if failure}<div class="row"><small role="alert" class="danger">{l('asrTest.failed',{message:failure})}</small><button disabled={locked || !!problem} onclick={run}>{l('common.retry')}</button></div>{/if}
     {#if result}
       <div class="result" role="status"><div class="inline"><span class="badge">{l(local?'asrTest.modeLocal':'asrTest.modeCloudApi')}</span><span class="badge">{result.model}</span>
-        <small>{l('asrTest.audioLen',{sec:(clip==='zh'?3.05:10.84).toFixed(1)})}</small><small>{l('asrTest.elapsed',{ms:result.elapsedMs})}</small></div>
+        <small>{l('asrTest.audioLen',{sec:clipSeconds[clip].toFixed(1)})}</small><small>{l('asrTest.elapsed',{ms:result.elapsedMs})}</small></div>
         <p>{result.text || l('asrTest.noResult')}</p>
       </div>
     {/if}

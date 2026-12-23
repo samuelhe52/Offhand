@@ -634,7 +634,9 @@ mod tests {
         let mut config = config("sensevoice-small-gguf");
         config.path = std::env::var_os("OFFHAND_SENSEVOICE_GGUF").unwrap().into();
         let pcm: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|word| i16::from_le_bytes([word[0], word[1]]))
             .collect();
         let analysis = analyze(&pcm).unwrap();
@@ -670,7 +672,9 @@ mod tests {
         config.path = std::env::var_os("OFFHAND_SENSEVOICE_GGUF").unwrap().into();
         config.accelerator = "cpu".into();
         let pcm: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|word| i16::from_le_bytes([word[0], word[1]]))
             .collect();
         let words = retry.decode(&config, &pcm, None, || false).unwrap();
@@ -694,7 +698,9 @@ mod tests {
         assert_eq!(engine.loaded().as_deref(), Some(config.model.as_str()));
 
         let pcm: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|word| i16::from_le_bytes([word[0], word[1]]))
             .collect();
         let words = retry.decode(&config, &pcm, None, || false).unwrap();

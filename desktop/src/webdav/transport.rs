@@ -1,4 +1,5 @@
 use super::{address, listing, progress, Login};
+use crate::backup::MAX_ZIP;
 use futures_util::TryStreamExt;
 use listing::Entry;
 use reqwest::{header, Client, Method, RequestBuilder, Response, Url};
@@ -8,7 +9,6 @@ use tauri::AppHandle;
 use tokio::{fs::File, io::AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 
-pub(super) const MAX_ARCHIVE: u64 = 16 * 1024 * 1024 * 1024;
 const MAX_LISTING: usize = 4 * 1024 * 1024;
 const METADATA: Duration = Duration::from_secs(30);
 const TRANSFER: Duration = Duration::from_secs(2 * 60 * 60);
@@ -201,14 +201,14 @@ impl<'a> Remote<'a> {
         if expected
             .into_iter()
             .chain(response.content_length())
-            .any(|n| n > MAX_ARCHIVE)
+            .any(|n| n > MAX_ZIP)
         {
             return Err("largeArchive".into());
         }
         let mut received = 0;
         while let Some(chunk) = response.chunk().await.map_err(|_| "unreachable")? {
             received += chunk.len() as u64;
-            if received > MAX_ARCHIVE {
+            if received > MAX_ZIP {
                 return Err("largeArchive".into());
             }
             if expected.is_some_and(|n| received > n) {

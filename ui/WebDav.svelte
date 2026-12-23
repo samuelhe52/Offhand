@@ -8,7 +8,8 @@
   import Settings from './dav/Settings.svelte'
   import Browse from './dav/Browse.svelte'
   import Confirm from './transfer/Confirm.svelte'
-  import {bytes, configure, describe, hasSavedPassword, intervals, settings, type LastResult, type Login, type Progress} from './dav/model'
+  import {bytes} from './transfer/messages'
+  import {configure, describe, hasSavedPassword, intervals, settings, type LastResult, type Login, type Progress} from './dav/model'
 
   const l = $derived(app.l)
   const t = $derived(app.t)
@@ -95,7 +96,7 @@
         <div class="actions">
           {#if config.confirmed}
             <button class="icon" disabled={busy} title={backupLabel} aria-label={backupLabel} onclick={()=>run('backup')}>
-              {#if running}<LoaderCircle class="spinner" size={14}/>{:else}<CloudUpload size={14}/>{/if}
+              {#if running}<LoaderCircle class="spin" size={14}/>{:else}<CloudUpload size={14}/>{/if}
             </button>
           {/if}
           <button class="icon" disabled={busy || !hasSavedPassword(config.login)} title={l('webdav.restore')} aria-label={l('webdav.restore')}
@@ -138,5 +139,4 @@
   .ok,.failed,.working{background:color-mix(in srgb,currentColor 10%,transparent)}.ok{color:var(--good)}.failed{color:var(--danger)}.working{color:var(--warn)}
   .detail{cursor:help;text-decoration:underline;text-underline-offset:2px;color:var(--muted)}.danger,.warning{margin-top:6px;overflow-wrap:anywhere}
   progress{display:block;width:100%;height:4px;margin-top:6px;accent-color:var(--primary);border:none;border-radius:4px;overflow:hidden}
-  .actions :global(.spinner){animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 </style>

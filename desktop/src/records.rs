@@ -176,8 +176,6 @@ pub struct Statistics {
     longest: f64,
     #[cfg_attr(test, ts(type = "number"))]
     first: i64,
-    #[cfg_attr(test, ts(type = "number"))]
-    last: i64,
     #[cfg_attr(test, ts(type = "number[]"))]
     hours: [u64; 24],
     #[cfg_attr(test, ts(type = "Record<string, number>"))]
@@ -218,9 +216,6 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
         }
         if result.count == 0 || timestamp < result.first {
             result.first = timestamp;
-        }
-        if result.count == 0 || timestamp > result.last {
-            result.last = timestamp;
         }
         result.count += 1;
         if let Some(instant) = DateTime::from_timestamp_millis(timestamp) {

@@ -439,7 +439,8 @@ fn reveal(app: &AppHandle) {
         let _ = main.set_focus();
     }
 }
-fn chinese(locale: &str) -> bool {
+/// Whether the interface is in Chinese, following the system when asked to.
+pub(crate) fn chinese(locale: &str) -> bool {
     locale == "zh-CN"
         || (locale == "system"
             && sys_locale::get_locale().is_some_and(|lang| lang.starts_with("zh")))

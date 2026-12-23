@@ -84,7 +84,7 @@
   <section class="group report">
     <div class="row heading">
       <div><h2>{tr('title')}</h2><p class="help">{tr('desc')}</p></div>
-      <button onclick={()=>refresh++} disabled={pending||busy}><RefreshCw size={14} class={pending?'turn':''}/>{tr('refresh')}</button>
+      <button onclick={()=>refresh++} disabled={pending||busy}><RefreshCw size={14} class={pending?'spin':''}/>{tr('refresh')}</button>
     </div>
     <fieldset disabled={busy}>
       <legend>{tr('issueType')}<span class="danger"> *</span></legend>
@@ -156,5 +156,4 @@
   .pictures{margin:8px 0 12px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.pictures>div{position:relative;overflow:hidden;border-radius:6px;border:1px solid var(--border);background:var(--subtle)}img{width:100%;aspect-ratio:1;display:block}.pictures small{padding:8px}.pictures button{position:absolute;right:6px;top:6px;opacity:0;min-height:24px;padding:2px 8px;font-size:12px;border:0;border-radius:14px;background:#000a;color:white}.pictures>div:hover button,.pictures button:focus-visible{opacity:1}
   .choose{width:100%;padding:12px 16px;background:var(--subtle);border-style:dashed;justify-content:flex-start;margin-top:8px;color:var(--muted);font-size:14px}.contents{border-radius:6px;background:var(--subtle);padding:16px;border:1px solid var(--border)}dl{margin:12px 0 0;border-radius:6px;border:1px solid var(--border);background:var(--card);padding:16px}dl div{display:flex;justify-content:space-between;gap:16px}dl div+div{border-top:1px solid var(--border);padding-top:8px;margin-top:8px}dt{color:var(--muted)}dd{margin:0;max-width:65%;text-align:right;overflow-wrap:anywhere}
   .alert{align-items:flex-start;padding:12px;border-radius:6px;overflow-wrap:anywhere}.alert{background:color-mix(in srgb,currentColor 9%,transparent);user-select:text;-webkit-user-select:text}.alert small{color:inherit}.alert button{margin-left:auto;padding:0 6px;min-height:20px}.alert :global(svg){margin-top:2px}.validation{margin-top:16px;overflow-wrap:anywhere}
-  .heading :global(.turn){animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 </style>

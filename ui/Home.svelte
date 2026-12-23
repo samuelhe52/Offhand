@@ -34,6 +34,9 @@
 {#if health.previousApp}
   <p class="setup warning">{t('SayIt Local is still open and answers the same shortcut, so your text could appear twice. Quit it, and turn off its Open at login setting.','SayIt Local 仍在运行，也会响应同一个快捷键，文字可能出现两次。请退出它，并关闭它的“登录时自动启动”。')}</p>
 {/if}
+{#if health.permission&&!health.keys&&health.keyError}
+  <p class="setup warning">{t('Shortcuts are not working: ','快捷键无法使用：')}{health.keyError}</p>
+{/if}
 {#if !stats.seconds&&!chars}<p class="tip help">{@render chip('home.newUserHint')}</p>{/if}
 <section class="stats">
   {#each cards as [Icon,key]}

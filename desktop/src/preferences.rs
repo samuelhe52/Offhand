@@ -157,6 +157,12 @@ impl Preferences {
             .and_then(Value::as_str)
             .unwrap_or(default)
     }
+    pub fn list(&self, key: &str) -> &[Value] {
+        self.extra
+            .get(key)
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice)
+    }
     pub fn flag(&self, key: &str, default: bool) -> bool {
         self.extra
             .get(key)

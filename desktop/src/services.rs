@@ -63,7 +63,7 @@ pub async fn test_search(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(message)?
-        .post("https://api.deepseek.com/v1/tools/search")
+        .post(offhand_routes::writing::SEARCH_URL)
         .bearer_auth(key.trim())
         .json(&json!({"query":"Offhand","ori_question":"Offhand","count":1}))
         .send()

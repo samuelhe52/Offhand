@@ -7,7 +7,6 @@ publish = false
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ts-rs = "11"
 reqwest = { version = "0.12", features = ["json", "multipart", "stream"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "net", "time", "io-util"] }
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
@@ -18,3 +17,6 @@ flate2 = "1"
 url = "2"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[dev-dependencies]
+ts-rs = "11"

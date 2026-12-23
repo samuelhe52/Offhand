@@ -100,6 +100,10 @@ class Desktop {
     try {this.prefs=await invoke<Preferences>('configure',{patch});this.problem='';return true}
     catch(error){this.error(error);return false}
   }
+  /** Saves a changed select. If that fails, it shows the saved choice again. */
+  async choose(input:HTMLSelectElement,key:string,fallback='') {
+    if(!await this.save({[key]:input.value}))input.value=String(this.prefs?.[key]??fallback)
+  }
   async refreshHealth(prompt=false,reconnect=false){this.health=await invoke<Health>('health',{prompt,reconnect})}
   async refreshHistory(){
     const [recent,totals]=await Promise.all([invoke<Recording[]>('query_history',{limit:5,offset:0}),invoke<Totals>('statistics')])

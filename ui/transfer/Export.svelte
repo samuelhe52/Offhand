@@ -10,7 +10,7 @@
   const p=untrack(()=>app.prefs!)
   const groups=(p.customHotwordThemes as WordGroup[]|undefined)??[]
   const presets=((p.promptPresets as PromptPreset[]|undefined)??[]).filter(p=>!p.builtin&&!app.library.presets.en.some(b=>b.id===p.id))
-  const rules=(p.textReplacements as unknown[]|undefined)?.length ?? 4
+  const rules=(p.textReplacements as unknown[]|undefined)?.length ?? 0
   let all=$state(true)
   let selectedGroups=$state(groups.map(g=>g.id))
   let selectedPresets=$state(presets.map(p=>p.id))
