@@ -241,14 +241,21 @@ impl Decoder {
     }
 }
 
-/// The engine stops when one phrase keeps repeating and reports an error with the
-/// words so far. A retry would stop at the same place, so keep those words.
+/// The engine stops when one phrase keeps repeating, or when the text grows too long
+/// for the audio, and reports an error with the words so far. A retry would stop at
+/// the same place, so keep those words.
 fn heard(result: transcribe_cpp::Result<Transcript>) -> transcribe_cpp::Result<Transcript> {
     match result {
-        Err(Error::OutputRepetition {
-            partial: Some(partial),
-            ..
-        }) => Ok(*partial),
+        Err(
+            Error::OutputRepetition {
+                partial: Some(partial),
+                ..
+            }
+            | Error::OutputTruncated {
+                partial: Some(partial),
+                ..
+            },
+        ) => Ok(*partial),
         other => other,
     }
 }
@@ -335,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_phrase_keeps_the_words_before_it() {
+    fn an_early_stop_keeps_the_words_before_it() {
         let words = Transcript {
             text: "Testing, testing.".into(),
             ..Transcript::default()
@@ -345,6 +352,15 @@ mod tests {
             partial: Some(Box::new(words)),
         };
         assert_eq!(heard(Err(stopped)).unwrap().text, "Testing, testing.");
+        let words = Transcript {
+            text: "On and on".into(),
+            ..Transcript::default()
+        };
+        let cut = Error::OutputTruncated {
+            message: String::new(),
+            partial: Some(Box::new(words)),
+        };
+        assert_eq!(heard(Err(cut)).unwrap().text, "On and on");
         let empty = Error::OutputRepetition {
             message: String::new(),
             partial: None,

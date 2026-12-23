@@ -26,7 +26,7 @@ Between the two engine versions, decoding takes the same time and 173 public cli
 
 - Losing the file while the model is loaded ends the app. Weights on another drive are therefore copied into memory (`detachable`), which gives up the faster load there.
 - The process appears to use about 360 MiB instead of 1,500 MiB, because the system counts mapped weights as disk cache.
-- The new engine stops with an error when one phrase repeats about eight times. The app keeps the words from before the repeat, because a retry would stop at the same place. Anything said after it in the same 30-second section is lost, though the recording stays in History.
+- The new engine stops with an error when one phrase repeats about eight times, as both versions do when the text outgrows its limit. The app now keeps the words from before the stop, because a retry would stop at the same place. Anything said after it in the same 30-second section is lost, though the recording stays in History.
 
 ## Open issues
 
