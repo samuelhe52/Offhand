@@ -154,20 +154,28 @@ impl<T> State<T> {
     }
 }
 
-struct Cache {
-    state: Mutex<State<Decoder>>,
+struct Cache<T> {
+    state: Mutex<State<T>>,
     changed: Condvar,
     compute: Mutex<()>,
 }
 
-impl Cache {
-    fn lock(&self) -> MutexGuard<'_, State<Decoder>> {
+impl<T> Cache<T> {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(State::new()),
+            changed: Condvar::new(),
+            compute: Mutex::new(()),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State<T>> {
         self.state.lock().unwrap()
     }
 
     // Release native resources only after giving back the state lock. Native
     // teardown can itself synchronize with a GPU and must not freeze the UI.
-    fn update(&self, change: impl FnOnce(&mut State<Decoder>) -> Option<Decoder>) -> u64 {
+    fn update(&self, change: impl FnOnce(&mut State<T>) -> Option<T>) -> u64 {
         let mut state = self.lock();
         let retired = change(&mut state);
         let epoch = state.epoch;
@@ -203,11 +211,17 @@ impl Cache {
 /// A capture or History operation can span several uses of the same model.
 #[must_use = "keep the lease until the turn finishes"]
 pub struct Lease {
-    cache: Arc<Cache>,
+    cache: Arc<Cache<Decoder>>,
     epoch: u64,
 }
 
 impl Lease {
+    /// Load this turn's model before its audio is complete, even if it will be
+    /// released right after use. The ticket does not extend the lease.
+    pub fn begin_preload(&self) -> Preload {
+        Preload(self.epoch)
+    }
+
     pub fn decode(
         &self,
         config: &Config,
@@ -216,7 +230,13 @@ impl Lease {
         canceled: impl FnOnce() -> bool,
     ) -> Result<String, String> {
         match Clip::prepare(pcm, analysis)? {
-            Some(clip) => self.cache.invoke(config, Request::Decode(clip), self.epoch, canceled),
+            Some(clip) => {
+                let request = Request::Decode(clip);
+                self.cache
+                    .invoke(config, false, self.epoch, canceled, |slot, loaded| {
+                        Decoder::process(slot, config, request, loaded)
+                    })
+            }
             None => Ok(String::new()),
         }
     }
@@ -237,17 +257,13 @@ pub struct Preload(u64);
 /// One reusable native session. Only loads and inference queue behind one
 /// another. Status, policy changes and explicit unloading never take that lock.
 pub struct Engine {
-    cache: Arc<Cache>,
+    cache: Arc<Cache<Decoder>>,
     watcher: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Engine {
     pub fn new() -> Self {
-        let cache = Arc::new(Cache {
-            state: Mutex::new(State::new()),
-            changed: Condvar::new(),
-            compute: Mutex::new(()),
-        });
+        let cache = Arc::new(Cache::new());
         let timer = Arc::clone(&cache);
         let watcher = thread::spawn(move || timer.watch());
         Self {
@@ -284,7 +300,13 @@ impl Engine {
 
     pub fn preload(&self, ticket: Preload, config: &Config) -> Result<(), String> {
         self.cache
-            .invoke(config, Request::Preload, ticket.0, || false)
+            .invoke(
+                config,
+                true,
+                ticket.0,
+                || false,
+                |slot, loaded| Decoder::process(slot, config, Request::Preload, loaded),
+            )
             .map(|_| ())
     }
 
@@ -298,15 +320,16 @@ impl Engine {
     }
 }
 
-impl Cache {
+impl<T> Cache<T> {
+    // A decode that arrives during a preload waits here for that model.
     fn invoke(
         &self,
         config: &Config,
-        request: Request<'_>,
+        preload: bool,
         epoch: u64,
         canceled: impl FnOnce() -> bool,
+        process: impl FnOnce(&mut Option<T>, &mut dyn FnMut(bool)) -> Result<String, String>,
     ) -> Result<String, String> {
-        let preload = matches!(request, Request::Preload);
         let _serial = self.compute.lock().unwrap();
         if canceled() {
             return Err("Canceled".into());
@@ -320,13 +343,15 @@ impl Cache {
                     Err("Canceled".into())
                 };
             }
-            if preload && (state.epoch != epoch || state.idle == Some(Duration::ZERO)) {
+            // In After each use mode only a live turn justifies loading early.
+            let unused = state.idle == Some(Duration::ZERO) && state.leases == 0;
+            if preload && (state.epoch != epoch || unused) {
                 return Ok(String::new());
             }
             state.checkout(epoch, config, Stamp::now())
         };
         drop(retired);
-        let result = Decoder::process(&mut current, config, request, |loaded| {
+        let result = process(&mut current, &mut |loaded| {
             let mut state = self.lock();
             if state.epoch == epoch {
                 state.selected = loaded.then(|| config.clone());
@@ -380,6 +405,7 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
 
     fn config(id: &str) -> Config {
         Config {
@@ -404,6 +430,86 @@ mod tests {
         state.selected = Some(config("one"));
         state.finish(state.epoch, Some(1), start);
         state
+    }
+
+    #[test]
+    fn recognition_waits_for_the_preload_of_its_turn_instead_of_loading_again() {
+        // After each use must not discard the model before the turn needs it.
+        for idle in [None, Some(60), Some(0)] {
+            let cache = Cache::<u32>::new();
+            let one = config("one");
+            {
+                let mut state = cache.lock();
+                state.idle = idle.map(Duration::from_secs);
+                state.leases = 1;
+            }
+            let (loading, started) = mpsc::channel();
+            let (loaded, wait) = mpsc::channel::<()>();
+            thread::scope(|s| {
+                let (cache, one) = (&cache, &one);
+                s.spawn(move || {
+                    cache.invoke(
+                        one,
+                        true,
+                        0,
+                        || false,
+                        |slot, mark_loaded| {
+                            loading.send(()).unwrap();
+                            wait.recv().unwrap();
+                            *slot = Some(1);
+                            mark_loaded(true);
+                            Ok(String::new())
+                        },
+                    )
+                });
+                started.recv().unwrap();
+                let decode = s.spawn(move || {
+                    cache.invoke(
+                        one,
+                        false,
+                        0,
+                        || false,
+                        |slot, _| Ok(format!("decoded with {slot:?}")),
+                    )
+                });
+                thread::sleep(Duration::from_millis(20));
+                assert!(!decode.is_finished());
+                loaded.send(()).unwrap();
+                assert_eq!(decode.join().unwrap().unwrap(), "decoded with Some(1)");
+            });
+        }
+    }
+
+    #[test]
+    fn a_canceled_recording_leaves_its_preload_to_the_idle_policy() {
+        let one = config("one");
+        for (seconds, resident) in [(60, Some(1)), (0, None)] {
+            let cache = Cache::<u32>::new();
+            {
+                let mut state = cache.lock();
+                state.idle = Some(Duration::from_secs(seconds));
+                state.leases = 1;
+            }
+            cache
+                .invoke(
+                    &one,
+                    true,
+                    0,
+                    || false,
+                    |slot, mark_loaded| {
+                        *slot = Some(1);
+                        mark_loaded(true);
+                        cache.lock().leases -= 1;
+                        Ok(String::new())
+                    },
+                )
+                .unwrap();
+            let mut state = cache.lock();
+            assert_eq!(state.ready, resident);
+            let ended = state.ended;
+            assert_eq!(state.expire(after(ended, 60)), resident);
+            assert!(state.selected.is_none());
+        }
     }
 
     #[test]
@@ -538,7 +644,9 @@ mod tests {
             .unwrap();
         let turn = engine.hold();
         config.language = "zh".into();
-        let words = turn.decode(&config, &pcm, Some(&analysis), || false).unwrap();
+        let words = turn
+            .decode(&config, &pcm, Some(&analysis), || false)
+            .unwrap();
         assert!(words.chars().any(|c| "，。！？".contains(c)));
         assert!(!words.contains("<|") && !words.contains("<asr_text>"));
         engine.set_idle(Some(0));
@@ -612,7 +720,9 @@ mod tests {
         assert_eq!(engine.loaded(), None);
         assert!(engine.cache.lock().ready.is_none());
         assert_eq!(
-            retry.decode(&config, &[100; 16000], None, || false).unwrap_err(),
+            retry
+                .decode(&config, &[100; 16000], None, || false)
+                .unwrap_err(),
             "Canceled"
         );
     }
@@ -661,6 +771,9 @@ mod tests {
         assert!(engine.begin_preload().is_none());
         let missing = config("absent");
         engine.preload(pending, &missing).unwrap();
+        // Nor for a recording that was canceled before loading began.
+        let canceled = engine.hold().begin_preload();
+        engine.preload(canceled, &missing).unwrap();
         let pcm = [0; 512];
         let silence = analyze(&pcm).unwrap();
         assert_eq!(
