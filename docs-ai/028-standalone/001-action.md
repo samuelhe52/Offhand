@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 2026-12-24 | Private server, updater, website and original-app support removed | [PR 1](https://github.com/samuelhe52/SayIt/pull/1) |
 | 2026-12-24 | Model loading at recording start, Windows behavior matched to v0.2.7 | [PR 2](https://github.com/samuelhe52/SayIt/pull/2), [017.002](../017-model-lifetime/002-load-at-recording.md), [027.002](../027-cursor-paste/002-windows-editors.md) |
-| 2026-12-24 | Offhand name, icon, styles, interface text and README | PR 3 |
+| 2026-12-24 | Offhand name, icon, styles, interface text and README | [PR 3](https://github.com/samuelhe52/SayIt/pull/3) |
 
 ## Cleanup prompts
 
@@ -26,13 +26,27 @@ OpenRouter took about twice as long as DeepSeek directly for the same text (medi
 
 ## MLX
 
-PENDING
+Not adopted. The bar was at least 30% faster on short and long recordings without a large rise in memory. Fun-ASR Nano in 8-bit, medians of five alternated runs on an M1 Pro:
+
+| Recording | transcribe-cpp 0.6.0 | MLX | Faster |
+| --- | ---: | ---: | ---: |
+| 3 s | 131 ms | 115 ms | 12% |
+| 11 s | 443 ms | 314 ms | 29% |
+| 43 s | 1,999 ms | 1,355 ms | 32% |
+| 59 s | 2,065 ms | 1,394 ms | 32% |
+
+Most dictations are short, and there the difference is 16 ms. MLX peaked at 1,750 MiB, against about 1,220 MiB for the current engine with its weights copied into memory. It would also add a second engine that only runs on Macs. MLX ran through Python; a Swift build was not measured. Loading at recording start removes a far larger wait ([017.002](../017-model-lifetime/002-load-at-recording.md)).
 
 ## Moving from SayIt Local
 
-A trial on a copy of a real 0.3.0 profile (512 History entries, one 891 MB model) took about 3 seconds and left the old folder unchanged. Backups on a WebDAV server stay in the old app's folder and are not listed; download one and open it instead.
+A trial on a copy of a real 0.3.0 profile (512 History entries, one 891 MB model) took about 3 seconds and left the old folder unchanged. Saved locations that name the old app are changed during the copy, so scheduled WebDAV backups continue in a new folder on the same server. Earlier backups stay in the old folder and are not listed; download one and open it instead.
+
+macOS treats Offhand as a new app, so its permissions start empty. Home shows what is missing, and also warns while SayIt Local is open, because both apps would insert the same dictation. Both notices can go once nobody upgrades from 0.3.0, together with `adopt.rs`.
+
+Anyone who used the "Chinese to English" preset now gets Clean, which never translates. Voice translate replaces it, but needs its own shortcut.
 
 ## Open issues
 
 - Organized sometimes writes a list as prose through OpenRouter.
 - The rename has not been tried on Windows.
+- If the first launch cannot copy the profile, for example with a full disk, the app quits without a message. Nothing is lost, and the next launch tries again.

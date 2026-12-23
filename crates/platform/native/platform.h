@@ -50,6 +50,7 @@ int32_t si_dispatch(const void *paste, const void *focus, const void *gate);
 #endif
 
 bool si_permissions(bool prompt);
+bool si_running(const char *bundle); // macOS only
 void si_bell(void);
 void si_ready_sound(void);
 bool si_input_muted(const char *uid, size_t size);

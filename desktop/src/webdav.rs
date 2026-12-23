@@ -7,6 +7,7 @@ use crate::{
     store::{message, now},
     State,
 };
+pub(crate) use address::FOLDER;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

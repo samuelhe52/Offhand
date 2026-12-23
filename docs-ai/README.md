@@ -13,4 +13,4 @@ Why the app works the way it does. Each entry has a plan, written before the cha
 | 025 · Desktop ownership | Implemented | [Plan](025-desktop-boundary/000-plan.md) | [Action](025-desktop-boundary/001-action.md) |
 | 026 · Startup | Implemented | [Plan](026-startup/000-plan.md) | [Action](026-startup/001-action.md) |
 | 027 · Paste at the cursor | Implemented | [Plan](027-cursor-paste/000-plan.md) | [Action](027-cursor-paste/001-action.md) |
-| 028 · Standalone app | In progress | [Plan](028-standalone/000-plan.md) | |
+| 028 · Standalone app | Implemented | [Plan](028-standalone/000-plan.md) | [Action](028-standalone/001-action.md) |

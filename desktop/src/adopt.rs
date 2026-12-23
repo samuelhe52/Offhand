@@ -1,10 +1,14 @@
 //! First launch only: copy what this app saved under its previous name, SayIt Local.
 //! The old folder is only read, so the old app keeps working until it is removed.
 use crate::store::message;
-use rusqlite::{Connection, OpenFlags};
-use std::{fs, io, path::Path};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde_json::{json, Value};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
-const PREVIOUS: &str = "io.github.samuelhe52.sayit";
+pub const PREVIOUS: &str = "io.github.samuelhe52.sayit";
 const PROFILE: &str = "profile.sqlite3";
 
 fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
@@ -29,6 +33,48 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn read(db: &Connection, name: &str) -> Result<Value, String> {
+    let saved: Option<String> = db
+        .query_row("SELECT data FROM kv WHERE name=?1", [name], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(message)?;
+    Ok(saved
+        .and_then(|data| serde_json::from_str(&data).ok())
+        .unwrap_or_default())
+}
+
+/// Two saved locations contain the old name. Kept as they are, this app would
+/// download models into the old folder, and scheduled backups would stop.
+fn rename_locations(profile: &Path, old: &Path) -> Result<(), String> {
+    let db = Connection::open(profile).map_err(message)?;
+    let root: Option<PathBuf> =
+        serde_json::from_value(read(&db, "model_root")?).map_err(message)?;
+    let inside = |dir: PathBuf| {
+        dir.starts_with(old) || fs::canonicalize(old).is_ok_and(|old| dir.starts_with(old))
+    };
+    if root.is_some_and(inside) {
+        db.execute("DELETE FROM kv WHERE name='model_root'", [])
+            .map_err(message)?;
+    }
+    let mut settings = read(&db, "settings")?;
+    // The person agreed to this server and account. Only the last folder changes.
+    let folder = settings["webdav.confirmedFolder"]
+        .as_str()
+        .and_then(|url| url.strip_suffix("SayIt-Local/"))
+        .map(|parent| format!("{parent}{}/", crate::webdav::FOLDER));
+    if let Some(folder) = folder {
+        settings["webdav.confirmedFolder"] = json!(folder);
+        db.execute(
+            "UPDATE kv SET data=?1 WHERE name='settings'",
+            [settings.to_string()],
+        )
+        .map_err(message)?;
+    }
+    Ok(())
+}
+
 pub fn previous_profile(dir: &Path) -> Result<bool, String> {
     let old = dir.with_file_name(PREVIOUS);
     let source = old.join(PROFILE);
@@ -38,9 +84,11 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
     }
     fs::create_dir_all(dir).map_err(message)?;
     // Without its files the profile still works: a model can be downloaded again.
-    let files = ["models", "Restored recordings"]
-        .into_iter()
-        .try_for_each(|name| copy_folder(&old.join(name), &dir.join(name)));
+    for name in ["Restored recordings", "models"] {
+        if let Err(e) = copy_folder(&old.join(name), &dir.join(name)) {
+            eprintln!("{name} could not be copied: {e}");
+        }
+    }
     // The old app may be running. This reads one consistent state, including changes
     // that are still in its write-ahead log.
     let staged = dir.join("profile.copying");
@@ -61,11 +109,9 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
     // It holds API keys and transcripts, so keep it as private as the original.
     let access = fs::metadata(&source).map_err(message)?.permissions();
     fs::set_permissions(&staged, access).map_err(message)?;
+    rename_locations(&staged, &old)?;
     // The profile goes last: until it exists, the next launch starts the copy again.
     fs::rename(&staged, &target).map_err(message)?;
-    if let Err(e) = files {
-        eprintln!("Some files could not be copied: {e}");
-    }
     Ok(true)
 }
 
@@ -73,7 +119,6 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::store::Store;
-    use serde_json::json;
 
     #[test]
     fn the_first_launch_copies_the_old_profile_and_leaves_it_alone() {
@@ -88,9 +133,11 @@ mod tests {
         running
             .set(
                 "settings",
-                &json!({"theme":"dark","activePresetId":"intent"}),
+                &json!({"theme":"dark","activePresetId":"intent",
+                    "webdav.confirmedFolder":"https://dav.example/me/SayIt-Local/"}),
             )
             .unwrap();
+        running.set("model_root", &old.join("models")).unwrap();
         fs::create_dir_all(old.join("models")).unwrap();
         fs::write(old.join("models/a.gguf"), b"weights").unwrap();
         fs::create_dir_all(old.join("Restored recordings/Clips-1")).unwrap();
@@ -120,12 +167,21 @@ mod tests {
         let moved = Store::open(&new).unwrap();
         assert_eq!(moved.prefs().unwrap().theme, "dark");
         assert_eq!(moved.prefs().unwrap().text("activePresetId", ""), "clean");
+        assert_eq!(
+            moved.prefs().unwrap().text("webdav.confirmedFolder", ""),
+            "https://dav.example/me/Offhand/"
+        );
+        assert_eq!(moved.get::<Option<PathBuf>>("model_root").unwrap(), None);
         let vacuum: i64 = moved
             .lock()
             .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
             .unwrap();
         assert_eq!(vacuum, 2, "deleted recordings must still give space back");
 
+        assert!(running
+            .get::<Option<PathBuf>>("model_root")
+            .unwrap()
+            .is_some());
         // The old profile is untouched, and later launches never copy again.
         assert_eq!(
             running.prefs().unwrap().text("activePresetId", ""),

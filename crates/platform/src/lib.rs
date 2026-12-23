@@ -96,6 +96,8 @@ extern "C" {
     fn si_release(identity: *mut c_void);
     fn si_permissions(prompt: bool) -> bool;
     #[cfg(target_os = "macos")]
+    fn si_running(bundle: *const std::ffi::c_char) -> bool;
+    #[cfg(target_os = "macos")]
     fn si_control_settings() -> i32;
     fn si_bell();
     fn si_ready_sound();
@@ -335,6 +337,17 @@ pub fn on_terminate(callback: extern "C" fn()) {
 
 pub fn permissions(prompt: bool) -> bool {
     unsafe { si_permissions(prompt) }
+}
+
+/// Whether another app with this bundle identifier is open.
+pub fn is_running(bundle: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    return std::ffi::CString::new(bundle).is_ok_and(|id| unsafe { si_running(id.as_ptr()) });
+    #[cfg(windows)]
+    {
+        let _ = bundle;
+        false
+    }
 }
 
 pub fn control_settings() -> &'static str {

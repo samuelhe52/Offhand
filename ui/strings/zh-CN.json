@@ -874,7 +874,7 @@
   "promptPreset.title": "整理风格",
   "promptPreset.desc": "AI 如何修改你说的话。可以选择、修改，或自己写一个风格。",
   "promptPreset.builtinDesc.light": "只改错字和标点，其余照你说的保留",
-  "promptPreset.builtinDesc.clean": "去掉口头禅和改口，保留你的用词和语气",
+  "promptPreset.builtinDesc.clean": "去掉口头禅和说错的部分，保留你的用词和语气",
   "promptPreset.builtinDesc.organized": "把多个要点整理成列表或短段落",
   "promptPreset.builtinDesc.coding": "文件名、命令和限制条件写得准确，适合 AI 编程工具",
   "promptPreset.promptLanguage": "内置 Prompt 语言",

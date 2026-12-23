@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | In progress |
+| **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-24 |
 | **Related** | [Backups](../020-backup-restore/000-plan.md) · [Model lifetime](../017-model-lifetime/000-plan.md) |
 

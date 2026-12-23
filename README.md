@@ -69,6 +69,7 @@ What leaves your computer depends on what you turn on:
 | Local recognition | Stays here | Stays here |
 | Local recognition with AI cleanup | Stays here | Goes to your AI service |
 | Cloud recognition | Goes to your speech service | Comes back from it, and goes to your AI service if cleanup is on |
+| Translating or asking a question | As above | Always goes to your AI service |
 
 With **Context awareness** on, a little text around your cursor goes to the AI service too. Offhand has no account, no telemetry and no server of its own.
 

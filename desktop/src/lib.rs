@@ -292,6 +292,7 @@ fn health(
         "loaded":state.core.engine.loaded(),"os":std::env::consts::OS,"version":window.app_handle().package_info().version.to_string(),
         "microphone":system::mic_permission(),"secureInput":system::secure_input(),
         "controlSettings":offhand_platform::control_settings(),
+        "previousApp":offhand_platform::is_running(adopt::PREVIOUS),
         "translocated":std::env::current_exe().is_ok_and(|p|p.components().any(|part|part.as_os_str()=="AppTranslocation"))}),
     )
 }
@@ -680,7 +681,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     tray(app.handle(), chinese(&prefs.locale))?;
-    let hidden = prefs.onboarding_complete
+    // macOS asks for permissions again under the new name, so show the app once.
+    let hidden = !adopted
+        && prefs.onboarding_complete
         && (prefs.start_hidden || std::env::args().any(|a| a == "--background"));
     #[cfg(target_os = "macos")]
     if hidden {

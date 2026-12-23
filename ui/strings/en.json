@@ -874,7 +874,7 @@
   "promptPreset.title": "Cleanup styles",
   "promptPreset.desc": "How AI edits what you said. Pick a style, change it, or write your own.",
   "promptPreset.builtinDesc.light": "Fixes errors and punctuation. Everything else stays as you said it",
-  "promptPreset.builtinDesc.clean": "Removes fillers and corrections, and keeps your words and tone",
+  "promptPreset.builtinDesc.clean": "Removes fillers and things you took back, and keeps your words and tone",
   "promptPreset.builtinDesc.organized": "Turns separate points into a list or short paragraphs",
   "promptPreset.builtinDesc.coding": "Exact file names, commands and limits for AI coding tools",
   "promptPreset.promptLanguage": "Built-in style language",

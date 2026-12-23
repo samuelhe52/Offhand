@@ -3,7 +3,7 @@ use reqwest::Url;
 use std::borrow::Cow;
 use uuid::Uuid;
 
-pub(super) const FOLDER: &str = "Offhand";
+pub(crate) const FOLDER: &str = "Offhand";
 const PREFIX: &str = "offhand-";
 const STAMP: &str = "%Y%m%dT%H%M%S%3fZ";
 const BAD_URL: &str = "invalidUrl";

@@ -60,12 +60,12 @@ pub fn upgrade(settings: &mut Map<String, Value>) {
             .map(|(_, id)| id.clone())
             .or_else(|| successor(old).map(str::to_owned))
     };
-    if let Some(id) = settings
-        .get("activePresetId")
-        .and_then(Value::as_str)
-        .and_then(current)
-    {
-        settings.insert("activePresetId".into(), json!(id));
+    // Version 0.3.0 used "intent" until a style was chosen, and saved nothing.
+    let chosen = settings.get("activePresetId").and_then(Value::as_str);
+    if let Some(id) = current(chosen.unwrap_or("intent")) {
+        if chosen.is_some() || id != DEFAULT {
+            settings.insert("activePresetId".into(), json!(id));
+        }
     }
     if let Some(rules) = settings
         .get_mut("appPromptRules")
@@ -142,6 +142,16 @@ mod tests {
         assert_eq!(rows[1]["id"], "casual-zh");
         assert_eq!(rows[1]["systemPrompt"], "我的话");
         assert_eq!(rows[2]["id"], "mine");
+    }
+
+    #[test]
+    fn the_old_default_stays_in_use_only_if_it_was_edited() {
+        let edited = json!({"promptPresets":[{"id":"intent","name":"x","systemPrompt":"我的话","builtin":true}]});
+        assert_eq!(upgraded(edited)["activePresetId"], "intent-zh");
+        assert!(upgraded(json!({})).get("activePresetId").is_none());
+        // An edit in the other language was not the prompt in use.
+        let unused = json!({"promptPresets":[{"id":"intent","name":"x","systemPrompt":"my words","builtin":true,"builtinPromptLanguage":"en"}]});
+        assert!(upgraded(unused).get("activePresetId").is_none());
     }
 
     #[test]

@@ -272,7 +272,6 @@ fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
             s.insert("aiEnabled".into(), json!(false));
         }
     }
-    styles::upgrade(&mut s);
     read_profiles(&mut s, "cloudAsr", cleared)?;
     read_profiles(&mut s, "cloudAi", cleared)?;
     s.retain(|key, _| portable(key));
@@ -408,6 +407,22 @@ pub(super) fn restore(
 ) -> Result<Preferences, String> {
     let mut merged = serde_json::to_value(old).map_err(message)?;
     let destination = merged.as_object_mut().unwrap();
+    // The file keeps styles and app rules beside the settings that refer to them.
+    let beside = ["promptPresets", "appPromptRules"];
+    if let Some(Value::Object(mut settings)) = data.get_mut("appSettings").map(Value::take) {
+        for key in beside {
+            if let Some(rows) = data.get_mut(key) {
+                settings.insert(key.into(), rows.take());
+            }
+        }
+        styles::upgrade(&mut settings);
+        for key in beside {
+            if let Some(rows) = settings.remove(key) {
+                data[key] = rows;
+            }
+        }
+        data["appSettings"] = Value::Object(settings);
+    }
     if let Some(value) = data.get_mut("appSettings") {
         let incoming = std::mem::take(value.as_object_mut().ok_or(INVALID)?);
         let count = incoming.len();
@@ -424,7 +439,7 @@ pub(super) fn restore(
         }
         destination.extend(changes);
     }
-    for key in ["promptPresets", "appPromptRules"] {
+    for key in beside {
         if let Some(array) = data.get_mut(key) {
             validate_rows(key, array)?;
             sections.push(json!({"kind":key,"total":array.as_array().unwrap().len()}));
