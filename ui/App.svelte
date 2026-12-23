@@ -45,7 +45,7 @@
   }
   onMount(()=>{
     void app.load()
-    const retry=window.setInterval(()=>{if(app.health&&!app.health.keys)void refresh()},2000)
+    const retry=window.setInterval(()=>{if(app.health&&(!app.health.keys||app.health.previousApp))void refresh()},2000)
     return ()=>{window.clearInterval(retry);app.close()}
   })
 </script>
