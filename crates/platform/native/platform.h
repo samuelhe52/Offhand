@@ -14,7 +14,9 @@ enum {
 enum { SI_DETAILS = 1, SI_SELECTED = 2, SI_LEFT = 4, SI_RIGHT = 8 };
 enum { SI_MAX_SELECTION = 6000, SI_MAX_LEFT = 500, SI_MAX_RIGHT = 300 };
 typedef struct {
-    int64_t start, end, length; // -1 unavailable, -2 multiple or indeterminate selections
+    // -1 unavailable, -2 multiple or indeterminate selections. A start of -1
+    // with an end of 0 is one selection at an unknown position (Windows only).
+    int64_t start, end, length;
     int32_t editable, secure;   // editable: -1 unknown, 0 no, 1 yes
 } SIInfo;
 typedef struct { double x, y, width, height; } SIArea;
@@ -43,7 +45,8 @@ typedef struct {
     bool caret, focusable;
 } SIControl;
 bool si_accepts_text(const SIControl *control);
-bool si_dispatch(const void *paste, const void *focus, const void *gate);
+enum { SI_NOT_SENT, SI_SENT, SI_TIMED_OUT }; // after a timeout, the app may still paste
+int32_t si_dispatch(const void *paste, const void *focus, const void *gate);
 #endif
 
 bool si_permissions(bool prompt);

@@ -31,11 +31,12 @@ const GROUP: i32 = 50026;
 const DOCUMENT: i32 = 50030;
 const PANE: i32 = 50033;
 
-// Button, Hyperlink, Image, Menu, MenuBar, MenuItem, ProgressBar, ScrollBar,
-// StatusBar, Tab, TabItem, ToolBar, Header, HeaderItem, TitleBar, Separator.
-const NOT_TEXT: [i32; 16] = [
-    50000, 50005, 50006, 50009, 50010, 50011, 50012, 50014, 50017, 50018, 50019, 50021, 50034,
-    50035, 50037, 50038,
+// Button, CheckBox, Hyperlink, Image, Menu, MenuBar, MenuItem, ProgressBar,
+// RadioButton, ScrollBar, Slider, StatusBar, Tab, TabItem, ToolBar,
+// SplitButton, Header, HeaderItem, TitleBar, Separator.
+const NOT_TEXT: [i32; 20] = [
+    50000, 50002, 50005, 50006, 50009, 50010, 50011, 50012, 50013, 50014, 50015, 50017, 50018,
+    50019, 50021, 50031, 50034, 50035, 50037, 50038,
 ];
 
 const DESKTOP: [&str; 4] = ["progman", "workerw", "shelldll_defview", "syslistview32"];
@@ -113,13 +114,17 @@ impl Control {
         {
             return self.read_only != 1;
         }
+        // Unlike v0.2.7, refuse these in the apps below too. The text would
+        // vanish there without a notice.
+        if NOT_TEXT.contains(&self.kind) {
+            return false;
+        }
         // contenteditable editors such as Notion and Slack are only groups.
         if self.kind != 0
             && self.focusable
             && CHROMIUM
                 .iter()
                 .any(|name| classes.iter().any(|c| c.contains(name)))
-            && !NOT_TEXT.contains(&self.kind)
         {
             return true;
         }
@@ -229,6 +234,32 @@ mod tests {
         assert!(!page(GROUP, 1, true).accepts_text());
         assert!(!page(BUTTON, -1, true).accepts_text());
         assert!(!page(GROUP, -1, false).accepts_text());
+    }
+
+    #[test]
+    fn a_control_without_text_is_refused_even_in_a_known_app() {
+        const CHECK_BOX: i32 = 50002;
+        const LINK: i32 = 50005;
+        const TAB_ITEM: i32 = 50019;
+        for process in ["chrome.exe", "msedge.exe", "slack.exe", "Code.exe"] {
+            let focused = |kind| Control {
+                kind,
+                focusable: true,
+                ..control(process, "Chrome_WidgetWin_1", "Chrome_WidgetWin_1")
+            };
+            for kind in [BUTTON, CHECK_BOX, LINK, TAB_ITEM] {
+                assert!(!focused(kind).accepts_text(), "{process} {kind}");
+            }
+            assert!(focused(GROUP).accepts_text(), "{process}");
+        }
+        // Without a Chromium window, only the program list would accept these.
+        for kind in [BUTTON, TAB_ITEM] {
+            let button = Control {
+                kind,
+                ..wechat("Weixin.exe")
+            };
+            assert!(!button.accepts_text());
+        }
     }
 
     #[test]

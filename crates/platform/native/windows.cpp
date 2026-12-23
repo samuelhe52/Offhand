@@ -168,7 +168,11 @@ bool inspectText(IUIAutomationElement *element, int flags, SIInfo *info, void *f
     if (SUCCEEDED(pattern->get_DocumentRange(&document)) && document) {
         info->start = offset(selected.Get(), start, document.Get());
         info->end = extent ? offset(selected.Get(), end, document.Get()) : info->start;
-        if (info->start < 0 || info->end < info->start) info->start = info->end = -1;
+    }
+    if (info->start < 0 || info->end - info->start < (extent ? 1 : 0)) {
+        // Without a position, still tell a selection from a bare caret.
+        info->start = -1;
+        info->end = extent ? 0 : -1;
     }
     if ((flags & SI_SELECTED) && extent && !readText(selected.Get(), SI_SELECTION, SI_MAX_SELECTION, fields) &&
         info->start < 0) info->start = info->end = -2;
@@ -432,7 +436,7 @@ struct Paste {
     // may a program such as Excel that renders dozens of formats on request.
     void snapshot() {
         const ULONGLONG started = GetTickCount64();
-        size_t budget = 64 * 1024 * 1024;
+        size_t budget = 256 * 1024 * 1024; // a 5K screenshot needs over 100 MB
         SetLastError(ERROR_SUCCESS);
         int total = CountClipboardFormats();
         if (!total && GetLastError() != ERROR_SUCCESS) return;
@@ -444,7 +448,7 @@ struct Paste {
         UINT type = 0;
         for (int i = 0; i < total; ++i) {
             type = EnumClipboardFormats(type);
-            if (!type || GetTickCount64() - started > 150 || !formats[i].duplicate(type, budget)) return;
+            if (!type || GetTickCount64() - started > 500 || !formats[i].duplicate(type, budget)) return;
         }
         SetLastError(ERROR_SUCCESS);
         if (EnumClipboardFormats(type) || GetLastError() != ERROR_SUCCESS) return;
@@ -508,7 +512,7 @@ void *si_publish(const char *utf8, size_t size, bool protect, const void *gate) 
     return paste.release();
 }
 
-bool si_dispatch(const void *lease, const void *identity, const void *gate) {
+int32_t si_dispatch(const void *lease, const void *identity, const void *gate) {
     const auto *paste = static_cast<const Paste *>(lease);
     const Window &window = static_cast<const Identity *>(identity)->window;
     if (window.direct || window.console) {
@@ -518,12 +522,12 @@ bool si_dispatch(const void *lease, const void *identity, const void *gate) {
         UINT message = window.console ? WM_COMMAND : WM_PASTE;
         WPARAM command = window.console ? 0xfff1 : 0;
         DWORD_PTR result = 0;
-        if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return false;
+        if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return SI_NOT_SENT;
         SetLastError(ERROR_SUCCESS);
         if (SendMessageTimeoutW(recipient, message, command, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG,
-                                350, &result)) return true;
+                                350, &result)) return SI_SENT;
         // A timeout is not a rejection; the recipient may still paste. Never resend.
-        return GetLastError() == ERROR_TIMEOUT || GetLastError() == ERROR_SUCCESS;
+        return GetLastError() == ERROR_TIMEOUT || GetLastError() == ERROR_SUCCESS ? SI_TIMED_OUT : SI_NOT_SENT;
     }
     INPUT keys[14]{};
     UINT count = 0;
@@ -546,14 +550,14 @@ bool si_dispatch(const void *lease, const void *identity, const void *gate) {
     key('V', KEYEVENTF_KEYUP);
     if (window.shiftPaste) key(VK_SHIFT, KEYEVENTF_KEYUP);
     key(VK_CONTROL, KEYEVENTF_KEYUP);
-    if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return false;
+    if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return SI_NOT_SENT;
     UINT sent = SendInput(count, keys, sizeof(INPUT));
     // Release our own keys after a partial send. An extra key-up is harmless.
     if (sent && sent < count) {
         UINT rest = sent < pressed ? pressed : sent;
         SendInput(count - rest, keys + rest, sizeof(INPUT));
     }
-    return sent >= pressed;
+    return sent >= pressed ? SI_SENT : SI_NOT_SENT;
 }
 
 bool si_finish(void *lease, bool restore) {

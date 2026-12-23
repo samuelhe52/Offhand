@@ -261,9 +261,9 @@ impl Info {
     }
 
     fn unchanged(self, selected: Option<&str>, now: Self, current: &str) -> bool {
-        // An editor may report its caret only after the first query, but a
-        // selection that was not there before is never replaced.
-        let steady = if self.start < 0 {
+        // An editor may report its caret only after the first query, but once
+        // it reports a selection that was not there before, do not replace it.
+        let steady = if self.start < 0 && self.start == self.end {
             now.start == now.end
         } else {
             (self.start, self.end) == (now.start, now.end)
@@ -542,7 +542,6 @@ mod tests {
         assert!(hidden.unchanged(None, hidden, ""));
         assert!(hidden.unchanged(Some(""), range(7, 7, -1), ""));
         assert!(!hidden.unchanged(None, range(7, 9, -1), ""));
-        assert!(!hidden.unchanged(Some(""), hidden, "selected since"));
         assert!(!hidden.unchanged(None, range(-2, -2, -1), ""));
         assert!(!hidden.unchanged(
             None,
@@ -554,6 +553,25 @@ mod tests {
         ));
         assert!(!range(7, 7, -1).unchanged(None, hidden, ""));
         assert!(!hidden.confirms(range(1, 1, -1), 4));
+    }
+
+    #[test]
+    fn a_selection_at_an_unknown_position_is_replaced_only_if_it_was_there_before() {
+        let caret = range(-1, -1, -1);
+        let selection = range(-1, 0, -1);
+        // Without an original selection, recheck never reads the text of a new one.
+        assert!(!caret.unchanged(Some(""), selection, ""));
+        assert!(!caret.unchanged(None, selection, ""));
+        assert!(!range(7, 7, -1).unchanged(Some(""), selection, ""));
+
+        assert!(selection.unchanged(Some("cat"), selection, "cat"));
+        assert!(!selection.unchanged(Some("cat"), selection, "dog"));
+        assert!(!selection.unchanged(Some("cat"), caret, ""));
+        // With text reads disabled, it can only be compared by its presence.
+        assert!(selection.unchanged(None, selection, ""));
+        assert!(!selection.unchanged(None, caret, ""));
+        assert!(!selection.unchanged(None, range(-2, -2, -1), ""));
+        assert!(!selection.confirms(range(3, 3, -1), 4));
     }
 
     #[test]

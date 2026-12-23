@@ -35,7 +35,7 @@ extern "C" {
     fn si_publish(text: *const u8, size: usize, protect: bool, gate: *const c_void) -> *mut c_void;
     fn si_finish(paste: *mut c_void, restore: bool) -> bool;
     #[cfg(windows)]
-    fn si_dispatch(paste: *const c_void, identity: *const c_void, gate: *const c_void) -> bool;
+    fn si_dispatch(paste: *const c_void, identity: *const c_void, gate: *const c_void) -> i32;
 }
 
 // Native code borrows the closure synchronously, sometimes on the main queue.
@@ -279,6 +279,24 @@ mod mac {
     }
 }
 
+/// The outcome of si_dispatch, unless the control can still show it.
+#[cfg(any(windows, test))]
+fn settled(sent: i32) -> Option<Insertion> {
+    match sent {
+        1 => None,
+        // A stalled app may paste once it recovers, so it needs this clipboard.
+        2 => Some(Insertion::Unconfirmed),
+        _ => Some(Insertion::Blocked),
+    }
+}
+
+#[test]
+fn a_paste_into_a_stalled_windows_app_is_unconfirmed_not_quiet() {
+    assert_eq!(settled(0), Some(Insertion::Blocked));
+    assert_eq!(settled(1), None);
+    assert_eq!(settled(2), Some(Insertion::Unconfirmed));
+}
+
 #[cfg(windows)]
 fn send_windows(
     paste: &Clipboard,
@@ -296,14 +314,15 @@ fn send_windows(
         return Blocked;
     };
     let gate: &Gate = &|| permit.claim();
-    if !unsafe {
+    let sent = unsafe {
         si_dispatch(
             paste.raw.as_ptr(),
             target.identity.0.as_ptr(),
             ptr::from_ref(&gate).cast(),
         )
-    } {
-        return Blocked;
+    };
+    if let Some(outcome) = settled(sent) {
+        return outcome;
     }
     let deadline = Instant::now() + Duration::from_millis(500);
     let units = insertion_units(text, before);
