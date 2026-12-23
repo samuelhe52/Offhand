@@ -12,7 +12,7 @@ This app began as a rewrite of SayIt by crosswk and carried everything needed to
 
 | Choice | Reason |
 | --- | --- |
-| Remove server mode, corrections, feedback and notices. | All four needed a private server. Local recognition and the user's own cloud keys cover dictation. A profile that used server mode opens in local mode with its History intact. |
+| Remove server mode, corrections, feedback and notices. | All four needed a private server. Local recognition and the user's own cloud keys cover dictation. A profile that used server mode opens in local mode with its History intact. AI cleanup turns off if the server did it, so the text never moves to a saved provider unasked. Archived corrections and feedback from the original app are deleted, because nothing can send or show them. |
 | Remove the updater. | It needs a signing key, a published feed and a build for both platforms. There are no published builds. Releases are downloaded by hand until that changes. |
 | Refuse backups from the original app (0.2.x). Keep opening this app's own. | Both used one envelope with different settings, so every import carried a second set of rules. The refusal has its own message, so the file does not look damaged. |
 | Download models from the repositories of transcribe.cpp's authors, pinned to a revision. | The previous source was the original author's own copy. A pinned revision and hash cannot change under an installed app. |

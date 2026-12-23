@@ -242,6 +242,10 @@ pub struct Models {
 impl Models {
     pub fn new(dir: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&dir).map_err(message)?;
+        // Nothing can finish a download that was begun against an earlier file.
+        for w in WEIGHTS.iter().filter(|w| w.earlier.is_some()) {
+            let _ = fs::remove_file(dir.join(w.file).with_extension("part"));
+        }
         Ok(Self {
             dir: Mutex::new(dir),
             verified: Mutex::new(None),
@@ -316,7 +320,7 @@ impl Models {
         let w = weight(id)?;
         let path = self.dir.lock().unwrap().join(w.file);
         release();
-        for file in [path.with_extension("part"), w.partial(&path), path] {
+        for file in [w.partial(&path), path] {
             if let Err(e) = fs::remove_file(file) {
                 if e.kind() != io::ErrorKind::NotFound {
                     return Err(message(e));
@@ -409,9 +413,6 @@ impl Models {
     ) -> Result<(), String> {
         let final_path = self.dir.lock().unwrap().join(w.file);
         let part = w.partial(&final_path);
-        if w.earlier.is_some() {
-            let _ = fs::remove_file(final_path.with_extension("part"));
-        }
         let mut offset = self.resume(w, &part, &final_path, cancel).await?;
         if offset == w.bytes {
             progress(offset, w.bytes);
@@ -750,6 +751,12 @@ mod tests {
         // Its unfinished download must not be continued with different bytes.
         assert_ne!(w.partial(&path), path.with_extension("part"));
         assert_eq!(WEIGHTS[0].partial(&path), path.with_extension("part"));
+        let w = WEIGHTS.iter().find(|w| w.earlier.is_some()).unwrap();
+        let path = dir.path().join(w.file);
+        fs::write(path.with_extension("part"), b"earlier").unwrap();
+        fs::write(w.partial(&path), b"current").unwrap();
+        Models::new(dir.path().into()).unwrap();
+        assert!(!path.with_extension("part").exists() && w.partial(&path).exists());
     }
 
     #[test]

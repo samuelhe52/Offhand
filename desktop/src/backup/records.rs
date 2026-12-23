@@ -23,8 +23,8 @@ fn filter_meta(meta: &mut Map<String, Value>) -> Result<(), String> {
             | "promptPresetId" | "promptPresetName" | "promptRuleId" | "promptSummary"
             | "styleSummary" | "presetId" | "presetName" | "action" | "error" | "failReason"
             | "failReasonCode" | "aiStatus" | "aiReason" | "aiSource" | "aiProvider"
-            | "aiModel" | "asrProvider" | "asrModel" | "rawText" | "originalText" | "language"
-            | "targetLanguage" => v.is_string(),
+            | "aiModel" | "asrProvider" | "asrModel" | "asrCorrectedText" | "rawText"
+            | "originalText" | "language" | "targetLanguage" => v.is_string(),
             "asrMs" | "llmMs" | "speechMs" | "audioDurationSec" | "asrDurationSec"
             | "manualEditedAt" => v
                 .as_f64()
