@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     LazyLock,
@@ -5,8 +6,8 @@ use std::sync::{
 
 use silero_vad_crs::SAMPLE_RATE as HZ;
 use transcribe_cpp::{
-    Backend, DeviceType, Error, Feature, Itn, Model, ModelOptions, Pnc, RunOptions, Session,
-    TimestampKind,
+    Backend, Device, DeviceType, Error, Feature, Itn, Model, ModelOptions, Pnc, RunOptions,
+    Session, TimestampKind, Transcript,
 };
 
 use crate::{audio::Clip, Config};
@@ -20,26 +21,26 @@ static BACKENDS: LazyLock<Result<(), String>> = LazyLock::new(|| {
     transcribe_cpp::init_backends_default().map_err(|e| e.to_string())
 });
 
-fn adapters() -> impl Iterator<Item = (String, i32)> {
+fn adapters() -> impl Iterator<Item = (String, Device)> {
     transcribe_cpp::devices().into_iter().filter_map(|d| {
         if !matches!(d.device_type, DeviceType::Gpu | DeviceType::Igpu) {
             return None;
         }
-        let index = i32::try_from(d.index?).ok()?;
-        let id = d.device_id.filter(|id| !id.is_empty()).unwrap_or_else(|| {
+        let id = d.device_id.clone().filter(|id| !id.is_empty());
+        let id = id.unwrap_or_else(|| {
             let name = if d.description.is_empty() {
-                d.name
+                &d.name
             } else {
-                d.description
+                &d.description
             };
             format!("{}:{name}", d.kind)
         });
-        Some((id, index))
+        Some((id, d))
     })
 }
 
 /// Persisted GPU choices. A missing adapter falls back to automatic selection;
-/// never persist a native registry index, which can change with driver updates.
+/// never persist a native device handle, which is only valid in this process.
 pub fn devices() -> Vec<String> {
     if BACKENDS.is_err() {
         return Vec::new();
@@ -53,23 +54,55 @@ fn target(config: &Config) -> ModelOptions {
         "gpu" if cfg!(windows) => Backend::Vulkan,
         _ => Backend::Auto,
     };
-    let gpu_device = if config.device.is_empty() {
-        0
+    let device = if config.device.is_empty() {
+        None
     } else {
         adapters()
             .find(|(id, _)| *id == config.device)
-            .map_or(0, |(_, index)| index)
+            .map(|(_, device)| device)
     };
     ModelOptions {
         backend,
-        gpu_device,
+        device,
+        no_mmap: detachable(&config.path),
+        ..ModelOptions::default()
     }
 }
 
-const CPU: ModelOptions = ModelOptions {
-    backend: Backend::Cpu,
-    gpu_device: 0,
-};
+fn cpu(config: &Config) -> ModelOptions {
+    ModelOptions {
+        backend: Backend::Cpu,
+        no_mmap: detachable(&config.path),
+        ..ModelOptions::default()
+    }
+}
+
+/// The engine reads weights from the model file for as long as it is loaded, and
+/// the system ends the app if that file vanishes. Copy the weights into memory
+/// when they are on another drive, which may be unplugged or go offline.
+fn detachable(model: &Path) -> bool {
+    volume(model).is_none_or(|v| Some(v) != volume(&std::env::temp_dir()))
+}
+
+#[cfg(unix)]
+fn volume(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| m.dev())
+}
+
+#[cfg(windows)]
+fn volume(path: &Path) -> Option<u8> {
+    use std::path::{Component, Prefix};
+    match path.components().next()? {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                Some(letter.to_ascii_uppercase())
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 pub(crate) enum Request<'a> {
     Preload,
@@ -87,7 +120,7 @@ pub(crate) struct Decoder {
 impl Decoder {
     fn open(config: &Config, target: &ModelOptions) -> transcribe_cpp::Result<Self> {
         let model = Model::load_with(&config.path, target)?;
-        let capabilities = model.capabilities();
+        let capabilities = model.capabilities()?;
         let session = model.session()?;
         let limit = window(
             capabilities.max_audio_ms,
@@ -139,7 +172,11 @@ impl Decoder {
             let mut gpu = !cpu_only;
             let attempt = (|| {
                 if cold {
-                    let options = if cpu_only { CPU } else { target(config) };
+                    let options = if cpu_only {
+                        cpu(config)
+                    } else {
+                        target(config)
+                    };
                     *slot = Some(Self::open(config, &options)?);
                     mark_loaded(true);
                 }
@@ -197,10 +234,29 @@ impl Decoder {
             if input.len() < minimum {
                 input.resize(minimum, 0.0);
             }
-            let decoded = self.session.run(&input, &self.options)?;
+            let decoded = heard(self.session.run(&input, &self.options))?;
             append(&mut output, decoded.text);
         }
         Ok(output)
+    }
+}
+
+/// The engine stops when one phrase keeps repeating, or when the text grows too long
+/// for the audio, and reports an error with the words so far. A retry would stop at
+/// the same place, so keep those words.
+fn heard(result: transcribe_cpp::Result<Transcript>) -> transcribe_cpp::Result<Transcript> {
+    match result {
+        Err(
+            Error::OutputRepetition {
+                partial: Some(partial),
+                ..
+            }
+            | Error::OutputTruncated {
+                partial: Some(partial),
+                ..
+            },
+        ) => Ok(*partial),
+        other => other,
     }
 }
 
@@ -283,6 +339,46 @@ mod tests {
         assert_eq!(language("zh", &locales).as_deref(), Some("zh-CN"));
         assert_eq!(language("ko", &locales), None);
         assert_eq!(language("auto", &locales), None);
+    }
+
+    #[test]
+    fn an_early_stop_keeps_the_words_before_it() {
+        let words = Transcript {
+            text: "Testing, testing.".into(),
+            ..Transcript::default()
+        };
+        let stopped = Error::OutputRepetition {
+            message: String::new(),
+            partial: Some(Box::new(words)),
+        };
+        assert_eq!(heard(Err(stopped)).unwrap().text, "Testing, testing.");
+        let words = Transcript {
+            text: "On and on".into(),
+            ..Transcript::default()
+        };
+        let cut = Error::OutputTruncated {
+            message: String::new(),
+            partial: Some(Box::new(words)),
+        };
+        assert_eq!(heard(Err(cut)).unwrap().text, "On and on");
+        let empty = Error::OutputRepetition {
+            message: String::new(),
+            partial: None,
+        };
+        assert!(heard(Err(empty)).is_err());
+        assert!(heard(Err(Error::Backend("lost".into()))).is_err());
+    }
+
+    #[test]
+    fn a_model_on_another_drive_is_copied_into_memory() {
+        let here = std::env::temp_dir();
+        assert!(!detachable(&here));
+        assert!(detachable(&here.join("missing.gguf")));
+        // The device file system stands in for an external drive.
+        #[cfg(unix)]
+        assert!(detachable(Path::new("/dev/null")));
+        #[cfg(windows)]
+        assert!(detachable(Path::new(r"\\server\models\a.gguf")));
     }
 
     #[test]

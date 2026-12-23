@@ -1,24 +1,43 @@
-use crate::{binding::Key, Shared, WindowsKey};
+use crate::{binding::Key, hook_lost, Shared, WindowsKey};
 use std::{
-    cell::RefCell,
-    io, ptr,
+    cell::{Cell, RefCell},
+    io, mem, ptr,
     sync::{
-        atomic::Ordering,
+        atomic::{AtomicU8, Ordering},
         mpsc::{self, SyncSender},
         Arc,
     },
     thread,
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 use windows_sys::Win32::{
-    System::LibraryLoader::GetModuleHandleW,
-    UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::*},
+    System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetTickCount},
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 // Low-level hook callbacks run on the installing thread. There is no process-wide
 // hook target that could outlive (or be overwritten by) a second Listener.
 thread_local! {
     static LISTENER: RefCell<Option<Arc<Shared>>> = const { RefCell::new(None) };
+    static LAST_KEY: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Hooks run newest first, and the release hook must stay behind the primary
+/// one. So the release thread reinstalls first, then the primary thread. The
+/// release hook ignores its input while it is temporarily in front.
+#[derive(Default)]
+pub(super) struct Refresh(AtomicU8);
+const SETTLED: u8 = 0;
+const RELEASES: u8 = 1;
+const PRIMARY: u8 = 2;
+
+impl Refresh {
+    fn is(&self, stage: u8) -> bool {
+        self.0.load(Ordering::Acquire) == stage
+    }
+    fn set(&self, stage: u8) {
+        self.0.store(stage, Ordering::Release);
+    }
 }
 
 const MODIFIERS: [u8; 8] = [0xa2, 0xa3, 0x5b, 0x5c, 0xa4, 0xa5, 0xa0, 0xa1];
@@ -74,6 +93,26 @@ fn distinguishes_letters_from_extended_and_modifier_keys() {
     assert_eq!(position(0xa3, 0x1d, true), Key::Modifier(2));
 }
 
+// An unassigned key that no program acts on.
+const MASK: u16 = 0xe8;
+
+fn mask_menu() {
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: MASK,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let keys = [key(0), key(KEYEVENTF_KEYUP)];
+    unsafe { SendInput(2, keys.as_ptr(), mem::size_of::<INPUT>() as i32) };
+}
+
 pub(super) type CopyTarget = usize;
 
 pub(super) fn copy_target() -> Option<CopyTarget> {
@@ -87,6 +126,9 @@ unsafe extern "system" fn keyboard<const RECOVERY: bool>(
     data: isize,
 ) -> isize {
     let down = matches!(message as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+    if !RECOVERY {
+        LAST_KEY.set(GetTickCount());
+    }
     if code == 0 && (!RECOVERY || !down) {
         let event = &*(data as *const KBDLLHOOKSTRUCT);
         let vk = event.vkCode as u8;
@@ -101,12 +143,22 @@ unsafe extern "system" fn keyboard<const RECOVERY: bool>(
             scan: event.scanCode,
             injected: event.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0,
             down,
+            time: event.time,
         };
-        if LISTENER.with_borrow(|s| {
-            s.as_ref().is_some_and(|s| {
-                s.lock().windows_key(input, RECOVERY, || GetForegroundWindow() as usize)
-            })
-        }) {
+        let (consumed, mask) = LISTENER.with_borrow(|s| {
+            let Some(s) = s.as_ref().filter(|s| !RECOVERY || s.refresh.is(SETTLED)) else {
+                return (false, false);
+            };
+            let mut state = s.lock();
+            let consumed =
+                state.windows_key(input, RECOVERY, || GetForegroundWindow() as usize);
+            (consumed, mem::take(&mut state.mask))
+        });
+        // The keys come back through this hook, so the state must be unlocked.
+        if mask {
+            mask_menu();
+        }
+        if consumed {
             return 1;
         }
     }
@@ -148,9 +200,9 @@ unsafe extern "system" fn mouse<const RECOVERY: bool>(
                 if LISTENER.with_borrow(|s| {
                     s.as_ref().is_some_and(|s| {
                         if RECOVERY {
-                            s.lock().recover_release(key)
+                            s.refresh.is(SETTLED) && s.lock().recover_release(key)
                         } else {
-                            s.lock().input(key, down, false)
+                            s.lock().windows_button(key, down)
                         }
                     })
                 }) {
@@ -203,53 +255,100 @@ pub(super) fn run(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
     });
 }
 
-fn pump<const RECOVERY: bool>(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
-    unsafe {
-        let module = GetModuleHandleW(ptr::null());
-        let keyboard_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard::<RECOVERY>), module, 0);
-        if keyboard_hook.is_null() {
-            let _ = ready.send(Err(failure()));
-            return;
-        }
-        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse::<RECOVERY>), module, 0);
-        if mouse_hook.is_null() {
-            let _ = ready.send(Err(failure()));
-        } else {
-            let timer = SetTimer(ptr::null_mut(), 0, 150, None);
-            if timer == 0 {
-                let _ = ready.send(Err(failure()));
-            } else {
-                LISTENER.set(Some(Arc::clone(shared)));
-                if !RECOVERY {
-                    for (i, &vk) in MODIFIERS.iter().enumerate() {
-                        if GetAsyncKeyState(vk.into()) < 0 {
-                            shared.lock().observe_modifier(1 << i);
-                        }
-                    }
-                }
-                let mut last = SystemTime::now();
-                let mut msg = MSG::default();
-                if ready.send(Ok(())).is_ok() {
-                    while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-                        if msg.message == WM_TIMER && msg.wParam == timer {
-                            let running = if RECOVERY {
-                                !shared.stopping.load(Ordering::Acquire)
-                            } else {
-                                shared.tick(&mut last, still_down)
-                            };
-                            if !running {
-                                break;
-                            }
-                        } else {
-                            DispatchMessageW(&msg);
-                        }
-                    }
-                }
-                KillTimer(ptr::null_mut(), timer);
-                LISTENER.set(None);
+struct Hooks([HHOOK; 2]);
+
+impl Hooks {
+    fn install<const RECOVERY: bool>() -> Option<Self> {
+        unsafe {
+            let module = GetModuleHandleW(ptr::null());
+            let keyboard =
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard::<RECOVERY>), module, 0);
+            if keyboard.is_null() {
+                return None;
             }
-            UnhookWindowsHookEx(mouse_hook);
+            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse::<RECOVERY>), module, 0);
+            if mouse.is_null() {
+                UnhookWindowsHookEx(keyboard);
+                return None;
+            }
+            Some(Self([keyboard, mouse]))
         }
-        UnhookWindowsHookEx(keyboard_hook);
     }
+}
+
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        for hook in self.0 {
+            unsafe { UnhookWindowsHookEx(hook) };
+        }
+    }
+}
+
+fn keyboard_hook_lost() -> bool {
+    let mut input = LASTINPUTINFO {
+        cbSize: mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let known = unsafe { GetLastInputInfo(&mut input) } != 0;
+    known && hook_lost(input.dwTime, LAST_KEY.get())
+}
+
+fn pump<const RECOVERY: bool>(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
+    let Some(mut hooks) = Hooks::install::<RECOVERY>() else {
+        let _ = ready.send(Err(failure()));
+        return;
+    };
+    let timer = unsafe { SetTimer(ptr::null_mut(), 0, 150, None) };
+    if timer == 0 {
+        let _ = ready.send(Err(failure()));
+        return;
+    }
+    LISTENER.set(Some(Arc::clone(shared)));
+    LAST_KEY.set(unsafe { GetTickCount() });
+    if !RECOVERY {
+        for (i, &vk) in MODIFIERS.iter().enumerate() {
+            if unsafe { GetAsyncKeyState(vk.into()) } < 0 {
+                shared.lock().observe_modifier(1 << i);
+            }
+        }
+    }
+    let mut last = SystemTime::now();
+    let mut refreshed = Instant::now();
+    let mut msg = MSG::default();
+    if ready.send(Ok(())).is_ok() {
+        while unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) } > 0 {
+            if msg.message != WM_TIMER || msg.wParam != timer {
+                unsafe { DispatchMessageW(&msg) };
+                continue;
+            }
+            let running = if RECOVERY {
+                !shared.stopping.load(Ordering::Acquire)
+            } else {
+                shared.tick(&mut last, still_down)
+            };
+            if !running {
+                break;
+            }
+            // Replacing the hooks between messages neither skips nor repeats a key.
+            if shared.refresh.is(if RECOVERY { RELEASES } else { PRIMARY }) {
+                match Hooks::install::<RECOVERY>() {
+                    Some(new) => hooks = new,
+                    // The new release hook would stay in front. Try again on the next tick.
+                    None if !RECOVERY => continue,
+                    None => {}
+                }
+                shared.refresh.set(if RECOVERY { PRIMARY } else { SETTLED });
+            } else if !RECOVERY
+                && shared.refresh.is(SETTLED)
+                && refreshed.elapsed() >= Duration::from_secs(60)
+                && keyboard_hook_lost()
+            {
+                refreshed = Instant::now();
+                shared.refresh.set(RELEASES);
+            }
+        }
+    }
+    unsafe { KillTimer(ptr::null_mut(), timer) };
+    LISTENER.set(None);
+    drop(hooks);
 }

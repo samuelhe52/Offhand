@@ -51,6 +51,8 @@ pub fn listen(bindings: Vec<Binding>, send: Sender<Event>) -> Result<Listener, S
     let shared = Arc::new(Shared {
         state: Mutex::new(State::new(rules, send)),
         stopping: AtomicBool::new(false),
+        #[cfg(windows)]
+        refresh: Default::default(),
     });
     let worker_state = Arc::clone(&shared);
     let (ready, startup) = mpsc::sync_channel(1);
@@ -120,6 +122,8 @@ impl Drop for Listener {
 struct Shared {
     state: Mutex<State>,
     stopping: AtomicBool,
+    #[cfg(windows)]
+    refresh: native::Refresh,
 }
 
 impl Shared {
@@ -184,6 +188,8 @@ struct Press {
     // A scanless Windows release still carries the layout's virtual key.
     #[cfg(any(windows, test))]
     vk: Option<u8>,
+    #[cfg(any(windows, test))]
+    time: Option<u32>,
     consumed: bool,
     missed: bool,
 }
@@ -196,10 +202,22 @@ struct WindowsKey {
     scan: u32,
     injected: bool,
     down: bool,
+    time: u32, // milliseconds, wrapping
+}
+
+/// Windows silently removes a hook whose callback was once too slow, usually
+/// after a stall or waking up. Input it never saw is the only evidence. Using
+/// just the mouse looks the same, but reinstalling a working hook costs nothing.
+#[cfg(any(windows, test))]
+fn hook_lost(last_input: u32, last_callback: u32) -> bool {
+    last_input.wrapping_sub(last_callback) as i32 > 5_000
 }
 
 #[cfg(any(windows, test))]
 impl WindowsKey {
+    // A held key repeats within a second even at the slowest setting.
+    const REPEAT_GAP: u32 = 1_500;
+
     // Remapped mouse buttons and programmable keys commonly use SendInput.
     fn dedicated(vk: u8) -> bool {
         matches!(vk, 0x7c..=0x87 | 0xa6 | 0xa7)
@@ -249,6 +267,10 @@ struct State {
     #[cfg(any(target_os = "macos", windows))]
     copy: Option<native::CopyTarget>,
     paused: bool,
+    // Set when an Alt or Win chord lost its main key: Windows must see some
+    // other key before the modifier goes up, or it opens a menu.
+    #[cfg(any(windows, test))]
+    mask: bool,
 }
 
 fn emit(send: &Sender<Event>, action: &str, edge: Edge) -> bool {
@@ -271,6 +293,8 @@ impl State {
             #[cfg(any(target_os = "macos", windows))]
             copy: None,
             paused: false,
+            #[cfg(any(windows, test))]
+            mask: false,
         }
     }
 
@@ -364,6 +388,8 @@ impl State {
                 key: Key::Modifier(bit),
                 #[cfg(any(windows, test))]
                 vk: None,
+                #[cfg(any(windows, test))]
+                time: None,
                 consumed: false,
                 missed: false,
             });
@@ -401,6 +427,7 @@ impl State {
             scan,
             injected,
             down,
+            time,
         } = event;
         if !WindowsKey::dedicated(vk) {
             if scan == 0x21d {
@@ -425,14 +452,34 @@ impl State {
         if !down {
             return self.input(key, false, false);
         }
+        // A lost release would make every later press look like a repeat.
+        if let Some(i) = self.down.iter().position(|p| p.key == key) {
+            let last = self.down[i].time.replace(time);
+            if last.is_some_and(|last| time.wrapping_sub(last) > WindowsKey::REPEAT_GAP) {
+                self.release(i, false);
+            }
+        }
         let copy = CopyKey::windows(vk, self.copy_id(), foreground);
         let next = self.down.len();
         let consumed = self.key_input(key, true, false, copy);
         // Save the VK only for a newly tracked press, never for a repeat.
         if let Some(press) = self.down.get_mut(next) {
             press.vk = Some(vk);
+            press.time = Some(time);
+            self.mask |= consumed
+                && !matches!(key, Key::Modifier(_))
+                && self.modifiers & (binding::ALT | binding::META) != 0;
         }
         consumed
+    }
+
+    #[cfg(any(windows, test))]
+    fn windows_button(&mut self, key: Key, down: bool) -> bool {
+        // Buttons never repeat, so a second press means the release was lost.
+        if down {
+            self.recover_release(key);
+        }
+        self.input(key, down, false)
     }
 
     fn input(&mut self, key: Key, down: bool, repeat: bool) -> bool {
@@ -467,6 +514,8 @@ impl State {
             key,
             #[cfg(any(windows, test))]
             vk: None,
+            #[cfg(any(windows, test))]
+            time: None,
             consumed,
             missed: false,
         });

@@ -5,6 +5,8 @@ use std::{
     ptr::{self, NonNull},
 };
 
+#[cfg(any(windows, test))]
+mod editable;
 mod paste;
 pub use paste::{insert, Delivery, DeliveryPermit, Destination, Insertion};
 
@@ -29,7 +31,7 @@ pub struct Target {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
     pub x: f64,
     pub y: f64,
@@ -40,7 +42,7 @@ pub struct Area {
 // Shared layout and flags: native/platform.h. Offsets are native text units,
 // not Rust byte indices. Negative offsets never index into text.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Info {
     start: i64,
     end: i64,
@@ -70,10 +72,6 @@ impl TextRead {
         }
     }
 }
-
-// A verified console host can paste by command without exposing a caret.
-#[cfg(any(windows, test))]
-const CONSOLE_NO_CARET: i64 = -3;
 
 #[derive(Default)]
 struct Fields {
@@ -107,6 +105,10 @@ extern "C" {
     fn si_area(area: *mut Area) -> bool;
     #[cfg(windows)]
     fn si_scale() -> f64;
+    #[cfg(windows)]
+    fn si_foreground() -> usize;
+    #[cfg(windows)]
+    fn si_raise(window: usize, editor: usize);
     #[cfg(target_os = "macos")]
     fn si_window_pointer(window: usize, x: *mut f64, y: *mut f64) -> bool;
     #[cfg(target_os = "macos")]
@@ -148,6 +150,18 @@ unsafe extern "C" fn si_field(output: *mut c_void, key: i32, text: *const u16, s
     } else {
         String::from_utf16_lossy(units)
     };
+    #[cfg(windows)]
+    if matches!(key, 3..=5) {
+        *field = plain(field);
+    }
+}
+
+// Windows controls separate lines with CR LF, or in Word and RichEdit a lone CR.
+#[cfg(any(windows, test))]
+fn plain(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\0', "")
 }
 
 struct Identity(NonNull<c_void>);
@@ -233,12 +247,11 @@ impl Info {
         if self.editable != 1 {
             return Some("The focused control is not an editable text field.");
         }
-        if (self.start, self.end) == (CONSOLE_NO_CARET, CONSOLE_NO_CARET) {
-            return None;
-        }
-        // None means text reads were disabled. Some("") on a nonempty range
-        // means a requested selection could not be read in full.
-        if self.start < 0
+        // Terminals, WeChat and many web editors never report a caret, so its
+        // absence is no reason to refuse. None means text reads were disabled.
+        // Some("") on a nonempty range means a requested selection could not be
+        // read in full.
+        if self.start < -1
             || self.end < self.start
             || (self.start != self.end && selection == Some(""))
         {
@@ -248,8 +261,15 @@ impl Info {
     }
 
     fn unchanged(self, selected: Option<&str>, now: Self, current: &str) -> bool {
+        // An editor may report its caret only after the first query, but once
+        // it reports a selection that was not there before, do not replace it.
+        let steady = if self.start < 0 && self.start == self.end {
+            now.start == now.end
+        } else {
+            (self.start, self.end) == (now.start, now.end)
+        };
         now.obstruction(selected.map(|_| current)).is_none()
-            && (self.start, self.end) == (now.start, now.end)
+            && steady
             && selected.is_none_or(|text| text == current)
     }
 
@@ -380,6 +400,18 @@ pub fn monitor_scale() -> f64 {
     unsafe { si_scale() }
 }
 
+#[cfg(windows)]
+pub fn foreground() -> usize {
+    unsafe { si_foreground() }
+}
+
+/// Lift the overlay above other topmost windows without activating it. If it
+/// has taken the foreground anyway, hand that back to the editor.
+#[cfg(windows)]
+pub fn raise(window: usize, editor: usize) {
+    unsafe { si_raise(window, editor) }
+}
+
 pub fn area() -> Option<Area> {
     let mut area = Area::default();
     unsafe { si_area(&mut area) }.then_some(area)
@@ -502,16 +534,49 @@ mod tests {
         assert!(original.obstruction(Some("")).is_some());
         assert!(!range(2, 2, 10).unchanged(Some(""), original, "cat"));
         assert!(range(-2, -2, 10).obstruction(None).is_some());
-        assert!(!range(-1, -1, 10).unchanged(None, range(-1, -1, 10), ""));
     }
 
     #[test]
-    fn console_without_caret_can_receive_a_command_but_cannot_confirm_it() {
-        let console = range(CONSOLE_NO_CARET, CONSOLE_NO_CARET, -1);
-        assert!(console.unchanged(None, console, ""));
-        assert!(!console.unchanged(None, range(-1, -1, -1), ""));
-        assert!(!console.unchanged(None, range(0, 0, -1), ""));
-        assert!(!console.confirms(range(1, 1, -1), 4));
+    fn an_editor_without_a_caret_accepts_a_paste_but_cannot_confirm_it() {
+        let hidden = range(-1, -1, -1);
+        assert!(hidden.unchanged(None, hidden, ""));
+        assert!(hidden.unchanged(Some(""), range(7, 7, -1), ""));
+        assert!(!hidden.unchanged(None, range(7, 9, -1), ""));
+        assert!(!hidden.unchanged(None, range(-2, -2, -1), ""));
+        assert!(!hidden.unchanged(
+            None,
+            Info {
+                editable: 0,
+                ..hidden
+            },
+            ""
+        ));
+        assert!(!range(7, 7, -1).unchanged(None, hidden, ""));
+        assert!(!hidden.confirms(range(1, 1, -1), 4));
+    }
+
+    #[test]
+    fn a_selection_at_an_unknown_position_is_replaced_only_if_it_was_there_before() {
+        let caret = range(-1, -1, -1);
+        let selection = range(-1, 0, -1);
+        // Without an original selection, recheck never reads the text of a new one.
+        assert!(!caret.unchanged(Some(""), selection, ""));
+        assert!(!caret.unchanged(None, selection, ""));
+        assert!(!range(7, 7, -1).unchanged(Some(""), selection, ""));
+
+        assert!(selection.unchanged(Some("cat"), selection, "cat"));
+        assert!(!selection.unchanged(Some("cat"), selection, "dog"));
+        assert!(!selection.unchanged(Some("cat"), caret, ""));
+        // With text reads disabled, it can only be compared by its presence.
+        assert!(selection.unchanged(None, selection, ""));
+        assert!(!selection.unchanged(None, caret, ""));
+        assert!(!selection.unchanged(None, range(-2, -2, -1), ""));
+        assert!(!selection.confirms(range(3, 3, -1), 4));
+    }
+
+    #[test]
+    fn context_uses_plain_line_breaks() {
+        assert_eq!(plain("a\r\nb\rc\nd\0"), "a\nb\nc\nd");
     }
 
     #[test]

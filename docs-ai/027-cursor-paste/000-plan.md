@@ -13,3 +13,7 @@ Use [VoiceInk’s macOS approach](https://github.com/Beingpax/VoiceInk/tree/7d45
 Copy before checking permission, even for typing methods. Keep the full transcript on failure or uncertainty. Restore only on success if the user opted in and no new copy intervened. Keep saved preferences, but default restoration off for new profiles. Windows keeps its existing paste commands.
 
 Exercise focus changes, cancellation, denied access, early and late reads, restoration with rich content, competing copies and the four delivery methods. Check both feedback settings with History off.
+
+## Amendments
+
+- Updated 2026-12-24: which Windows editors accept a paste — see [002-windows-editors.md](002-windows-editors.md)

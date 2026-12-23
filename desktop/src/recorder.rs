@@ -588,6 +588,9 @@ impl<H: Host> Driver<H> {
                 if let Err(e) = self.core.models.ready_for_capture(&request.prefs) {
                     return self.fault(e);
                 }
+                if let Some(lease) = &request.lease {
+                    drop(crate::models::preload_turn(&self.core, lease, &request.prefs));
+                }
                 self.opening = Arc::default();
                 self.phase = Phase::Opening(hold);
                 self.host.present(Update::Preparing);

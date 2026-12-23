@@ -193,10 +193,9 @@ fn can_preload(p: &Preferences, id: &str) -> bool {
     p.work_mode == "local" && p.model == id && p.idle != Some(0)
 }
 
-pub(super) fn preload(
-    state: &crate::State,
-    id: &str,
-) -> Result<tauri::async_runtime::JoinHandle<Result<(), String>>, String> {
+type Loading = tauri::async_runtime::JoinHandle<Result<(), String>>;
+
+pub(super) fn preload(state: &crate::State, id: &str) -> Result<Loading, String> {
     let _starting = state
         .maintenance
         .try_read()
@@ -212,6 +211,24 @@ pub(super) fn preload(
     if !can_preload(&prefs, id) {
         return Err("Preload is disabled for this model".into());
     }
+    warm(core, ticket, prefs)
+}
+
+/// Load while the person is still speaking. Callers can drop the result:
+/// recognition repeats a failed load and reports the error itself.
+pub(super) fn preload_turn(
+    core: &Arc<crate::Core>,
+    lease: &sayit_speech::Lease,
+    prefs: &Preferences,
+) -> Result<Loading, String> {
+    warm(core.clone(), lease.begin_preload(), prefs.clone())
+}
+
+fn warm(
+    core: Arc<crate::Core>,
+    ticket: sayit_speech::Preload,
+    prefs: Preferences,
+) -> Result<Loading, String> {
     // A warmup reads model files, not History. Keep moves and deletion out,
     // but let replay queue behind this same decoder instead of rejecting it.
     let files = core
@@ -682,6 +699,23 @@ mod tests {
             .preload(ticket, &weights.config(&prefs).unwrap())
             .unwrap();
         assert_eq!(core.engine.loaded().as_ref(), Some(&prefs.model));
+    }
+
+    #[tokio::test]
+    async fn a_failed_turn_preload_leaves_the_error_to_recognition() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Arc::new(crate::Core {
+            store: crate::store::Store::open(dir.path()).unwrap(),
+            models: Models::new(dir.path().join("models")).unwrap(),
+            engine: sayit_speech::Engine::new(),
+        });
+        let prefs = Preferences::default();
+        let lease = core.engine.hold();
+        let early = preload_turn(&core, &lease, &prefs).unwrap().await.unwrap();
+        assert_eq!(early.unwrap_err(), core.models.config(&prefs).unwrap_err());
+        assert_eq!(core.engine.loaded(), None);
+        // The files are free again for a download or a move.
+        assert!(core.models.warming.try_write().is_ok());
     }
 
     #[test]

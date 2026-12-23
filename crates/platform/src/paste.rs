@@ -18,6 +18,7 @@ pub enum Destination<'a> {
 pub enum Insertion {
     Confirmed,
     // An early clipboard read or lossy remote typing: no notice, no restore.
+    // On Windows, a paste into an editor that cannot show the result.
     Quiet,
     Unconfirmed,
     Blocked,
@@ -34,7 +35,7 @@ extern "C" {
     fn si_publish(text: *const u8, size: usize, protect: bool, gate: *const c_void) -> *mut c_void;
     fn si_finish(paste: *mut c_void, restore: bool) -> bool;
     #[cfg(windows)]
-    fn si_dispatch(paste: *const c_void, identity: *const c_void, gate: *const c_void) -> bool;
+    fn si_dispatch(paste: *const c_void, identity: *const c_void, gate: *const c_void) -> i32;
 }
 
 // Native code borrows the closure synchronously, sometimes on the main queue.
@@ -125,7 +126,11 @@ pub fn insert(
         #[cfg(windows)]
         Destination::Editor(target) => send_windows(&paste, target, text, permit),
     };
-    paste.restore = protect && result.outcome == Insertion::Confirmed && permit.active();
+    // Windows reports no clipboard reads. As in v0.2.7, half a second is enough.
+    paste.restore = protect
+        && permit.active()
+        && (result.outcome == Insertion::Confirmed
+            || cfg!(windows) && result.outcome == Insertion::Quiet);
     #[cfg(target_os = "macos")]
     if result.outcome == Insertion::Unconfirmed {
         result.late = Some(paste);
@@ -274,6 +279,24 @@ mod mac {
     }
 }
 
+/// The outcome of si_dispatch, unless the control can still show it.
+#[cfg(any(windows, test))]
+fn settled(sent: i32) -> Option<Insertion> {
+    match sent {
+        1 => None,
+        // A stalled app may paste once it recovers, so it needs this clipboard.
+        2 => Some(Insertion::Unconfirmed),
+        _ => Some(Insertion::Blocked),
+    }
+}
+
+#[test]
+fn a_paste_into_a_stalled_windows_app_is_unconfirmed_not_quiet() {
+    assert_eq!(settled(0), Some(Insertion::Blocked));
+    assert_eq!(settled(1), None);
+    assert_eq!(settled(2), Some(Insertion::Unconfirmed));
+}
+
 #[cfg(windows)]
 fn send_windows(
     paste: &Clipboard,
@@ -291,29 +314,39 @@ fn send_windows(
         return Blocked;
     };
     let gate: &Gate = &|| permit.claim();
-    if !unsafe {
+    let sent = unsafe {
         si_dispatch(
             paste.raw.as_ptr(),
             target.identity.0.as_ptr(),
             ptr::from_ref(&gate).cast(),
         )
-    } {
-        return Blocked;
+    };
+    if let Some(outcome) = settled(sent) {
+        return outcome;
     }
     let deadline = Instant::now() + Duration::from_millis(500);
     let units = insertion_units(text, before);
+    let mut untouched = false;
     for delay in [25, 50, 100, 150] {
         if before.start < 0 || Instant::now() >= deadline {
             break;
         }
         thread::sleep(Duration::from_millis(delay));
         let Some(after) = capture(Some(&target.identity), target.read.flags() & LEFT) else {
+            untouched = false;
             break;
         };
         if before.confirms(after.info, units) && matching_tail(text, &after.fields.before) {
             return Confirmed;
         }
+        untouched = after.info == before;
     }
     thread::sleep(deadline.saturating_duration_since(Instant::now()));
-    Unconfirmed
+    // Editors indent, autocorrect and count characters their own way. Only a
+    // control that still looks exactly as it did suggests a dropped paste.
+    if untouched {
+        Unconfirmed
+    } else {
+        Quiet
+    }
 }

@@ -64,7 +64,7 @@
         const {left,top,right,bottom}=el.getBoundingClientRect()
         return [left,top,right,bottom]
       })
-      try { previous=await invoke<boolean>('overlay_hit',{rects,previous}) }
+      try { previous=await invoke<boolean>('overlay_hit',{rects,ratio:devicePixelRatio,previous}) }
       catch { previous=undefined }
       if(active)timer=window.setTimeout(track,32)
     }
