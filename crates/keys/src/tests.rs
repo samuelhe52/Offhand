@@ -30,6 +30,7 @@ fn expect(rx: &Receiver<Event>, events: &[(&str, Edge)]) {
 const LEFT_CTRL: Key = Key::Modifier(1);
 const RIGHT_CTRL: Key = Key::Modifier(2);
 const LEFT_META: Key = Key::Modifier(4);
+const LEFT_ALT: Key = Key::Modifier(16);
 const RIGHT_ALT: Key = Key::Modifier(32);
 const K: Key = Key::Keyboard(if cfg!(target_os = "macos") { 40 } else { 0x4b });
 const F4: Key = Key::Keyboard(if cfg!(target_os = "macos") { 118 } else { 0x73 });
@@ -437,6 +438,7 @@ fn only_paired_windows_synthetic_releases_finish_a_hold() {
                 scan: 0x25,
                 injected: false,
                 down: true,
+                time: 0,
             };
             let synthetic = WindowsKey {
                 key: if scan == 0 { C } else { K },
@@ -469,6 +471,7 @@ fn a_synthetic_modifier_release_cannot_fire_a_tap() {
         scan: 0x38,
         injected: false,
         down: true,
+        time: 0,
     };
     s.windows_key(key, false, || 0);
     s.windows_key(WindowsKey { down: false, injected: true, ..key }, false, || 0);
@@ -476,6 +479,72 @@ fn a_synthetic_modifier_release_cannot_fire_a_tap() {
     s.windows_key(key, false, || 0);
     s.windows_key(WindowsKey { down: false, ..key }, false, || 0);
     expect(&rx, &[("toggle", Edge::Down)]);
+}
+
+#[test]
+fn a_press_after_a_lost_release_is_not_mistaken_for_a_repeat() {
+    let (mut s, rx) = setup(vec![
+        bind("toggle", "F4", false),
+        bind("hold", "XButton2", true),
+    ]);
+    let key = |time| WindowsKey {
+        key: F4,
+        vk: 0x73,
+        scan: 0x3e,
+        injected: false,
+        down: true,
+        time,
+    };
+    let start = u32::MAX - 600; // the tick count wraps every 49 days
+    assert!(s.windows_key(key(start), false, || 0));
+    for repeat in [1_000, 1_033, 2_500] {
+        assert!(s.windows_key(key(start.wrapping_add(repeat)), false, || 0));
+    }
+    expect(&rx, &[("toggle", Edge::Down)]);
+    assert!(s.windows_key(key(start.wrapping_add(4_001)), false, || 0));
+    expect(&rx, &[("toggle", Edge::Down)]);
+
+    let side = Key::Mouse(4);
+    assert!(s.windows_button(side, true));
+    assert!(s.windows_button(side, true));
+    assert!(s.windows_button(side, false));
+    let turn = [("hold", Edge::Down), ("hold", Edge::Up)];
+    expect(&rx, &[turn, turn].concat());
+}
+
+#[test]
+fn a_swallowed_alt_or_win_chord_is_masked_once() {
+    let (mut s, _rx) = setup(vec![
+        bind("toggle", "Alt+Shift+KeyK", false),
+        bind("ask", "Control+Shift+KeyK", false),
+    ]);
+    let k = |down| WindowsKey {
+        key: K,
+        vk: b'K',
+        scan: 0x25,
+        injected: false,
+        down,
+        time: 0,
+    };
+    s.input(Key::Modifier(64), true, false);
+    s.input(LEFT_ALT, true, false);
+    assert!(s.windows_key(k(true), false, || 0));
+    assert!(std::mem::take(&mut s.mask));
+    assert!(s.windows_key(k(true), false, || 0));
+    assert!(s.windows_key(k(false), false, || 0));
+    s.input(LEFT_ALT, false, false);
+    s.input(LEFT_CTRL, true, false);
+    assert!(s.windows_key(k(true), false, || 0));
+    assert!(!s.mask);
+}
+
+#[test]
+fn a_hook_is_lost_only_when_input_outlives_it() {
+    assert!(!hook_lost(10_000, 10_000));
+    assert!(!hook_lost(15_000, 10_000));
+    assert!(hook_lost(15_001, 10_000));
+    assert!(!hook_lost(10_000, 90_000)); // the hook ran after the reported input
+    assert!(hook_lost(4_000, u32::MAX - 2_000));
 }
 
 #[test]
