@@ -26,8 +26,11 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
             // On APFS this shares the blocks, so a model takes no extra space. A
             // partial copy must not look finished after a crash.
             let staged = to.join(".copying");
-            fs::copy(entry.path(), &staged)?;
-            fs::rename(staged, target)?;
+            let copied = fs::copy(entry.path(), &staged).and_then(|_| fs::rename(&staged, target));
+            if copied.is_err() {
+                let _ = fs::remove_file(&staged);
+            }
+            copied?;
         }
     }
     Ok(())
@@ -83,12 +86,6 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     fs::create_dir_all(dir).map_err(message)?;
-    // Without its files the profile still works: a model can be downloaded again.
-    for name in ["Restored recordings", "models"] {
-        if let Err(e) = copy_folder(&old.join(name), &dir.join(name)) {
-            eprintln!("{name} could not be copied: {e}");
-        }
-    }
     // The old app may be running. This reads one consistent state, including changes
     // that are still in its write-ahead log.
     let staged = dir.join("profile.copying");
@@ -110,6 +107,13 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
     let access = fs::metadata(&source).map_err(message)?.permissions();
     fs::set_permissions(&staged, access).map_err(message)?;
     rename_locations(&staged, &old)?;
+    // Without these files the profile still works: a model can be downloaded again.
+    // They come second, so that a large model cannot take the space the profile needs.
+    for name in ["Restored recordings", "models"] {
+        if let Err(e) = copy_folder(&old.join(name), &dir.join(name)) {
+            eprintln!("{name} could not be copied: {e}");
+        }
+    }
     // The profile goes last: until it exists, the next launch starts the copy again.
     fs::rename(&staged, &target).map_err(message)?;
     Ok(true)
@@ -119,6 +123,21 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::store::Store;
+
+    #[test]
+    fn a_model_that_cannot_be_copied_does_not_stop_the_profile() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join(PREVIOUS);
+        let new = root.path().join("io.github.samuelhe52.offhand");
+        drop(Store::open(&old).unwrap());
+        fs::create_dir_all(old.join("models")).unwrap();
+        fs::write(old.join("models/a.gguf"), b"weights").unwrap();
+        // A folder with the temporary name makes the copy fail.
+        fs::create_dir_all(new.join("models/.copying")).unwrap();
+        assert!(previous_profile(&new).unwrap());
+        assert!(new.join(PROFILE).is_file());
+        assert!(!new.join("models/a.gguf").exists());
+    }
 
     #[test]
     fn the_first_launch_copies_the_old_profile_and_leaves_it_alone() {

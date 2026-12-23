@@ -44,10 +44,10 @@ Start with SenseVoice Small. Move to a larger model if it mishears you.
 | --- | --- | --- | --- |
 | SenseVoice Small | 253 MB | Chinese, Cantonese, English, Japanese, Korean | Everyday use, very quick |
 | Parakeet Unified EN | 477 MB | English | English only, quick and accurate |
-| Nemotron 3.5 ASR | 496 MB | 32 | The most languages |
-| Qwen3-ASR 0.6B | 850 MB | More than 30 | Many languages in a small model |
+| Nemotron 3.5 ASR | 496 MB | 28 | Languages the others lack, such as Ukrainian and Croatian |
+| Qwen3-ASR 0.6B | 850 MB | 30 | Many languages in a small model |
 | Fun-ASR Nano | 891 MB | Chinese, English, Japanese | Chinese, quick and accurate |
-| Qwen3-ASR 1.7B | 1.3 or 1.5 GB | More than 30 | The best accuracy, but slower |
+| Qwen3-ASR 1.7B | 1.3 or 1.5 GB | 30 | The best accuracy, but slower |
 
 A model starts loading the moment you start talking. Under **Advanced** you can choose how long it stays in memory afterwards.
 

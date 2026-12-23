@@ -41,7 +41,7 @@ Most dictations are short, and there the difference is 16 ms. MLX peaked at 1,75
 
 A trial on a copy of a real 0.3.0 profile (512 History entries, one 891 MB model) took about 3 seconds and left the old folder unchanged. Saved locations that name the old app are changed during the copy, so scheduled WebDAV backups continue in a new folder on the same server. Earlier backups stay in the old folder and are not listed; download one and open it instead.
 
-macOS treats Offhand as a new app, so its permissions start empty. Home shows what is missing, and also warns while SayIt Local is open, because both apps would insert the same dictation. Both notices can go once nobody upgrades from 0.3.0, together with `adopt.rs`.
+macOS treats Offhand as a new app, so its permissions start empty. Home shows what is missing, and on macOS also warns while SayIt Local is open, because both apps would insert the same dictation. Both notices can go once nobody upgrades from 0.3.0, together with `adopt.rs`.
 
 Anyone who used the "Chinese to English" preset now gets Clean, which never translates. Voice translate replaces it, but needs its own shortcut.
 
