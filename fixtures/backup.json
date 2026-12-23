@@ -1,14 +1,13 @@
 {
-  "kind": "full", "formatVersion": 1, "appVersion": "0.2.7", "exportedAt": "2026-12-01T00:00:00Z",
+  "kind": "full", "formatVersion": 1, "appVersion": "0.3.0", "exportedAt": "2026-12-01T00:00:00Z",
   "scope": {"includeHistory": true, "includeAudio": true},
   "appSettings": {
-    "workMode": "local", "localAsr.modelId": "sensevoice-small-gguf", "localAsr.unloadIdleMinutes": 30,
-    "aiMinDurationSec": 3, "aiEnabled": true, "ui.language": "en", "selectedMic": "legacy-browser-handle",
-    "asrCorrectionConsentVersion": "1", "shortcutHandsFree": "MetaRight", "shortcutPTT": "ControlRight",
+    "workMode": "local", "localAsr.modelId": "sensevoice-small-gguf", "localAsr.unloadIdleSeconds": 1800,
+    "aiMinDurationSec": 3, "aiEnabled": true, "ui.language": "en", "selectedMic": "other-input",
+    "shortcutHandsFree": "MetaRight", "shortcutPTT": "ControlRight",
     "textReplacements": [{"id":"r1","from":"say it","to":"SayIt","enabled":true}],
     "customHotwordThemes": [{"id":"g1","name":"Work","words":["SayIt"]}], "customThemeActive": {"g1":true}
   },
   "promptPresets": [{"id":"p1","name":"Notes","systemPrompt":"Keep names and abbreviations."}], "appPromptRules": [],
-  "history": [{"id":"example-01","timestamp":1796083200000,"asrText":"会议记录。","llmText":"会议记录。","asrMs":730,"llmMs":210,"audioFilePath":"C:\\example\\zh.wav","durationSec":3.05,"charCount":5,"favorite":true,"workMode":"server","asrCorrectionId":"c-example-01"}],
-  "manualCorrections": [], "feedbackQueue": []
+  "history": [{"id":"example-01","timestamp":1796083200000,"asrText":"会议记录。","llmText":"会议记录。","asrMs":730,"llmMs":210,"audioFilePath":"audio/zh.wav","durationSec":3.05,"charCount":5,"favorite":true,"workMode":"local"}]
 }

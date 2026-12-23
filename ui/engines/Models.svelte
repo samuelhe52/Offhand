@@ -33,7 +33,7 @@
   function name(model:Model){return l(`localModel.${ratings[model.id][0]}.name`)}
   function sourceName(value:string){return value==='HuggingFace Mirror'?l('local.source.mirror'):value}
   function size(mb:number){return mb>=1024?`${(mb/1024).toFixed(1)} GB`:`${Math.round(mb)} MB`}
-  function link(file:string,from:string){return `https://${from==='HuggingFace Mirror'?'hf-mirror.com':'huggingface.co'}/cswk/sayit-asr-gguf/resolve/main/${file}`}
+  function link(model:Model,from:string){return `https://${from==='HuggingFace Mirror'?'hf-mirror.com':'huggingface.co'}/${model.repo}/resolve/${model.revision}/${model.file}`}
   function openFolder(){void invoke('model_folder',{action:'open'}).catch(app.error)}
   async function load(model:Model,action:'load'|'unload'|'select') {
     working=model.id;loading=true
@@ -120,7 +120,7 @@
   {#each ['local.offlineStep1','local.offlineStep2','local.offlineStep3'] as step}<small>{l(step)}</small>{/each}
   {#each app.models as model (model.id)}
     <div class="row file"><div><div class="actions">{name(model)}<button class="icon" title={l('local.openModelFolder')} aria-label={l('local.openModelFolderAria',{name:name(model)})} onclick={openFolder}><FolderOpen size={14}/></button></div><small>{model.file}</small></div>
-      <div>{#each sources as from}<div class="actions end"><button class="link" onclick={()=>openLink(link(model.file,from))}>{sourceName(from)}</button><button class="icon" title={l('common.copyLink')} aria-label={l('common.copyLinkAria',{label:from})} onclick={()=>app.copy(link(model.file,from))}><Copy size={13}/></button></div>{/each}</div>
+      <div>{#each sources as from}<div class="actions end"><button class="link" onclick={()=>openLink(link(model,from))}>{sourceName(from)}</button><button class="icon" title={l('common.copyLink')} aria-label={l('common.copyLinkAria',{label:from})} onclick={()=>app.copy(link(model,from))}><Copy size={13}/></button></div>{/each}</div>
     </div>
   {/each}
   <div class="actions end"><button onclick={()=>guide.close()}>{l('local.reload')}</button></div>

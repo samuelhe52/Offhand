@@ -8,13 +8,12 @@ const INSERTION: Duration = Duration::from_secs(15);
 
 pub fn timeout(samples: usize, mode: &str) -> Duration {
     let half = samples.div_ceil(32) as u64;
-    let base = 15_000 + half.min(30_000);
-    Duration::from_millis(match mode {
-        "local" => base
+    Duration::from_millis(if mode == "cloud_api" {
+        (30_000 + half).min(90_000)
+    } else {
+        (15_000 + half.min(30_000))
             .max(15_000 + samples.div_ceil(40) as u64)
-            .clamp(30_000, 180_000),
-        "cloud_api" => (30_000 + half).min(90_000),
-        _ => base,
+            .clamp(30_000, 180_000)
     })
 }
 
@@ -197,6 +196,5 @@ mod tests {
         assert_eq!(timeout(16_000 * 60, "local"), Duration::from_secs(45));
         assert_eq!(timeout(16_000 * 300, "local"), Duration::from_secs(135));
         assert_eq!(timeout(16_000 * 300, "cloud_api"), Duration::from_secs(90));
-        assert_eq!(timeout(16_000 * 300, "server"), Duration::from_secs(45));
     }
 }

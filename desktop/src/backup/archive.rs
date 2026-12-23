@@ -1,4 +1,4 @@
-use super::{message, FOLDER_PREFIX, INVALID, MAX_JSON, MAX_ZIP};
+use super::{message, FOLDER_PREFIX, INVALID, MAX_JSON, MAX_ZIP, ORIGINAL};
 use crate::store::{now, INSERT_AUDIO};
 use rusqlite::{params, Connection};
 use serde_json::Value;
@@ -29,7 +29,12 @@ pub(super) fn safe_name(name: &str) -> bool {
 }
 
 fn safe_leaf(name: &str) -> bool {
-    let upper = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let upper = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
     !name.is_empty()
         && !name.ends_with(['.', ' '])
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
@@ -73,7 +78,7 @@ impl Recordings {
     }
 
     pub fn link(&mut self, id: &str, path: &str) -> Result<bool, String> {
-        // A legacy path is only a lookup key in this archive. Never touch it.
+        // The path is only a lookup key in this archive. Never open it.
         let name = path.rsplit(['/', '\\']).next().unwrap_or("");
         let Some(clip) = self.clips.get_mut(name) else {
             return Ok(false);
@@ -156,15 +161,37 @@ fn decode(bytes: &[u8]) -> Result<Value, String> {
         .map_err(|_| INVALID.into())
 }
 
+// The original SayIt (0.2.x) used the same envelope around different settings.
+fn reject_original(data: &Value) -> Result<(), String> {
+    data["appVersion"]
+        .as_str()
+        .and_then(|v| semver::Version::parse(v).ok())
+        .is_none_or(|v| v >= semver::Version::new(0, 3, 0))
+        .then_some(())
+        .ok_or_else(|| ORIGINAL.into())
+}
+
 pub(super) fn read(mut file: File, zip: bool) -> Result<(Value, Recordings), String> {
     let mut bytes = Vec::new();
     if !zip {
         file.read_to_end(&mut bytes).map_err(message)?;
-        return Ok((decode(&bytes)?, Recordings::default()));
+        let data = decode(&bytes)?;
+        reject_original(&data)?;
+        return Ok((data, Recordings::default()));
     }
     let mut archive = ZipArchive::new(file).map_err(|_| INVALID)?;
     if archive.len() > 200_002 {
         return Err(INVALID.into());
+    }
+    // Name the real problem before judging the other files: the original app also
+    // packed stray files that would make its archives look damaged.
+    if let Ok(mut manifest) = archive.by_name("backup.json") {
+        let length = manifest.size();
+        if length <= MAX_JSON && consume(&mut manifest, length, &mut bytes).is_ok() {
+            if let Ok(data) = decode(&bytes) {
+                reject_original(&data)?;
+            }
+        }
     }
     let mut data = None;
     let mut folded = HashSet::new();
@@ -200,16 +227,7 @@ pub(super) fn read(mut file: File, zip: bool) -> Result<(Value, Recordings), Str
         }
         let key = name.strip_prefix("audio/").ok_or(INVALID)?;
         if !safe_name(key) {
-            // v0.2.7 packed regular files such as Finder and Explorer metadata.
-            // Verify their CRC but never extract them or create playback links.
-            let ext = key.rsplit_once('.').map_or("", |(_, ext)| ext);
-            if !safe_leaf(key) || matches!(ext.to_ascii_lowercase().as_str(),
-                "wav" | "exe" | "com" | "bat" | "cmd" | "msi" | "dll" | "lnk" | "scr" | "ps1" | "sh" | "command")
-            {
-                return Err(INVALID.into());
-            }
-            consume(&mut member, length, &mut std::io::sink())?;
-            continue;
+            return Err(INVALID.into());
         }
         bytes.clear();
         consume(&mut member, length, &mut bytes)?;

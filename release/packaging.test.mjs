@@ -5,19 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import * as policy from './packaging.mjs';
 
-test('a stale desktop crate cannot be packaged as a new Tauri version', () => {
-  const packages = [{ name: 'sayit-input', version: '0.3.1' }, { name: 'sayit-desktop', version: '0.3.0' }];
-  assert.throws(() => policy.packageVersion('0.3.1', packages), /desktop\/Cargo.toml/);
-  assert.equal(policy.packageVersion('0.3.0', packages), '0.3.0');
-});
-
-test('tagged Mac builds require a signing identity; debug ignores configured credentials', () => {
-  for (const invalid of [undefined, '', '   ', '-', ' - ']) {
-    assert.throws(() => policy.macSigningIdentity(false, invalid), /APPLE_SIGNING_IDENTITY/);
-  }
-  assert.equal(policy.macSigningIdentity(true, 'Developer ID Application: Example'), '-');
-});
-
 test('an intact ad hoc signature fails the Developer ID requirement', { skip: process.platform !== 'darwin' }, t => {
   mkdirSync('.local', { recursive: true });
   const root = mkdtempSync(join(process.cwd(), '.local', 'adhoc-'));

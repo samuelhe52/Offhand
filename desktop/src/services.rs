@@ -4,57 +4,14 @@ use crate::{
     store::{message, read_pcm},
     State,
 };
-use sayit_routes::{files, managed, writing, Model, Profile, ServerRequest, Stop};
+use sayit_routes::{files, writing, Model, Profile};
 use serde_json::{json, Value};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::WebviewWindow;
 
-fn use_custom(prefs: &Preferences, available: bool) -> bool {
-    prefs.ai_enabled
-        && !available
-        && prefs.text("server.aiSource", "managed") == "managed"
-        && policy::ai(prefs, "").is_some()
-}
-
-#[test]
-fn unavailable_managed_ai_does_not_switch_a_disabled_destination() {
-    let mut p = Preferences::default();
-    p.extra.insert("cloudAi.activeProfileId".into(), json!("a"));
-    p.extra.insert("cloudAi.profiles".into(),json!([{"id":"a","provider":"openai_compat","model":"test","apiUrl":"https://example.com/v1","apiKey":"test"}]));
-    p.ai_enabled = true;
-    assert!(use_custom(&p, false));
-    p.ai_enabled = false;
-    assert!(!use_custom(&p, false));
-}
-
-pub fn availability(
-    app: &AppHandle,
-    snapshot: &Preferences,
-    available: bool,
-) -> Result<(), String> {
-    let state = app.state::<State>();
-    let _guard = state.settings_lock.lock().unwrap();
-    let prefs = state.core.store.prefs()?;
-    if prefs.work_mode != "server"
-        || prefs.text("server.url", "") != snapshot.text("server.url", "")
-    {
-        return Ok(());
-    }
-    let switch = snapshot.ai_enabled && use_custom(&prefs, available);
-    if !switch && prefs.extra.get("server.aiAvailable") == Some(&Value::Bool(available)) {
-        return Ok(());
-    }
-    let mut next = prefs.clone();
-    if switch {
-        next.extra.insert("server.aiSource".into(), "custom".into());
-    }
-    next.extra
-        .insert("server.aiAvailable".into(), available.into());
-    crate::save(app, &prefs, &next)
-}
 #[tauri::command]
 pub fn active_model(
     window: WebviewWindow,
@@ -183,11 +140,9 @@ async fn profile_check_sends_the_configured_language_not_the_clip_language() {
 #[tauri::command]
 pub async fn test_service(
     window: WebviewWindow,
-    app: AppHandle,
     state: tauri::State<'_, State>,
     kind: String,
     profile_id: Option<String>,
-    url: Option<String>,
     language: Option<String>,
 ) -> Result<Value, String> {
     main_only(&window)?;
@@ -205,28 +160,12 @@ pub async fn test_service(
     let lang = language.as_deref().unwrap_or("en");
     let start = Instant::now();
     let result = |text: String, model: String, route: String| json!({"elapsedMs":start.elapsed().as_millis(),"text":text,"model":model,"route":route});
-    let url = url.as_deref().unwrap_or_default();
     let id = profile_id.as_deref().unwrap_or_default();
     if kind == "ai" {
         let ai = policy::configured(policy::service(&p, "cloudAi.profiles", id)?)
             .ok_or("Complete the AI service settings first. / 请先补全 AI 服务设置。")?;
         let text = writing::generate(&ai, "Reply only with OK.", "Connection test", None).await?;
         return Ok(result(text, ai.model, ai.provider));
-    }
-    if kind == "server" {
-        let ready = managed::probe(url).await?;
-        if ready["asr"] != true {
-            return Err("Speech recognition unavailable".into());
-        }
-        let enabled = ready["llm"] == true;
-        if url == p.text("server.url", "") {
-            availability(&app, &p, enabled)?;
-        }
-        return Ok(result(
-            "OK".into(),
-            if enabled { "asr+llm" } else { "asr" }.into(),
-            "server".into(),
-        ));
     }
     let pcm = read_pcm(if lang == "zh" {
         include_bytes!("../../fixtures/zh.wav")
@@ -256,30 +195,6 @@ pub async fn test_service(
                 })?;
             let r = recognize_sample(&p, profile, &pcm).await?;
             Ok(result(r.text, r.model, r.route))
-        }
-        "trial" => {
-            let req = ServerRequest {
-                url: url.into(),
-                device_id: core.device_id()?,
-                app_version: env!("CARGO_PKG_VERSION").into(),
-                source: "history_reprocess".into(),
-                language: p.text("server.language", "auto").into(),
-                disable_ai: true,
-                ..Default::default()
-            };
-            let (audio, rx) = tokio::sync::mpsc::unbounded_channel();
-            let (tx, stop) = tokio::sync::oneshot::channel();
-            let _ = audio.send(pcm);
-            drop(audio);
-            let _ = tx.send(Stop {
-                disable_ai: true,
-                hold_ms: None,
-            });
-            let r = managed::transcribe(req, rx, stop, Arc::new(|_| {})).await?;
-            if url == p.text("server.url", "") {
-                availability(&app, &p, r.ai_available)?;
-            }
-            Ok(result(r.raw, r.model, "server".into()))
         }
         _ => Err("Unknown service type".into()),
     }

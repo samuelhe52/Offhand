@@ -72,7 +72,7 @@ fn field(parent: Field, name: &[u8]) -> Field {
 
 // Only flat response/href and successful property groups describe the resource.
 // In particular an href in a lock, redirect or other extension is not a child.
-pub(super) fn parse(xml: &[u8], base: &Url, local: bool) -> Result<Vec<Entry>, String> {
+pub(super) fn parse(xml: &[u8], base: &Url) -> Result<Vec<Entry>, String> {
     use Field::*;
     let mut reader = NsReader::from_reader(xml);
     reader.config_mut().expand_empty_elements = true;
@@ -136,7 +136,7 @@ pub(super) fn parse(xml: &[u8], base: &Url, local: bool) -> Result<Vec<Entry>, S
                         if href.is_some() {
                             return Err(INVALID.into());
                         }
-                        href = Some(member(base, content, local));
+                        href = Some(member(base, content));
                     }
                     Resource if !content.is_empty() => group.regular = Some(false),
                     Size => group.size = content.parse().ok(),
@@ -191,15 +191,18 @@ mod tests {
     fn ignores_unsuccessful_properties_and_embedded_hrefs() {
         let base = Url::parse("https://a.example/a&b/").unwrap();
         let xml = br#"<d:multistatus xmlns:d="DAV:"><d:response>
-            <d:href>/a&amp;b/sayit-backup-ok.zip</d:href>
+            <d:href>/a&amp;b/sayit-local-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip</d:href>
             <d:propstat><d:prop><d:getcontentlength>42</d:getcontentlength><d:resourcetype/>
-            <d:owner><d:href>/a&amp;b/sayit-backup-else.zip</d:href></d:owner></d:prop>
+            <d:owner><d:href>/a&amp;b/sayit-local-20260826T100000000Z-bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb.zip</d:href></d:owner></d:prop>
             <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
             <d:propstat><d:prop><d:getcontentlength>1</d:getcontentlength></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
             </d:response></d:multistatus>"#;
-        let entries = parse(xml, &base, false).unwrap();
+        let entries = parse(xml, &base).unwrap();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].name, "sayit-backup-ok.zip");
+        assert_eq!(
+            entries[0].name,
+            "sayit-local-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip"
+        );
         assert_eq!(entries[0].size, Some(42));
         assert!(entries[0].regular);
         for invalid in [
@@ -207,7 +210,7 @@ mod tests {
             "<multistatus><response>",
             "<!DOCTYPE xml><multistatus/>",
         ] {
-            assert!(parse(invalid.as_bytes(), &base, false).is_err());
+            assert!(parse(invalid.as_bytes(), &base).is_err());
         }
     }
 }

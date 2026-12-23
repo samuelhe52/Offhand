@@ -179,7 +179,7 @@ impl Preferences {
         {
             return Err("Time interval out of range".into());
         }
-        if !matches!(self.work_mode.as_str(), "local" | "server" | "cloud_api")
+        if !matches!(self.work_mode.as_str(), "local" | "cloud_api")
             || self.validated_paste_method().is_none()
             || !matches!(self.accelerator.as_str(), "auto" | "gpu" | "cpu")
             || !matches!(self.locale.as_str(), "en" | "zh-CN" | "system")

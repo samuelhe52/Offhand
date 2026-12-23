@@ -249,8 +249,6 @@ pub struct Plan {
     pub preset: String,
     pub context: Option<Context>,
     pub profile: Option<AiProfile>,
-    pub managed: bool,
-    pub process: String,
     pub app: String,
 }
 impl Plan {
@@ -261,7 +259,6 @@ impl Plan {
     ) -> Self {
         let words = words(p);
         let safe = target.filter(|t| !t.secure);
-        let process = safe.map_or_else(String::new, |t| t.process.clone());
         let app = safe.map_or_else(String::new, |t| t.app.clone());
         let context = match text_read(p, action) {
             TextRead::Selection => safe.map(|t| Context {
@@ -373,11 +370,6 @@ impl Plan {
         } else {
             ai(p, override_id)
         };
-        // Routing is fixed at capture. The user can still toggle cleanup until stop.
-        let managed = p.work_mode == "server"
-            && p.text("server.aiSource", "managed") == "managed"
-            && matches!(action, "selection" | "dictate")
-            && saved_ai(p, override_id).is_none();
         Self {
             action,
             words,
@@ -385,9 +377,7 @@ impl Plan {
             prompt,
             preset,
             profile,
-            managed,
             app,
-            process,
         }
     }
     pub fn skip(
@@ -552,10 +542,9 @@ mod tests {
     }
 
     #[test]
-    fn deleted_overrides_follow_action_defaults_including_managed_selection() {
+    fn deleted_overrides_follow_action_defaults() {
         let mut p = services();
         p.ai_enabled = true;
-        p.work_mode = "server".into();
         for key in [
             "translate.aiProfileId",
             "ask.aiProfileId",
@@ -563,20 +552,19 @@ mod tests {
         ] {
             p.extra.insert(key.into(), "deleted".into());
         }
-        for (action, id, managed) in [
-            ("translate", "local", false),
-            ("ask", "compatible", false),
-            ("selection", "local", true),
+        for (action, id) in [
+            ("translate", "local"),
+            ("ask", "compatible"),
+            ("selection", "local"),
         ] {
-            let plan = Plan::new(&p, action, None);
-            assert_eq!(plan.profile.unwrap().id, id);
-            assert_eq!(plan.managed, managed);
+            assert_eq!(Plan::new(&p, action, None).profile.unwrap().id, id);
         }
         p.extra
             .insert("contextSelectionAiProfileId".into(), "native".into());
-        let selected = Plan::new(&p, "selection", None);
-        assert_eq!(selected.profile.unwrap().id, "native");
-        assert!(!selected.managed);
+        assert_eq!(
+            Plan::new(&p, "selection", None).profile.unwrap().id,
+            "native"
+        );
         p.extra
             .insert("ask.aiProfileId".into(), "incomplete".into());
         assert!(Plan::new(&p, "ask", None).profile.is_none());

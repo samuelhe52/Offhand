@@ -22,81 +22,131 @@ use crate::{preferences::Preferences, store::message};
 pub struct Weight {
     pub id: &'static str,
     pub name: &'static str,
+    repo: &'static str,
+    revision: &'static str,
     file: &'static str,
     #[cfg_attr(test, ts(type = "number"))]
     bytes: u64,
     hash: &'static str,
+    /// A file with the same tensors and an older header, accepted if already installed.
+    #[serde(skip)]
+    earlier: Option<(u64, &'static str)>,
     memory_mb: u16,
     languages: &'static [&'static str],
 }
 
 const MULTI: &[&str] = &["zh", "en", "ja", "ko", "yue"];
-// Release GGUF assets: transcribe.cpp requires these exact architectures, not arbitrary GGUF conversions.
+// Conversions published by the authors of transcribe.cpp, pinned to a revision.
+// The engine needs these exact architectures, not arbitrary GGUF files.
 const WEIGHTS: &[Weight] = &[
     Weight {
         id: "parakeet-unified-en-0.6b-gguf",
         name: "Parakeet Unified EN",
+        repo: "handy-computer/parakeet-unified-en-0.6b-gguf",
+        revision: "843b1b175ace04f5a89d379c79e2518c0d065b25",
         file: "parakeet-unified-en-0.6b-Q4_K_M.gguf",
         bytes: 477_274_496,
         hash: "a8bf3de2b393bd14ead5a858c3748d5e3b07a20fdeabdd3b498fba4f463fa929",
+        earlier: None,
         memory_mb: 900,
         languages: &["en"],
     },
     Weight {
         id: "sensevoice-small-gguf",
         name: "SenseVoice Small",
+        repo: "handy-computer/SenseVoiceSmall-gguf",
+        revision: "ff8f085a8fa2e5ccae0e849ef19ebc6dc18e608b",
         file: "SenseVoiceSmall-Q8_0.gguf",
         bytes: 252_684_608,
         hash: "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
+        earlier: None,
         memory_mb: 350,
         languages: MULTI,
     },
     Weight {
         id: "nemotron-asr-streaming-0.6b-gguf",
         name: "Nemotron 3.5 ASR",
+        repo: "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
+        revision: "53ce288f69326b415aeef030cfcb02a08a8096dd",
         file: "nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
         bytes: 495_831_520,
         hash: "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
+        earlier: None,
         memory_mb: 1050,
         languages: &["en", "es", "fr", "de", "pt", "it", "ru", "zh", "ja", "ko"],
     },
     Weight {
         id: "funasr-nano-2512-gguf",
         name: "Fun-ASR Nano",
+        repo: "handy-computer/Fun-ASR-Nano-2512-gguf",
+        revision: "3f66330195d91d51e9a70703bd21e570bdb19d75",
         file: "Fun-ASR-Nano-2512-Q8_0.gguf",
-        bytes: 891_270_912,
-        hash: "681caef6df15a2c0e153b40ca7fe4087fdf65751fa5e6fe605d8a75dff969e61",
+        bytes: 891_271_072,
+        hash: "ae53d84740fafc1ed5ab1703a3dde994926a2be3ea8bf0ec40588dfea44a245f",
+        earlier: Some((
+            891_270_912,
+            "681caef6df15a2c0e153b40ca7fe4087fdf65751fa5e6fe605d8a75dff969e61",
+        )),
         memory_mb: 1400,
         languages: &["zh", "en", "ja"],
     },
     Weight {
         id: "qwen3-asr-0.6b-gguf",
         name: "Qwen3-ASR 0.6B",
+        repo: "handy-computer/Qwen3-ASR-0.6B-gguf",
+        revision: "7e7c69a577fa2725dfedbe34b5e999336e30a19b",
         file: "Qwen3-ASR-0.6B-Q8_0.gguf",
         bytes: 850_423_456,
         hash: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
+        earlier: None,
         memory_mb: 1500,
         languages: MULTI,
     },
     Weight {
         id: "qwen3-asr-1.7b-q4-gguf",
         name: "Qwen3-ASR 1.7B · Q4",
+        repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
+        revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",
         file: "Qwen3-ASR-1.7B-Q4_K_M.gguf",
         bytes: 1_319_830_496,
         hash: "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e",
+        earlier: None,
         memory_mb: 2300,
         languages: MULTI,
     },
     Weight {
         id: "qwen3-asr-1.7b-gguf",
         name: "Qwen3-ASR 1.7B · Q5",
+        repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
+        revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",
         file: "Qwen3-ASR-1.7B-Q5_K_M.gguf",
         bytes: 1_517_290_464,
         hash: "034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0",
+        earlier: None,
         memory_mb: 2600,
         languages: MULTI,
     },
 ];
+
+impl Weight {
+    /// A download begun against the earlier file cannot be finished with this one.
+    fn partial(&self, file: &Path) -> PathBuf {
+        file.with_extension(if self.earlier.is_some() {
+            "2.part"
+        } else {
+            "part"
+        })
+    }
+
+    fn hash_for(&self, bytes: u64) -> Option<&'static str> {
+        if bytes == self.bytes {
+            return Some(self.hash);
+        }
+        self.earlier
+            .filter(|(size, _)| *size == bytes)
+            .map(|(_, hash)| hash)
+    }
+}
 
 pub fn weight(id: &str) -> Result<Weight, String> {
     WEIGHTS
@@ -179,7 +229,7 @@ pub(super) fn preload(
 fn installed(path: &Path, w: Weight) -> Option<fs::Metadata> {
     path.metadata()
         .ok()
-        .filter(|m| m.is_file() && m.len() == w.bytes)
+        .filter(|m| m.is_file() && w.hash_for(m.len()).is_some())
 }
 
 pub struct Models {
@@ -192,6 +242,10 @@ pub struct Models {
 impl Models {
     pub fn new(dir: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&dir).map_err(message)?;
+        // Nothing can finish a download that was begun against an earlier file.
+        for w in WEIGHTS.iter().filter(|w| w.earlier.is_some()) {
+            let _ = fs::remove_file(dir.join(w.file).with_extension("part"));
+        }
         Ok(Self {
             dir: Mutex::new(dir),
             verified: Mutex::new(None),
@@ -207,8 +261,8 @@ impl Models {
                 let file = dir.join(weight.file);
                 Installed {
                     installed: installed(&file, weight).is_some(),
-                    partial: file
-                        .with_extension("part")
+                    partial: weight
+                        .partial(&file)
                         .metadata()
                         .map(|m| m.len())
                         .unwrap_or(0),
@@ -263,9 +317,10 @@ impl Models {
         if transfer.is_some() {
             return Err("Stop the download first".into());
         }
-        let path = self.dir.lock().unwrap().join(weight(id)?.file);
+        let w = weight(id)?;
+        let path = self.dir.lock().unwrap().join(w.file);
         release();
-        for file in [path.with_extension("part"), path] {
+        for file in [w.partial(&path), path] {
             if let Err(e) = fs::remove_file(file) {
                 if e.kind() != io::ErrorKind::NotFound {
                     return Err(message(e));
@@ -357,7 +412,7 @@ impl Models {
         progress: impl Fn(u64, u64),
     ) -> Result<(), String> {
         let final_path = self.dir.lock().unwrap().join(w.file);
-        let part = final_path.with_extension("part");
+        let part = w.partial(&final_path);
         let mut offset = self.resume(w, &part, &final_path, cancel).await?;
         if offset == w.bytes {
             progress(offset, w.bytes);
@@ -367,7 +422,10 @@ impl Models {
             "HuggingFace Mirror" => "hf-mirror.com",
             _ => "huggingface.co",
         };
-        let url = format!("https://{host}/cswk/sayit-asr-gguf/resolve/main/{}", w.file);
+        let url = format!(
+            "https://{host}/{}/resolve/{}/{}",
+            w.repo, w.revision, w.file
+        );
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
@@ -491,7 +549,7 @@ pub async fn model_folder(
                 let mut staged = Vec::new();
                 for w in WEIGHTS {
                     let from = dir.join(w.file);
-                    for source in [from.with_extension("part"), from] {
+                    for source in [w.partial(&from), from] {
                         if !source.try_exists().map_err(message)? {
                             continue;
                         }
@@ -546,9 +604,9 @@ pub async fn model_folder(
 
 fn matches_weight(path: &Path, w: Weight) -> Result<bool, String> {
     let mut file = File::open(path).map_err(message)?;
-    if file.metadata().map_err(message)?.len() != w.bytes {
+    let Some(expected) = w.hash_for(file.metadata().map_err(message)?.len()) else {
         return Ok(false);
-    }
+    };
     let mut hash = Sha256::new();
     let mut buf = vec![0u8; 128 * 1024];
     loop {
@@ -558,7 +616,7 @@ fn matches_weight(path: &Path, w: Weight) -> Result<bool, String> {
         }
         hash.update(&buf[..len]);
     }
-    Ok(format!("{:x}", hash.finalize()) == w.hash)
+    Ok(format!("{:x}", hash.finalize()) == expected)
 }
 
 fn verification_error(w: Weight) -> String {
@@ -599,10 +657,8 @@ mod tests {
         drop(file);
         models.delete(w.id, || ()).unwrap();
         assert!(models.ready_for_capture(&prefs).is_err());
-        for mode in ["server", "cloud_api"] {
-            prefs.work_mode = mode.into();
-            models.ready_for_capture(&prefs).unwrap();
-        }
+        prefs.work_mode = "cloud_api".into();
+        models.ready_for_capture(&prefs).unwrap();
     }
 
     #[test]
@@ -639,10 +695,8 @@ mod tests {
         prefs.idle = Some(0);
         assert!(!can_preload(&prefs, &prefs.model));
         prefs.idle = None;
-        for mode in ["server", "cloud_api"] {
-            prefs.work_mode = mode.into();
-            assert!(!can_preload(&prefs, &prefs.model));
-        }
+        prefs.work_mode = "cloud_api".into();
+        assert!(!can_preload(&prefs, &prefs.model));
     }
 
     #[tokio::test]
@@ -674,6 +728,35 @@ mod tests {
         );
         assert_eq!(fs::read(path).unwrap(), b"abc");
         assert!(!part.exists());
+    }
+
+    #[test]
+    fn an_accepted_earlier_build_stays_installed_but_is_checked_against_its_own_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("weights");
+        fs::write(&path, b"abc").unwrap();
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let w = Weight {
+            bytes: 4,
+            hash: "current",
+            earlier: Some((3, abc)),
+            ..WEIGHTS[0]
+        };
+        assert!(installed(&path, w).is_some());
+        verify(&path, w).unwrap();
+        fs::write(&path, b"abd").unwrap();
+        assert!(verify(&path, w).is_err());
+        fs::write(&path, b"ab").unwrap();
+        assert!(installed(&path, w).is_none());
+        // Its unfinished download must not be continued with different bytes.
+        assert_ne!(w.partial(&path), path.with_extension("part"));
+        assert_eq!(WEIGHTS[0].partial(&path), path.with_extension("part"));
+        let w = WEIGHTS.iter().find(|w| w.earlier.is_some()).unwrap();
+        let path = dir.path().join(w.file);
+        fs::write(path.with_extension("part"), b"earlier").unwrap();
+        fs::write(w.partial(&path), b"current").unwrap();
+        Models::new(dir.path().into()).unwrap();
+        assert!(!path.with_extension("part").exists() && w.partial(&path).exists());
     }
 
     #[test]

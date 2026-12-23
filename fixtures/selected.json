@@ -1,5 +1,5 @@
 {
-  "kind": "config", "formatVersion": 2, "scope": "selected", "appVersion": "0.2.7", "exportedAt": "2026-12-01T01:00:00Z",
+  "kind": "config", "formatVersion": 2, "scope": "selected", "appVersion": "0.3.0", "exportedAt": "2026-12-01T01:00:00Z",
   "items": {
     "hotwordGroups": [{"name":"work","words":["SayIt","Tauri"],"enabled":false}],
     "textReplacements": [{"from":"say it","to":"SayIt Pro","enabled":false}],

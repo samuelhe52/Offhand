@@ -1,6 +1,6 @@
 # 019 — Desktop settings, overlay and History: Action Log
 
-The [original interface](002-original-interface.md) remains the point of reference, including page order, artwork, themes and localized labels. The first-run guide and Settings share the effective shortcut and microphone choices. Voice engine reports the resident model rather than assuming the selected model has loaded.
+The first-run guide and Settings share the effective shortcut and microphone choices. Voice engine reports the resident model rather than assuming the selected model has loaded.
 
 The overlay has its own window and does not take focus from the editor. Its shape changes between the recording pill and result cards. On macOS, window-local pointer coordinates avoid a false hit when the main display and the display containing the overlay use different scale factors.
 

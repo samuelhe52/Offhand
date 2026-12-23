@@ -18,7 +18,7 @@
   const key=$derived(keyName(p.shortcutHandsFree,t))
   const model=$derived(app.selected)
   const local=$derived(p.workMode==='local')
-  const ready=$derived(!!p.shortcutHandsFree&&app.health?.keys&&(!mac||app.health.microphone==='authorized')&&(local?model?.installed:p.workMode==='server'?!!p['server.url']:!!p['cloudAsr.activeProfileId']))
+  const ready=$derived(!!p.shortcutHandsFree&&app.health?.keys&&(!mac||app.health.microphone==='authorized')&&(local?model?.installed:!!p['cloudAsr.activeProfileId']))
   async function finish(){saving=true;await app.save({onboardingComplete:true});saving=false}
 </script>
 <div class="guide">
@@ -49,7 +49,7 @@
           <div class="fields">
             <div class="group"><Shortcut name="shortcutHandsFree" label={l('welcome.handsFreeShortcut')} hint={l('welcome.clickToChange')} allowClear={false}/></div>
             <div class="group">
-              <div class="row"><div><strong>{l('welcome.currentMode')}</strong><small>{l(local?'mode.local':p.workMode==='server'?'mode.server':'mode.cloudApi')}</small></div>
+              <div class="row"><div><strong>{l('welcome.currentMode')}</strong><small>{l(local?'mode.local':'mode.cloudApi')}</small></div>
                 {#if ready}<small class="good">{l('workMode.badge.ready')}</small>{:else}<small>{l('welcome.needsSetup')}</small>{/if}
               </div>
               {#if local&&model&&!model.installed}

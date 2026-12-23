@@ -45,10 +45,6 @@ impl Host for Desktop {
         crate::copy_result(self.app.clone(), self.app.state::<State>(), turn)
     }
 
-    fn availability(&self, prefs: &Preferences, available: bool) {
-        let _ = crate::services::availability(&self.app, prefs, available);
-    }
-
     fn log(&self, level: &str, event: &str) {
         crate::reports::log(&self.app, level, event);
     }

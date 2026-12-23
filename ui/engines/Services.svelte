@@ -11,7 +11,7 @@
   const profiles=$derived((p[`${base}.profiles`] as Service[]) ?? [])
   const active=$derived(String(p[`${base}.activeProfileId`] ?? ''))
   const checks=$derived((p.serviceChecks as Record<string,Check>) ?? {})
-  const inactive=$derived(!ai ? '' : !p.aiEnabled ? l('ai.inactiveAiOff') : p.workMode==='server' && p['server.aiSource']!=='custom' ? app.t('Your server handles AI cleanup. You can still edit and test these services.','当前由你的服务器进行 AI 整理，仍可编辑和测试下方服务。') : '')
+  const inactive=$derived(!ai ? '' : !p.aiEnabled ? l('ai.inactiveAiOff') : '')
   let editor=$state<{initial?:Service}>(), removing=$state<Service>()
   let confirm:HTMLDialogElement
   let pending=$state<string[]>([]), total=$state(0), writing=$state(false)

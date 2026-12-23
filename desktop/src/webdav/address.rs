@@ -17,7 +17,7 @@ pub(super) fn new_name() -> String {
 }
 
 // A loose prefix check would turn unrelated user files into retention candidates.
-fn local_name(name: &str) -> bool {
+pub(super) fn archive(name: &str) -> bool {
     let Some((stamp, id)) = name
         .strip_prefix(PREFIX)
         .and_then(|s| s.strip_suffix(".zip"))
@@ -34,22 +34,6 @@ fn local_name(name: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         && id.as_bytes()[12] == b'4'
         && matches!(id.as_bytes()[16], b'8' | b'9' | b'a' | b'b')
-}
-
-pub(super) fn archive(name: &str, local: bool) -> bool {
-    if local {
-        return local_name(name);
-    }
-    name.strip_prefix("sayit-backup-")
-        .and_then(|s| s.strip_suffix(".zip"))
-        .is_some_and(|stem| {
-            !stem.is_empty()
-                && stem.len() < 200
-                && !stem.contains("..")
-                && stem
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_. ".contains(&b))
-        })
 }
 
 fn segment(input: &str) -> Option<Cow<'_, str>> {
@@ -142,7 +126,7 @@ pub(super) fn destination(parent: &Url) -> Url {
 
 // Never issue a request to an href. Return only a validated direct child's name;
 // every network operation builds its own URL under the configured directory.
-pub(super) fn member(base: &Url, href: &str, local: bool) -> Option<String> {
+pub(super) fn member(base: &Url, href: &str) -> Option<String> {
     let full;
     let leaf = if !href.contains('/') {
         href
@@ -176,7 +160,7 @@ pub(super) fn member(base: &Url, href: &str, local: bool) -> Option<String> {
         last
     };
     let name = segment(leaf)?;
-    archive(&name, local).then(|| name.into_owned())
+    archive(&name).then(|| name.into_owned())
 }
 
 #[cfg(test)]
@@ -186,14 +170,14 @@ mod tests {
     #[test]
     fn encoded_paths_are_compared_per_segment_before_normalization() {
         let base = directory("https://dav.example/我的 文件").unwrap();
-        let name = "sayit-backup-2026-08-26_10-00-00-000.zip";
+        let name = "sayit-local-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
         for dir in [
             "https://DAV.example:443/%e6%88%91%E7%9A%84%20文件/",
             "/我的 文件/",
             "",
         ] {
             let href = format!("{dir}{}", name.replace('-', "%2D"));
-            assert_eq!(member(&base, &href, false).as_deref(), Some(name));
+            assert_eq!(member(&base, &href).as_deref(), Some(name));
         }
         for dir in [
             "//dav.example/我的 文件/",
@@ -208,10 +192,7 @@ mod tests {
             "/我的 文件/%252F",
             "/我的 文件/%00",
         ] {
-            assert!(
-                member(&base, &format!("{dir}{name}"), false).is_none(),
-                "{dir}"
-            );
+            assert!(member(&base, &format!("{dir}{name}")).is_none(), "{dir}");
         }
         for raw in [
             "http://a",

@@ -37,7 +37,7 @@ export async function addPictures(current:Picture[],selected:File[]):Promise<Pic
   return pictures
 }
 
-export async function frame(form:{issueType:string;occurrence:string;description:string;server:string|null},pictures:Picture[]){
+export async function frame(form:{issueType:string;occurrence:string;description:string},pictures:Picture[]){
   const images=pictures.map(({file})=>({size:file.size,mime:file.type}))
   const header=JSON.stringify({...form,images})+'\n'
   return new Uint8Array(await new Blob([header,...pictures.map(pic=>pic.file)]).arrayBuffer())

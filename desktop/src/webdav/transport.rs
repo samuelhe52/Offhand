@@ -124,27 +124,24 @@ impl<'a> Remote<'a> {
             .timeout(METADATA)
     }
 
-    fn folder(&self, local: bool) -> Url {
-        if local {
-            address::destination(&self.source)
-        } else {
-            self.source.clone()
-        }
-    }
-
-    pub(super) async fn list(&self, local: bool) -> Result<Vec<Entry>, String> {
-        let base = self.folder(local);
+    async fn propfind(&self, folder: Url) -> Result<Response, String> {
         let request = self
-            .request("PROPFIND", base.clone())
+            .request("PROPFIND", folder)
             .header("Depth", "1")
             .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
             .body(QUERY);
-        let mut response = send(request, &[207, 200, 404]).await?;
+        send(request, &[207, 200, 404]).await
+    }
+
+    pub(super) async fn list(&self) -> Result<Vec<Entry>, String> {
+        let base = address::destination(&self.source);
+        let mut response = self.propfind(base.clone()).await?;
         if response.status() == 404 {
-            return if local {
-                Ok(Vec::new())
-            } else {
+            // Nothing backed up yet, unless the folder the user named is wrong.
+            return if self.propfind(self.source.clone()).await?.status() == 404 {
                 Err("missingSource".into())
+            } else {
+                Ok(Vec::new())
             };
         }
         let mut body = Vec::new();
@@ -154,22 +151,21 @@ impl<'a> Remote<'a> {
             }
             body.extend_from_slice(&chunk);
         }
-        tauri::async_runtime::spawn_blocking(move || listing::parse(&body, &base, local))
+        tauri::async_runtime::spawn_blocking(move || listing::parse(&body, &base))
             .await
             .map_err(|_| "invalidListing")?
     }
 
     pub(super) async fn download(
         &self,
-        local: bool,
         name: &str,
         expected: Option<u64>,
         mut file: File,
     ) -> Result<Archive, String> {
-        if !address::archive(name, local) {
+        if !address::archive(name) {
             return Err("badName".into());
         }
-        let url = address::child(&self.folder(local), name);
+        let url = address::child(&address::destination(&self.source), name);
         let request = self
             .request("GET", url)
             .header(header::CACHE_CONTROL, "no-cache")
@@ -311,7 +307,7 @@ impl<'a> Remote<'a> {
 
     async fn verify_and_prune(&self, name: &str, bytes: u64, keep: usize) -> Result<bool, String> {
         let dir = address::destination(&self.source);
-        let files = self.list(true).await?;
+        let files = self.list().await?;
         let uploaded = files
             .iter()
             .find(|entry| entry.name == name)
@@ -349,7 +345,7 @@ fn surplus<'a>(
     // Reserve a slot for this upload even if another device's clock runs ahead.
     files
         .iter()
-        .filter(move |e| e.name != current && e.regular && address::archive(&e.name, true))
+        .filter(move |e| e.name != current && e.regular && address::archive(&e.name))
         .skip(keep.saturating_sub(1))
 }
 
@@ -395,6 +391,35 @@ mod tests {
             io.read_exact(&mut [0; QUERY.len()]).await.unwrap();
         }
         (io.into_inner(), line)
+    }
+
+    #[tokio::test]
+    async fn an_empty_destination_is_not_an_error_but_a_wrong_address_is() {
+        for (parent, expected) in [
+            ("207 Multi-Status", Ok(0)),
+            ("404 Not Found", Err("missingSource".to_owned())),
+        ] {
+            let (listener, login) = loopback().await;
+            let remote = client(&login);
+            let serve = async {
+                for (path, status) in [
+                    ("/original/SayIt-Local/", "404 Not Found"),
+                    ("/original/", parent),
+                ] {
+                    let (mut io, line) = accept(&listener).await;
+                    assert_eq!(line, format!("PROPFIND {path} HTTP/1.1\r\n"));
+                    let reply =
+                        format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    io.write_all(reply.as_bytes()).await.unwrap();
+                }
+            };
+            let (listed, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(remote.list(), serve)
+            })
+            .await
+            .expect("listing stalled");
+            assert_eq!(listed.map(|files| files.len()), expected);
+        }
     }
 
     #[tokio::test]
@@ -519,7 +544,7 @@ mod tests {
             xml.push_str(&format!("<response><href>{dir}{name}</href><propstat><prop><getcontentlength>100</getcontentlength><resourcetype>{kind}</resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>"));
         }
         xml.push_str("</multistatus>");
-        let files = listing::parse(xml.as_bytes(), &base, true).unwrap();
+        let files = listing::parse(xml.as_bytes(), &base).unwrap();
         assert!(files.iter().any(|f| f.name == current));
         assert_eq!(
             surplus(&files, &current, 1)

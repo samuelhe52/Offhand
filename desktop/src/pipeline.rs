@@ -1,7 +1,7 @@
 use crate::{
     policy::Plan,
     preferences::Preferences,
-    recognition::{Recognized, Session},
+    recognition::Session,
     recorder::{runtime, TurnClock, ANSWER_LIMIT},
     store::Record,
     text, Core,
@@ -19,7 +19,6 @@ pub struct Job {
     pub cancel: CancellationToken,
     pub lease: Option<Lease>,
     pub session: Session,
-    pub hold_ms: Option<u64>,
 }
 
 pub struct ResultText {
@@ -59,7 +58,6 @@ impl Job {
             "aiProvider",
             "aiReason",
             "contextApplied",
-            "serverAiAvailable",
             "aiStatus",
             "llmMs",
             "manualEditedAt",
@@ -70,7 +68,6 @@ impl Job {
         if self.cancel.is_cancelled() {
             return Err("Canceled".into());
         }
-        let mut managed = None;
         let (raw, model, provider) = if let Some(lease) = self.lease.take() {
             let config = core.models.config(p)?;
             let raw = lease.decode(&config, &self.samples, analysis.as_ref(), || {
@@ -78,25 +75,13 @@ impl Job {
             })?;
             (raw, config.model, "local".to_owned())
         } else {
-            let response = runtime().block_on(async {
+            let r = runtime().block_on(async {
                 tokio::select! { biased;
                     _=self.cancel.cancelled()=>Err("Canceled".to_owned()),
-                    result=self.session.remote(&self.samples,skip.is_some(),self.hold_ms)=>result,
+                    result=self.session.remote(&self.samples)=>result,
                 }
             })?;
-            match response {
-                Recognized::Asr(r) => (r.text, r.model, r.route),
-                Recognized::Managed(mut r) => {
-                    meta.insert("serverAiAvailable".into(), r.ai_available.into());
-                    let result = (
-                        std::mem::take(&mut r.raw),
-                        std::mem::take(&mut r.model),
-                        std::mem::take(&mut r.engine),
-                    );
-                    managed = Some(r);
-                    result
-                }
-            }
+            (r.text, r.model, r.route)
         };
         if self.cancel.is_cancelled() {
             return Err("Canceled".into());
@@ -106,14 +91,7 @@ impl Job {
         if !plan.app.is_empty() {
             meta.insert("appName".into(), json!(plan.app));
         }
-        meta.insert(
-            "asrMs".into(),
-            json!(managed
-                .as_ref()
-                .map(|r| r.asr_ms)
-                .filter(|ms| *ms != 0)
-                .unwrap_or(start.elapsed().as_millis() as u64)),
-        );
+        meta.insert("asrMs".into(), json!(start.elapsed().as_millis() as u64));
         meta.insert("asrModel".into(), model.into());
         meta.insert("asrProvider".into(), provider.into());
         meta.insert("presetName".into(), json!(plan.preset));
@@ -131,15 +109,6 @@ impl Job {
             meta.insert("aiReason".into(), "empty".into());
         } else if let Some(reason) = skip {
             meta.insert("aiReason".into(), reason.into());
-        } else if let Some(response) = managed.filter(|r| plan.managed && r.ai_available) {
-            meta.insert("llmMs".into(), response.llm_ms.into());
-            meta.insert("contextApplied".into(), response.context_applied.into());
-            meta.insert("aiProvider".into(), response.ai_provider.into());
-            if response.ai_status == "applied" {
-                output = Some(response.cleaned)
-            } else {
-                meta.insert("aiReason".into(), response.ai_status.into());
-            }
         } else if let Some(profile) = &plan.profile {
             if let ("ask", Some(clock)) = (plan.action, clock) {
                 clock.begin_answer()?;
@@ -256,7 +225,7 @@ pub fn retry(
     pcm: Vec<i16>,
 ) -> Result<Record, String> {
     let plan = Plan::new(&prefs, "dictate", None);
-    let session = Session::new(core, &prefs, plan, None)?;
+    let session = Session::new(&prefs, plan, None)?;
     record.work_mode = prefs.work_mode.clone();
     record.duration_sec = pcm.len() as f64 / 16000.;
     let result = Job {
@@ -264,7 +233,6 @@ pub fn retry(
         prefs: Arc::new(prefs),
         record,
         samples: pcm,
-        hold_ms: None,
         cancel: CancellationToken::new(),
         lease,
     }
@@ -317,9 +285,7 @@ mod tests {
                 read_pcm(&std::fs::read(format!("../fixtures/{lang}.wav")).unwrap()).unwrap();
             let item = Record::new(&prefs, samples.len(), "dictate");
             let job = Job {
-                session: Session::new(&core, &prefs, Plan::new(&prefs, "dictate", None), None)
-                    .unwrap(),
-                hold_ms: None,
+                session: Session::new(&prefs, Plan::new(&prefs, "dictate", None), None).unwrap(),
                 prefs: prefs.clone(),
                 samples,
                 record: item,

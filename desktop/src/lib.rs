@@ -16,7 +16,6 @@ mod services;
 mod store;
 mod system;
 mod text;
-mod updates;
 mod webdav;
 
 use models::Models;
@@ -45,23 +44,6 @@ struct Core {
     store: Store,
     models: Models,
     engine: sayit_speech::Engine,
-}
-
-impl Core {
-    fn device_id(&self) -> Result<String, String> {
-        let db = self.store.lock();
-        db.execute(
-            "INSERT OR IGNORE INTO kv(name,data) VALUES('device',json_quote(?))",
-            [format!("sayit-{}", uuid::Uuid::new_v4())],
-        )
-        .map_err(message)?;
-        db.query_row(
-            "SELECT json_extract(data,'$') FROM kv WHERE name='device'",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(message)
-    }
 }
 
 struct State {
@@ -171,7 +153,7 @@ fn after_save(app: &AppHandle, old: &Preferences, next: &Preferences) -> Result<
         #[cfg(target_os = "macos")]
         app.set_menu(application_menu(app, chinese(&next.locale)).map_err(message)?)
             .map_err(message)?;
-        updates::refresh_tray(app);
+        refresh_tray(app, chinese(&next.locale));
     }
     let _ = app.emit_to("main", "preferences-changed", ());
     Ok(())
@@ -306,7 +288,6 @@ fn health(
     Ok(
         json!({"permission":permission,"keys":state.keys.lock().unwrap().is_some(),"keyError":*state.key_error.lock().unwrap(),
         "loaded":state.core.engine.loaded(),"os":std::env::consts::OS,"version":window.app_handle().package_info().version.to_string(),
-        "sourceRevision":option_env!("SAYIT_SOURCE_REVISION").filter(|v|v.len()==40&&v.bytes().all(|b|b.is_ascii_hexdigit())),
         "microphone":system::mic_permission(),"secureInput":system::secure_input(),
         "controlSettings":sayit_platform::control_settings(),
         "translocated":std::env::current_exe().is_ok_and(|p|p.components().any(|part|part.as_os_str()=="AppTranslocation"))}),
@@ -402,7 +383,7 @@ fn remove_record(
         .maintenance
         .try_read()
         .map_err(|_| "Please finish the current operation")?;
-    records::remove(&state.core.store, &id)
+    state.core.store.delete(&id)
 }
 
 // The single-instance socket can receive requests while the profile is
@@ -491,7 +472,7 @@ fn application_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>
             &Native::hide_others(app, Some(label("Hide Others", "隐藏其他")))?,
             &Native::show_all(app, Some(label("Show All", "全部显示")))?,
             &Native::separator(app)?,
-            // AppKit's built-in terminate: bypasses ExitRequested and the pending updater.
+            // AppKit's built-in terminate: bypasses ExitRequested.
             &MenuItem::with_id(
                 app,
                 "app-quit",
@@ -542,6 +523,11 @@ fn tray_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let quit = item("quit", label("Quit", "退出"))?;
     Menu::with_items(app, &[&show, &capture, &ai, &quit])
 }
+fn refresh_tray(app: &AppHandle, zh: bool) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("sayit"), tray_menu(app, zh)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
 fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
     let menu = tray_menu(app, zh)?;
     let tray = TrayIconBuilder::with_id("sayit");
@@ -558,10 +544,6 @@ fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, e| match e.id.as_ref() {
             "open" => reveal(app),
-            "update-about" => {
-                reveal(app);
-                let _ = app.emit_to("main", "open-sheet", "about");
-            }
             "quit" => app.exit(0),
             action @ ("toggle" | "toggle-default-ai") => {
                 let _ = app.state::<State>().send(action);
@@ -661,7 +643,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     on_terminate(&state);
     app.manage(state);
     backup::setup(app.handle())?;
-    updates::setup(app.handle());
     webdav::start(app.handle().clone());
     reports::log(app.handle(), "info", "startup");
     recorder::start(app.handle().clone(), rx, tx);
@@ -681,7 +662,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     tray(app.handle(), chinese(&prefs.locale))?;
-    updates::refresh_tray(app.handle());
     let hidden = prefs.onboarding_complete
         && (prefs.start_hidden || std::env::args().any(|a| a == "--background"));
     #[cfg(target_os = "macos")]
@@ -705,7 +685,6 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
@@ -753,7 +732,6 @@ pub fn run() {
             system::write_words,
             system::library,
             system::catalog,
-            updates::update_action,
             services::active_model,
             services::test_service,
             services::test_search,
@@ -767,9 +745,6 @@ pub fn run() {
             records::edit_record,
             records::retry_record,
             records::export_records,
-            records::correction,
-            reports::feedback,
-            reports::notice,
             reports::diagnostic_log,
             reports::open_log_folder,
             reports::diagnostic_preview,
@@ -792,7 +767,6 @@ pub fn run() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => request_show(app),
-        tauri::RunEvent::ExitRequested { api, .. } => updates::on_exit(app, api),
         tauri::RunEvent::Exit => {
             let state = app.state::<State>();
             stop_native(&state.tx, &state.core);

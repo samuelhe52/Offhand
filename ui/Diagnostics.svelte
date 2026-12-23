@@ -11,7 +11,7 @@
   type Log = {events:Event[]; text:string; memoryMb:number|null}
   const l=$derived(app.l), t=$derived(app.t), p=$derived(app.prefs!)
   const mac=$derived(app.health?.os==='macos')
-  const local=$derived(p.workMode==='local'), server=$derived(p.workMode==='server')
+  const local=$derived(p.workMode==='local')
   let devices=$state.raw<string[]>(), checking=$state(false), loading=$state(false)
   let log=$state.raw<Log>(), readError=$state('')
   let filter=$state<'errors'|'warnings'|'all'>('errors')
@@ -34,8 +34,7 @@
   }
   const status=$derived.by(()=>{
     const health=app.health
-    const items:Item[]=[{key:'workMode',status:'ok',detail:l(`diagnostics.mode.${server?'server':local?'local':'cloud'}`)}]
-    const configured=!!String(p['server.url']??'').trim()
+    const items:Item[]=[{key:'workMode',status:'ok',detail:l(`diagnostics.mode.${local?'local':'cloud'}`)}]
     if(local){
       const model=app.selected
       items.push({key:'asr',status:model?.installed?'ok':'error',detail:model?.installed?model.id:l(model?'modeStatus.modelNotDownloaded':'diagnostics.noModel')})
@@ -43,14 +42,9 @@
       const loaded=health?.loaded||l('diagnostics.modelUnloaded')
       items.push({key:'localEngine',status:health?'ok':'unknown',detail:memory==null?loaded:`${loaded} · ${t('Process memory','进程内存')} ${memory} MB`})
       items.push({key:'compute',status:devices?'ok':'unknown',detail:devices?['CPU',...devices].join(l('diagnostics.deviceSeparator')):l(checking?'diagnostics.checking':'diagnostics.noCompute')})
-    }else if(server){
-      items.push({key:'asr',status:configured?'ok':'error',detail:l(configured?'diagnostics.fromServer':'server.urlEmpty')})
     }else items.push(service('asr',app.asr))
     if(!p.aiEnabled)items.push({key:'ai',status:'disabled',detail:l('diagnostics.aiDisabled')})
-    else if(server && p['server.aiSource']!=='custom'){
-      const unavailable=p['server.aiAvailable']===false
-      items.push({key:'ai',status:!configured||unavailable?'error':p['server.aiAvailable']===true?'ok':'unknown',detail:l(!configured?'server.urlEmpty':unavailable?'serverAi.unavailableTitle':'diagnostics.fromServer')})
-    }else if(p.workMode==='cloud_api' && app.asr && recognitionModel(app.asr)?.integrated){
+    else if(!local && app.asr && recognitionModel(app.asr)?.integrated){
       items.push({...service('asr',app.asr),key:'ai'})
     }else items.push(service('ai',app.ai))
     return items

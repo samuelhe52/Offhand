@@ -1,23 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
-export function packageVersion(tauriVersion, packages) {
-  const version = packages.find(pkg => pkg.name === 'sayit-desktop')?.version;
-  if (version !== tauriVersion) {
-    throw new Error(`desktop/Cargo.toml version ${version} must match desktop/tauri.conf.json version ${tauriVersion}`);
-  }
-  return version;
-}
-
-export function macSigningIdentity(debug, value) {
-  if (debug) return '-';
-  const identity = value?.trim();
-  if (!identity || identity === '-') {
-    throw new Error('Set APPLE_SIGNING_IDENTITY to a Developer ID Application identity for tagged builds');
-  }
-  return identity;
-}
-
 export function verifyMacDistribution(bundle, env) {
   // Require Apple's Developer ID intermediate and the Application leaf extension,
   // not merely a valid signature or a display name supplied by the caller.
