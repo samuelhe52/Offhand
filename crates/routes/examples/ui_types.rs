@@ -1,5 +1,5 @@
-//! Run `cargo run -q -p sayit-routes --example ui_types > ui/routes.ts` from the workspace root.
-use sayit_routes::{AiProfile, AiService, Model, Profile};
+//! Run `cargo run -q -p offhand-routes --example ui_types > ui/routes.ts` from the workspace root.
+use offhand_routes::{AiProfile, AiService, Model, Profile};
 use ts_rs::TS;
 
 fn main() {

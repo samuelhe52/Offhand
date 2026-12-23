@@ -60,10 +60,17 @@ impl Archive {
     #[cfg(test)]
     pub(crate) fn fixture(status: u16, content: Vec<u8>) -> Self {
         use tokio::io::{AsyncBufReadExt, BufReader};
-        let listener = tauri::async_runtime::block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-            .unwrap();
-        let url = format!("http://{}/original/sayit-backup-test.zip", listener.local_addr().unwrap());
-        let request = Client::builder().no_proxy().build().unwrap().get(url)
+        let listener =
+            tauri::async_runtime::block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!(
+            "http://{}/original/offhand-backup-test.zip",
+            listener.local_addr().unwrap()
+        );
+        let request = Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(url)
             .timeout(Duration::from_secs(3));
         let bytes = content.len() as u64;
         tauri::async_runtime::spawn(async move {
@@ -71,17 +78,25 @@ impl Archive {
             let mut io = BufReader::new(socket);
             let mut line = String::new();
             io.read_line(&mut line).await.unwrap();
-            assert_eq!(line, "GET /original/sayit-backup-test.zip HTTP/1.1\r\n");
+            assert_eq!(line, "GET /original/offhand-backup-test.zip HTTP/1.1\r\n");
             loop {
                 line.clear();
                 assert_ne!(io.read_line(&mut line).await.unwrap(), 0);
-                if line == "\r\n" { break; }
+                if line == "\r\n" {
+                    break;
+                }
             }
-            let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n");
+            let response = format!(
+                "HTTP/1.1 {status} Test\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n"
+            );
             io.write_all(response.as_bytes()).await.unwrap();
             let _ = io.write_all(&content).await;
         });
-        Self { request, bytes, etag: None }
+        Self {
+            request,
+            bytes,
+            etag: None,
+        }
     }
 }
 
@@ -100,7 +115,7 @@ impl<'a> Remote<'a> {
     pub(super) fn connect(login: &'a Login) -> Result<Self, String> {
         let source = login.validate()?;
         let client = Client::builder()
-            .user_agent(concat!("SayIt-Local/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Offhand/", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
             .https_only(true)
             .connect_timeout(Duration::from_secs(15))
@@ -172,11 +187,17 @@ impl<'a> Remote<'a> {
             .header(header::ACCEPT_ENCODING, "identity")
             .timeout(TRANSFER);
         let mut response = send(request.try_clone().ok_or("invalidUrl")?, &[200]).await?;
-        let etag = response.headers().get(header::ETAG).filter(|value| {
-            let raw = value.as_bytes();
-            raw.len() >= 2 && raw[0] == b'"' && raw[raw.len() - 1] == b'"'
-                && !raw[1..raw.len() - 1].contains(&b'"')
-        }).cloned();
+        let etag = response
+            .headers()
+            .get(header::ETAG)
+            .filter(|value| {
+                let raw = value.as_bytes();
+                raw.len() >= 2
+                    && raw[0] == b'"'
+                    && raw[raw.len() - 1] == b'"'
+                    && !raw[1..raw.len() - 1].contains(&b'"')
+            })
+            .cloned();
         if expected
             .into_iter()
             .chain(response.content_length())
@@ -202,7 +223,11 @@ impl<'a> Remote<'a> {
             return Err("downloadSize".into());
         }
         file.flush().await.map_err(|_| "disk")?;
-        Ok(Archive { request, bytes: received, etag })
+        Ok(Archive {
+            request,
+            bytes: received,
+            etag,
+        })
     }
 
     // No argument can select the source folder for a mutating method.
@@ -314,7 +339,10 @@ impl<'a> Remote<'a> {
             .ok_or("verifyMissing")?;
         let size = match uploaded.size {
             Some(size) => size,
-            None => self.published_size(address::child(&dir, name), bytes).await?,
+            None => {
+                self.published_size(address::child(&dir, name), bytes)
+                    .await?
+            }
         };
         if size != bytes {
             return Err("verifySize".into());
@@ -403,13 +431,14 @@ mod tests {
             let remote = client(&login);
             let serve = async {
                 for (path, status) in [
-                    ("/original/SayIt-Local/", "404 Not Found"),
+                    ("/original/Offhand/", "404 Not Found"),
                     ("/original/", parent),
                 ] {
                     let (mut io, line) = accept(&listener).await;
                     assert_eq!(line, format!("PROPFIND {path} HTTP/1.1\r\n"));
-                    let reply =
-                        format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
                     io.write_all(reply.as_bytes()).await.unwrap();
                 }
             };
@@ -426,9 +455,9 @@ mod tests {
     async fn missing_listing_size_requires_verification_before_retention() {
         let (listener, login) = loopback().await;
         let remote = client(&login);
-        let current = "sayit-local-20260201T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
-        let old = "sayit-local-20250101T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
-        let folder = "/original/SayIt-Local/";
+        let current = "offhand-20260201T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
+        let old = "offhand-20250101T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
+        let folder = "/original/Offhand/";
         let mut xml = String::from("<multistatus xmlns=\"DAV:\">");
         for name in [current, old] {
             xml.push_str(&format!(
@@ -481,7 +510,14 @@ mod tests {
                 _ = server => unreachable!(),
                 _ = tokio::time::sleep(Duration::from_secs(3)) => panic!("verification stalled"),
             };
-            assert_eq!(result, if valid { Ok(true) } else { Err("verifySize".into()) });
+            assert_eq!(
+                result,
+                if valid {
+                    Ok(true)
+                } else {
+                    Err("verifySize".into())
+                }
+            );
             assert_eq!(deleted, valid);
         }
     }
@@ -490,15 +526,15 @@ mod tests {
     async fn unknown_types_warn_only_when_retention_cannot_be_met() {
         let (listener, login) = loopback().await;
         let remote = client(&login);
-        let current = "sayit-local-20260201T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
-        let old = "sayit-local-20250101T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
+        let current = "offhand-20260201T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
+        let old = "offhand-20250101T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
         let unavailable = "<propstat><prop><resourcetype/></prop>\
             <status>HTTP/1.1 404 Not Found</status></propstat>";
         for missing in ["", unavailable] {
             let mut xml = String::from("<multistatus xmlns=\"DAV:\">");
             for name in [current, old] {
                 xml.push_str(&format!(
-                    "<response><href>/original/SayIt-Local/{name}</href>\
+                    "<response><href>/original/Offhand/{name}</href>\
                      <propstat><prop><getcontentlength>4</getcontentlength></prop>\
                      <status>HTTP/1.1 200 OK</status></propstat>{missing}</response>"
                 ));
@@ -509,10 +545,9 @@ mod tests {
                 let serve = async {
                     loop {
                         let (mut io, line) = accept(&listener).await;
-                        assert_eq!(line, "PROPFIND /original/SayIt-Local/ HTTP/1.1\r\n");
-                        let response = format!(
-                            "HTTP/1.1 207 Multi-Status\r\nConnection: close\r\n\r\n{xml}"
-                        );
+                        assert_eq!(line, "PROPFIND /original/Offhand/ HTTP/1.1\r\n");
+                        let response =
+                            format!("HTTP/1.1 207 Multi-Status\r\nConnection: close\r\n\r\n{xml}");
                         io.write_all(response.as_bytes()).await.unwrap();
                     }
                 };
@@ -528,18 +563,22 @@ mod tests {
 
     #[test]
     fn keep_one_only_targets_a_verified_direct_fork_file() {
-        let base = address::directory("https://example.org/SayIt/SayIt-Local").unwrap();
-        let old = "sayit-local-20251201T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
+        let base = address::directory("https://example.org/Offhand/Offhand").unwrap();
+        let old = "offhand-20251201T030405000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
         let current = address::new_name();
         let mut xml = String::from("<multistatus xmlns=\"DAV:\">");
         for (dir, name, kind) in [
             (base.path(), old, ""),
             (base.path(), &current, ""),
-            (base.path(), "sayit-backup-2025-12-01_03-04-05-000.zip", ""),
-            (base.path(), "sayit-local-photos.zip", ""),
+            (
+                base.path(),
+                "offhand-backup-2025-12-01_03-04-05-000.zip",
+                "",
+            ),
+            (base.path(), "offhand-photos.zip", ""),
             (base.path(), &address::new_name(), "<collection/>"),
-            ("/SayIt/", &address::new_name(), ""),
-            ("/SayIt/SayIt-Local2/", &address::new_name(), ""),
+            ("/Offhand/", &address::new_name(), ""),
+            ("/Offhand/Offhand2/", &address::new_name(), ""),
         ] {
             xml.push_str(&format!("<response><href>{dir}{name}</href><propstat><prop><getcontentlength>100</getcontentlength><resourcetype>{kind}</resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>"));
         }

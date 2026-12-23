@@ -47,6 +47,7 @@ impl Entry {
         };
         let (module, title) = match event {
             "startup" => ("app", "startup"),
+            "profile_copied" => ("app", "profile_copied"),
             "capture_error" => ("recorder", "capture_error"),
             "recognition_error" => ("asr", "recognition_error"),
             "ai_error" => ("ai", "ai_error"),
@@ -98,7 +99,7 @@ pub(super) fn ensure_dir(dir: &Path) -> Result<(), String> {
 }
 
 fn filename(day: NaiveDate) -> String {
-    format!("sayit-{day}.log")
+    format!("offhand-{day}.log")
 }
 
 fn retained(dir: &Path, today: NaiveDate, days: u64) -> Result<Vec<PathBuf>, String> {
@@ -114,7 +115,7 @@ fn retained(dir: &Path, today: NaiveDate, days: u64) -> Result<Vec<PathBuf>, Str
         let Some(name) = name.to_str() else {
             continue;
         };
-        let Ok(day) = NaiveDate::parse_from_str(name, "sayit-%Y-%m-%d.log") else {
+        let Ok(day) = NaiveDate::parse_from_str(name, "offhand-%Y-%m-%d.log") else {
             continue;
         };
         if filename(day) != name {

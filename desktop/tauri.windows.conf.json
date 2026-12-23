@@ -5,8 +5,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "SimpChinese"],
-        "installerHooks": "./installer-hooks.nsh"
+        "languages": ["English", "SimpChinese"]
       }
     }
   }

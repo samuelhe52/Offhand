@@ -9,7 +9,7 @@ fn main() {
                 .file("native/input.m")
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
-                .compile("sayit_platform");
+                .compile("offhand_platform");
             for framework in ["AppKit", "ApplicationServices", "Carbon", "CoreAudio"] {
                 println!("cargo:rustc-link-lib=framework={framework}");
             }
@@ -20,7 +20,7 @@ fn main() {
                 .std("c++17")
                 .flag_if_supported("/EHsc")
                 .file("native/windows.cpp")
-                .compile("sayit_platform");
+                .compile("offhand_platform");
             for lib in [
                 "user32", "advapi32", "ole32", "oleaut32", "uuid", "gdi32", "shcore", "shlwapi",
                 "winmm",
@@ -28,6 +28,6 @@ fn main() {
                 println!("cargo:rustc-link-lib={lib}");
             }
         }
-        other => panic!("sayit-platform requires macOS or Windows, not {other}"),
+        other => panic!("offhand-platform requires macOS or Windows, not {other}"),
     }
 }

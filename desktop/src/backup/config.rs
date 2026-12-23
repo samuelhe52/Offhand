@@ -1,9 +1,10 @@
 use super::{
     message,
-    selected::{string, words, BUILTIN},
+    selected::{string, words},
     Preferences, INVALID,
 };
-use sayit_routes::{catalog, writing, AiProfile, Profile};
+use crate::styles::{self, BUILTIN};
+use offhand_routes::{catalog, writing, AiProfile, Profile};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -341,13 +342,13 @@ pub(super) fn reconcile_shortcuts(old: &Preferences, next: &mut Preferences) -> 
         .collect();
     let mut warnings = Vec::new();
     let mut bindings = next.bindings();
-    let changed = |b: &sayit_keys::Binding| local.get(&b.action) != Some(&b.shortcut);
+    let changed = |b: &offhand_keys::Binding| local.get(&b.action) != Some(&b.shortcut);
     bindings.retain(|b| !b.shortcut.is_empty());
     bindings.sort_by_key(changed);
     let mut fixed = bindings.partition_point(|b| !changed(b));
     while fixed < bindings.len() {
         let Some(i) =
-            (fixed..bindings.len()).find(|&i| sayit_keys::validate(&bindings[..=i]).is_err())
+            (fixed..bindings.len()).find(|&i| offhand_keys::validate(&bindings[..=i]).is_err())
         else {
             break;
         };
@@ -406,6 +407,22 @@ pub(super) fn restore(
 ) -> Result<Preferences, String> {
     let mut merged = serde_json::to_value(old).map_err(message)?;
     let destination = merged.as_object_mut().unwrap();
+    // The file keeps styles and app rules beside the settings that refer to them.
+    let beside = ["promptPresets", "appPromptRules"];
+    if let Some(Value::Object(mut settings)) = data.get_mut("appSettings").map(Value::take) {
+        for key in beside {
+            if let Some(rows) = data.get_mut(key) {
+                settings.insert(key.into(), rows.take());
+            }
+        }
+        styles::upgrade(&mut settings);
+        for key in beside {
+            if let Some(rows) = settings.remove(key) {
+                data[key] = rows;
+            }
+        }
+        data["appSettings"] = Value::Object(settings);
+    }
     if let Some(value) = data.get_mut("appSettings") {
         let incoming = std::mem::take(value.as_object_mut().ok_or(INVALID)?);
         let count = incoming.len();
@@ -422,7 +439,7 @@ pub(super) fn restore(
         }
         destination.extend(changes);
     }
-    for key in ["promptPresets", "appPromptRules"] {
+    for key in beside {
         if let Some(array) = data.get_mut(key) {
             validate_rows(key, array)?;
             sections.push(json!({"kind":key,"total":array.as_array().unwrap().len()}));

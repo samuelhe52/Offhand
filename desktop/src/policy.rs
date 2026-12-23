@@ -1,6 +1,6 @@
-use crate::{preferences::Preferences, system::content};
-use sayit_platform::TextRead;
-use sayit_routes::{catalog, AiProfile, Cloud, Context, Profile};
+use crate::{preferences::Preferences, styles, system::content};
+use offhand_platform::TextRead;
+use offhand_routes::{catalog, AiProfile, Cloud, Context, Profile};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -71,7 +71,7 @@ pub fn configured(row: &Value) -> Option<AiProfile> {
     let profile = AiProfile::deserialize(row).ok()?;
     (!profile.model.trim().is_empty()
         && (profile.provider != "openai_compat" || !profile.api_url.trim().is_empty())
-        && sayit_routes::writing::configured(&profile))
+        && offhand_routes::writing::configured(&profile))
     .then_some(profile)
 }
 
@@ -80,7 +80,7 @@ pub fn speech_profile(row: &Value) -> Result<Profile, &'static str> {
     let model = catalog::resolve(&profile).map_err(|_| "asr.err.unknownProvider")?;
     let address = profile.api_url.trim();
     if (model.provider == "openai_compat" || !address.is_empty())
-        && (!model.custom_url || !sayit_routes::files::valid_base_url(address))
+        && (!model.custom_url || !offhand_routes::files::valid_base_url(address))
     {
         return Err("asrProvider.missingUrl");
     }
@@ -255,7 +255,7 @@ impl Plan {
     pub fn new(
         p: &Preferences,
         action: &'static str,
-        target: Option<&sayit_platform::Target>,
+        target: Option<&offhand_platform::Target>,
     ) -> Self {
         let words = words(p);
         let safe = target.filter(|t| !t.secure);
@@ -324,10 +324,10 @@ impl Plan {
                         .iter()
                         .find(|r| matches_app(r, &app))
                 });
-                let active = p.text("activePresetId", "intent");
+                let active = p.text("activePresetId", styles::DEFAULT);
                 let chosen = rule.and_then(|r| r["presetId"].as_str()).unwrap_or(active);
                 let builtins = lib["presets"][lang].as_array().unwrap();
-                let prompt = [chosen, active, "intent"]
+                let prompt = [chosen, active, styles::DEFAULT]
                     .into_iter()
                     .find_map(|id| {
                         let builtin = builtins.iter().find(|r| r["id"] == id);

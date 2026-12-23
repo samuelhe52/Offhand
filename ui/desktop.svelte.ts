@@ -13,7 +13,7 @@ type Localized<T> = Record<'en'|'zh-CN',T>
 type Library = {presets:Localized<PromptPreset[]>;rules:AppPromptRule[];groups:WordGroup[];selection:Localized<string>;translate:Localized<string>;ask:Localized<string>}
 type Catalog = {asr:RemoteModel[];ai:AiService[]}
 export type Progress = {id:string;bytes:number;total:number}
-export type Health = {permission:boolean;controlSettings:'accessibility'|'deviceControl'|'protectionOverride';keys:boolean;keyError:string;loaded:string|null;os:'macos'|'windows';version:string;microphone:'authorized'|'denied'|'restricted'|'not_determined';secureInput:boolean;translocated:boolean}
+export type Health = {permission:boolean;controlSettings:'accessibility'|'deviceControl'|'protectionOverride';keys:boolean;keyError:string;loaded:string|null;os:'macos'|'windows';version:string;microphone:'authorized'|'denied'|'restricted'|'not_determined';secureInput:boolean;translocated:boolean;previousApp:boolean}
 export type Mic = {id:string;name:string;default:boolean}
 export type Language = (english:string,chinese:string)=>string
 export function translator(locale?:string):Language {
@@ -54,7 +54,7 @@ class Desktop {
   ai = $derived((this.prefs?.['cloudAi.profiles'] as AiProfile[]|undefined)?.find(row=>row.id===this.prefs?.['cloudAi.activeProfileId']))
   asr = $derived((this.prefs?.['cloudAsr.profiles'] as Profile[]|undefined)?.find(row=>row.id===this.prefs?.['cloudAsr.activeProfileId']))
   preset = $derived.by(()=>{
-    const key=this.prefs?.activePresetId||'intent'
+    const key=this.prefs?.activePresetId||'clean'
     if(this.library?.presets.en.some(p=>p.id===key))return this.l(`builtinPreset.${key}`)
     return (this.prefs?.promptPresets as PromptPreset[]|undefined)?.find(p=>p.id===key)?.name ?? this.l('titleBar.defaultPreset')
   })

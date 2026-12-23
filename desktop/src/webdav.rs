@@ -7,6 +7,7 @@ use crate::{
     store::{message, now},
     State,
 };
+pub(crate) use address::FOLDER;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -439,7 +440,7 @@ mod tests {
         assert!(Settings::from_prefs(&p).validate(true).is_err());
         p.extra.insert(
             "webdav.confirmedFolder".into(),
-            json!("https://example.org/old/SayIt-Local/"),
+            json!("https://example.org/old/Offhand/"),
         );
         p.extra.insert("webdav.confirmedUser".into(), json!("a"));
         Settings::from_prefs(&p).validate(true).unwrap();

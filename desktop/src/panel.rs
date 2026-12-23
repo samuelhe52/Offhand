@@ -1,4 +1,4 @@
-use sayit_platform::Area;
+use offhand_platform::Area;
 use serde::Serialize;
 use std::sync::Mutex;
 #[cfg(windows)]
@@ -133,7 +133,7 @@ fn keep(panel: &WebviewWindow, ratio: f64) -> tauri::Result<()> {
     let own = panel.hwnd()?.0 as usize;
     let zoom = css_zoom(ratio, panel.scale_factor()?);
     let mut keeper = KEEPER.lock().unwrap();
-    let front = sayit_platform::foreground();
+    let front = offhand_platform::foreground();
     if front != own {
         keeper.editor = front;
     }
@@ -144,7 +144,7 @@ fn keep(panel: &WebviewWindow, ratio: f64) -> tauri::Result<()> {
         keeper.checked = Some(Instant::now());
     }
     if due || front == own {
-        sayit_platform::raise(own, keeper.editor);
+        offhand_platform::raise(own, keeper.editor);
     }
     // Just after a move the page still reports the previous display's ratio.
     let resized = (zoom - keeper.seen).abs() < 0.01 && (zoom - keeper.zoom).abs() >= 0.01;
@@ -154,7 +154,7 @@ fn keep(panel: &WebviewWindow, ratio: f64) -> tauri::Result<()> {
     }
     // A card stays where it is, so that the pointer can reach it.
     let moved =
-        due && layout != Layout::Card && sayit_platform::area().is_some_and(|a| a != keeper.area);
+        due && layout != Layout::Card && offhand_platform::area().is_some_and(|a| a != keeper.area);
     drop(keeper);
     if resized || moved {
         place(panel, layout);
@@ -188,7 +188,7 @@ fn hide_blank(app: &AppHandle, panel: WebviewWindow) {
 fn place(panel: &WebviewWindow, layout: Layout) {
     #[cfg(windows)]
     let mut scale = None;
-    let area = sayit_platform::area().or_else(|| {
+    let area = offhand_platform::area().or_else(|| {
         let screen = panel.primary_monitor().ok().flatten()?;
         let rect = screen.work_area();
         #[cfg(windows)]
@@ -209,11 +209,11 @@ fn place(panel: &WebviewWindow, layout: Layout) {
     #[cfg(target_os = "macos")]
     if let Ok(ptr) = panel.ns_window() {
         let (x, y, w, h) = frame(area, layout, 1.);
-        sayit_platform::set_frame(ptr as usize, x, y, w, h);
+        offhand_platform::set_frame(ptr as usize, x, y, w, h);
     }
     #[cfg(windows)]
     {
-        let dpi = scale.unwrap_or_else(sayit_platform::monitor_scale);
+        let dpi = scale.unwrap_or_else(offhand_platform::monitor_scale);
         let zoom = {
             let mut keeper = KEEPER.lock().unwrap();
             keeper.area = area;
@@ -255,7 +255,7 @@ pub fn overlay_hit(
     #[cfg(windows)]
     keep(&window, ratio)?;
     #[cfg(target_os = "macos")]
-    let hit = sayit_platform::window_pointer(window.ns_window()? as usize)
+    let hit = offhand_platform::window_pointer(window.ns_window()? as usize)
         .is_some_and(|point| accepts(&rects, point));
     #[cfg(windows)]
     let hit = {
@@ -301,12 +301,12 @@ impl Panel {
             place(&panel, layout);
             // tao shows windows with SW_SHOW, which may also activate them.
             #[cfg(windows)]
-            let editor = sayit_platform::foreground();
+            let editor = offhand_platform::foreground();
             let _ = panel.show();
             #[cfg(windows)]
             if let Ok(window) = panel.hwnd() {
                 KEEPER.lock().unwrap().editor = editor;
-                sayit_platform::raise(window.0 as usize, editor);
+                offhand_platform::raise(window.0 as usize, editor);
             }
         });
     }

@@ -19,7 +19,7 @@ fn main() {
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let src = PathBuf::from(
-            std::env::var_os("DEP_SAYIT_SPEECH_RUNTIME_DIR").expect("Missing speech runtime"),
+            std::env::var_os("DEP_OFFHAND_SPEECH_RUNTIME_DIR").expect("Missing speech runtime"),
         );
         println!("cargo:rerun-if-changed={}", src.display());
         let dst = Path::new("transcribe-libs");

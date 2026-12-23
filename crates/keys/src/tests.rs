@@ -446,7 +446,10 @@ fn only_paired_windows_synthetic_releases_finish_a_hold() {
                 injected,
                 ..physical
             };
-            let up = WindowsKey { down: false, ..synthetic };
+            let up = WindowsKey {
+                down: false,
+                ..synthetic
+            };
             assert!(!s.windows_key(synthetic, false, || 0));
             assert!(!s.windows_key(up, recovery, || 0));
             expect(&rx, &[]);
@@ -474,7 +477,15 @@ fn a_synthetic_modifier_release_cannot_fire_a_tap() {
         time: 0,
     };
     s.windows_key(key, false, || 0);
-    s.windows_key(WindowsKey { down: false, injected: true, ..key }, false, || 0);
+    s.windows_key(
+        WindowsKey {
+            down: false,
+            injected: true,
+            ..key
+        },
+        false,
+        || 0,
+    );
     expect(&rx, &[]);
     s.windows_key(key, false, || 0);
     s.windows_key(WindowsKey { down: false, ..key }, false, || 0);

@@ -94,7 +94,7 @@ impl Permit {
     }
 }
 
-impl sayit_platform::DeliveryPermit for Permit {
+impl offhand_platform::DeliveryPermit for Permit {
     fn begin(&self) -> bool {
         self.advance(State::Pending, State::Publishing)
     }
@@ -109,7 +109,7 @@ impl sayit_platform::DeliveryPermit for Permit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sayit_platform::DeliveryPermit;
+    use offhand_platform::DeliveryPermit;
 
     #[test]
     fn escape_interrupts_the_remaining_keys_of_a_long_dictation() {

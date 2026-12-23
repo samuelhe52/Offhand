@@ -12,6 +12,12 @@ int32_t si_control_settings(void) {
     return 0;
 }
 
+bool si_running(const char *bundle) {
+    @autoreleasepool {
+        return [NSRunningApplication runningApplicationsWithBundleIdentifier:@(bundle)].count > 0;
+    }
+}
+
 bool si_permissions(bool prompt) {
     @autoreleasepool {
         if (@available(macOS 27.3, *)) {

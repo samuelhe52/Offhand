@@ -33,7 +33,7 @@ function verify(app) {
 }
 
 function install() {
-  const staging = mkdtempSync('/Applications/.sayit-');
+  const staging = mkdtempSync('/Applications/.offhand-');
   const candidate = join(staging, name);
   let keepBackup = false;
   try {
@@ -44,7 +44,7 @@ function install() {
       const requirement = join(staging, 'installed.req');
       run('codesign', '-d', '-r', requirement, installed);
       const rule = readFileSync(requirement, 'utf8').match(/^designated => (.+)$/m)?.[1];
-      if (!rule) throw new Error('The installed app has no explicit signing requirement. See the README for migration from ad hoc signing.');
+      if (!rule) throw new Error('The installed app was not signed with a certificate. Quit it, move it out of /Applications, install again and grant the permissions once more.');
       try {
         run('codesign', '--verify', '-R=' + rule, candidate);
       } catch {

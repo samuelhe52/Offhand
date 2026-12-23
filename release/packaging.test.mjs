@@ -11,7 +11,7 @@ test('an intact ad hoc signature fails the Developer ID requirement', { skip: pr
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'test-executable');
   copyFileSync('/usr/bin/true', path);
-  execFileSync('/usr/bin/codesign', ['--force', '-s', '-', '--identifier', 'io.github.samuelhe52.sayit', path], { stdio: 'pipe' });
+  execFileSync('/usr/bin/codesign', ['--force', '-s', '-', '--identifier', 'io.github.samuelhe52.offhand', path], { stdio: 'pipe' });
   execFileSync('/usr/bin/codesign', ['--verify', '--strict', path]);
   assert.throws(() => policy.verifyMacDistribution(path), error => error.status === 3);
 });

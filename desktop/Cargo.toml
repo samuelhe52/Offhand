@@ -1,19 +1,19 @@
 [package]
-name = "sayit-desktop"
-version = "0.3.0"
+name = "offhand"
+version = "0.4.0"
 edition = "2021"
 license = "AGPL-3.0-only"
-default-run = "sayit-desktop"
+default-run = "offhand"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-sayit-input = { path = "../crates/input" }
-sayit-keys = { path = "../crates/keys" }
-sayit-platform = { path = "../crates/platform" }
-sayit-speech = { path = "../crates/speech" }
-sayit-routes = { path = "../crates/routes" }
+offhand-input = { path = "../crates/input" }
+offhand-keys = { path = "../crates/keys" }
+offhand-platform = { path = "../crates/platform" }
+offhand-speech = { path = "../crates/speech" }
+offhand-routes = { path = "../crates/routes" }
 tauri = { version = "2.11", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
@@ -23,7 +23,6 @@ sys-locale = "0.3"
 tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-semver = "1"
 uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "fs", "io-util"] }
 rusqlite = { version = "0.37", features= ["bundled"] }

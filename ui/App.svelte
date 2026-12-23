@@ -45,13 +45,13 @@
   }
   onMount(()=>{
     void app.load()
-    const retry=window.setInterval(()=>{if(app.health&&!app.health.keys)void refresh()},2000)
+    const retry=window.setInterval(()=>{if(app.health&&(!app.health.keys||app.health.previousApp))void refresh()},2000)
     return ()=>{window.clearInterval(retry);app.close()}
   })
 </script>
 <svelte:window onfocus={refresh}/>
 {#snippet brand()}
-  <div class="brand" data-tauri-drag-region><img src={icon} srcset={`${retina} 2x`} alt=""/>SayIt</div>
+  <div class="brand" data-tauri-drag-region><img src={icon} srcset={`${retina} 2x`} alt=""/>Offhand</div>
 {/snippet}
 {#if !app.loading}
   {#if p&&app.health&&app.totals&&app.library&&app.catalog}
@@ -87,11 +87,11 @@
     {#if !p.onboardingComplete}<Welcome/>{/if}
     {#if app.sheet}<SettingsSheet/>{:else}<Notices/>{/if}
   {:else}
-    <section class="empty"><h2>SayIt</h2><p>{app.problem}</p><button onclick={()=>app.load()}>{app.t('Try again','重试')}</button></section>
+    <section class="empty"><h2>Offhand</h2><p>{app.problem}</p><button onclick={()=>app.load()}>{app.t('Try again','重试')}</button></section>
   {/if}
 {/if}
 <style>
-  header,footer,.brand,.workspace,.windows{display:flex;align-items:center}header{height:40px;background:var(--side);border-bottom:1px solid var(--border);padding-left:12px}header .space{height:100%;flex:1}.brand{gap:9px;font:800 14px/20px Nunito,system-ui;letter-spacing:.1px}.brand img{width:28px;height:28px;pointer-events:none}aside .brand{padding:0 8px 16px;gap:10px;font-size:16px}
+  header,footer,.brand,.workspace,.windows{display:flex;align-items:center}header{height:40px;background:var(--side);border-bottom:1px solid var(--border);padding-left:12px}header .space{height:100%;flex:1}.brand{gap:9px;font:650 14px/20px system-ui;letter-spacing:-.1px}.brand img{width:28px;height:28px;pointer-events:none}aside .brand{padding:0 8px 16px;gap:10px;font-size:16px}
   .workspace{align-items:stretch;height:calc(100% - 40px)}aside{padding:16px 12px;display:flex;flex-direction:column;flex-shrink:0;width:192px;background:var(--side);border-right:1px solid var(--border)}
   /* Keep the 2px focus outline and its 2px offset inside the scrollport. */
   nav{display:flex;flex-direction:column;gap:4px;overflow:auto;padding:4px;margin:-4px;scroll-padding:4px}

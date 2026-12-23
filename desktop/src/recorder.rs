@@ -12,9 +12,9 @@ use crate::{
     store::Record,
     Core,
 };
-use sayit_input::{Event as InputEvent, Stream};
-use sayit_keys::{Edge, Event as Key};
-use sayit_platform::{self as platform, Insertion, OutputMute, Target};
+use offhand_input::{Event as InputEvent, Stream};
+use offhand_keys::{Edge, Event as Key};
+use offhand_platform::{self as platform, Insertion, OutputMute, Target};
 use std::{
     collections::BTreeMap,
     mem,
@@ -97,7 +97,7 @@ enum History {
 }
 
 trait Host {
-    fn recognition_settings(&self) -> Result<(Preferences, Option<sayit_speech::Lease>), String>;
+    fn recognition_settings(&self) -> Result<(Preferences, Option<offhand_speech::Lease>), String>;
     fn choose_preset(&self, id: &str) -> Result<(), String>;
     fn toggle_ai(&self) -> Result<(), String>;
     fn copy_result(&self, turn: Turn) -> Result<(), String>;
@@ -110,7 +110,7 @@ struct Request {
     prefs: Arc<Preferences>,
     action: &'static str,
     hold: bool,
-    lease: Option<sayit_speech::Lease>,
+    lease: Option<offhand_speech::Lease>,
     _guard: tokio::sync::OwnedRwLockReadGuard<()>,
 }
 
@@ -158,9 +158,10 @@ impl Capture {
     ) -> Result<Box<Self>, String> {
         let p = &request.prefs;
         let (tx, rx) = mpsc::channel();
-        let input = sayit_input::open_while(&p.selected_mic, p.mic_noise_suppression, tx, || {
-            !cancel.load(Ordering::Acquire)
-        })?;
+        let input =
+            offhand_input::open_while(&p.selected_mic, p.mic_noise_suppression, tx, || {
+                !cancel.load(Ordering::Acquire)
+            })?;
         let now = Instant::now();
         Ok(Box::new(Self {
             request,
@@ -589,7 +590,11 @@ impl<H: Host> Driver<H> {
                     return self.fault(e);
                 }
                 if let Some(lease) = &request.lease {
-                    drop(crate::models::preload_turn(&self.core, lease, &request.prefs));
+                    drop(crate::models::preload_turn(
+                        &self.core,
+                        lease,
+                        &request.prefs,
+                    ));
                 }
                 self.opening = Arc::default();
                 self.phase = Phase::Opening(hold);

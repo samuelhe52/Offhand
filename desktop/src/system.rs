@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 
 pub fn mic_permission() -> &'static str {
     #[cfg(target_os = "macos")]
-    return sayit_input::microphone_permission();
+    return offhand_input::microphone_permission();
     #[cfg(not(target_os = "macos"))]
     "authorized"
 }
@@ -35,7 +35,7 @@ pub async fn grant(window: WebviewWindow, app: AppHandle, kind: String) -> Resul
     {
         let pane = match kind.as_str() {
             "accessibility" => {
-                if sayit_platform::permissions(true) {
+                if offhand_platform::permissions(true) {
                     return Ok(());
                 }
                 "Accessibility"
@@ -43,7 +43,7 @@ pub async fn grant(window: WebviewWindow, app: AppHandle, kind: String) -> Resul
             "microphone" => match mic_permission() {
                 "authorized" => return Ok(()),
                 "not_determined" => {
-                    return tauri::async_runtime::spawn_blocking(sayit_input::authorize)
+                    return tauri::async_runtime::spawn_blocking(offhand_input::authorize)
                         .await
                         .map_err(message)?
                 }
@@ -78,15 +78,15 @@ pub async fn test_microphone(
     let p = state.core.store.prefs()?;
     tauri::async_runtime::spawn_blocking(move || {
         let (tx, rx) = mpsc::channel();
-        let _stream = sayit_input::open(&p.selected_mic, p.mic_noise_suppression, tx)?;
+        let _stream = offhand_input::open(&p.selected_mic, p.mic_noise_suppression, tx)?;
         let end = Instant::now() + Duration::from_secs(3);
         let mut peak = None;
         while Instant::now() < end {
             match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-                Ok(sayit_input::Event::Samples(data)) => {
+                Ok(offhand_input::Event::Samples(data)) => {
                     peak = peak.max(data.into_iter().map(i16::unsigned_abs).max())
                 }
-                Ok(sayit_input::Event::Fault(e)) => return Err(e),
+                Ok(offhand_input::Event::Fault(e)) => return Err(e),
                 Err(mpsc::RecvTimeoutError::Timeout) => break,
                 Err(_) => return Err("Microphone disconnected".into()),
             }
@@ -102,7 +102,7 @@ pub async fn test_microphone(
 pub async fn active_app(window: WebviewWindow) -> Result<Option<Value>, String> {
     main_only(&window)?;
     tauri::async_runtime::spawn_blocking(|| {
-        sayit_platform::target(sayit_platform::TextRead::None)
+        offhand_platform::target(offhand_platform::TextRead::None)
             .ok()
             .map(|t| json!({"processName":t.process,"bundleId":t.bundle_id,"windowTitle":t.title}))
     })
@@ -171,5 +171,5 @@ pub fn content() -> &'static Value {
 
 #[tauri::command]
 pub fn catalog() -> Value {
-    json!({"asr":sayit_routes::catalog::models(),"ai":sayit_routes::writing::services()})
+    json!({"asr":offhand_routes::catalog::models(),"ai":offhand_routes::writing::services()})
 }

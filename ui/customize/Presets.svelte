@@ -14,7 +14,7 @@
   const l = $derived(app.l)
   const p = $derived(app.prefs!)
   const shortcuts = $derived((p.presetShortcuts as Record<string,string> | undefined) ?? {})
-  const active = $derived(presets.find(item=>item.id===p.activePresetId)?.id ?? presets[0]?.id)
+  const active = $derived(presets.find(item=>item.id===p.activePresetId)?.id ?? 'clean')
   const custom = $derived(presets.slice(definitions.length))
   const sort = $derived(custom.length>1)
   let editor=$state<HTMLDivElement>()!
@@ -74,7 +74,7 @@
     const presetShortcuts = {...shortcuts}
     delete presetShortcuts[id]
     const patch:Partial<Preferences> = {promptPresets:saved.filter(item=>item.id!==id),presetShortcuts}
-    if(active===id) patch.activePresetId = 'intent'
+    if(active===id) patch.activePresetId = 'clean'
     if(rules.some(rule=>rule.presetId===id)) patch.appPromptRules = rules.map(rule=>rule.presetId===id ? {...rule,presetId:undefined} : rule)
     if(await app.save(patch)) {
       if(draft?.id===id) draft=undefined

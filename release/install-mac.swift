@@ -26,14 +26,14 @@ func waitUntil(_ condition: () -> Bool) -> Bool {
 let copies = running()
 if let app = copies.first {
     guard copies.count == 1, app.bundleURL?.path == destination else {
-        fail("Quit other copies of SayIt Local before installing.")
+        fail("Quit other copies of Offhand before installing.")
     }
     guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
           !windows.contains(where: {
               $0[kCGWindowOwnerPID as String] as? Int32 == app.processIdentifier &&
               $0[kCGWindowLayer as String] as? Int == NSWindow.Level.statusBar.rawValue
           }) else { fail("Finish the current dictation or close the overlay before installing.") }
-    guard app.terminate(), waitUntil({ app.isTerminated }) else { fail("SayIt did not quit.") }
+    guard app.terminate(), waitUntil({ app.isTerminated }) else { fail("Offhand did not quit.") }
 }
 
 // Keep the previous bundle in staging until the new process finishes launching.

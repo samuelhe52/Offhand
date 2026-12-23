@@ -3001,6 +3001,99 @@ dependencies = [
 ]
 
 [[package]]
+name = "offhand"
+version = "0.4.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "csv",
+ "futures-util",
+ "hound",
+ "image",
+ "memory-stats",
+ "offhand-input",
+ "offhand-keys",
+ "offhand-platform",
+ "offhand-routes",
+ "offhand-speech",
+ "quick-xml 0.38.4",
+ "regex",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sys-locale",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "ts-rs",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "offhand-input"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "cpal",
+ "nnnoiseless",
+ "objc2",
+ "objc2-av-foundation",
+ "serde",
+ "speexdsp-resampler",
+]
+
+[[package]]
+name = "offhand-keys"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "offhand-platform"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "offhand-routes"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "flate2",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "ts-rs",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "offhand-speech"
+version = "0.1.0"
+dependencies = [
+ "silero-vad-crs",
+ "transcribe-cpp",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3724,100 +3817,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "sayit-desktop"
-version = "0.3.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "csv",
- "futures-util",
- "hound",
- "image",
- "memory-stats",
- "quick-xml 0.38.4",
- "regex",
- "reqwest 0.12.28",
- "rusqlite",
- "sayit-input",
- "sayit-keys",
- "sayit-platform",
- "sayit-routes",
- "sayit-speech",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sys-locale",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tempfile",
- "tokio",
- "tokio-util",
- "ts-rs",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "sayit-input"
-version = "0.1.0"
-dependencies = [
- "block2",
- "cpal",
- "nnnoiseless",
- "objc2",
- "objc2-av-foundation",
- "serde",
- "speexdsp-resampler",
-]
-
-[[package]]
-name = "sayit-keys"
-version = "0.1.0"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "sayit-platform"
-version = "0.1.0"
-dependencies = [
- "cc",
-]
-
-[[package]]
-name = "sayit-routes"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "chrono",
- "flate2",
- "futures-util",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "ts-rs",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "sayit-speech"
-version = "0.1.0"
-dependencies = [
- "silero-vad-crs",
- "transcribe-cpp",
 ]
 
 [[package]]

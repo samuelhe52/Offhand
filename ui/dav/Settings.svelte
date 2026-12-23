@@ -102,7 +102,7 @@
         draft.confirmed = e.currentTarget.checked ? folder : null
         if (!draft.confirmed) draft.enabled = false
       }}/>
-      <span>{t('Allow backups and removal of old SayIt Local copies only in:', '仅允许在以下目录备份和清理 SayIt Local 的旧备份：')}</span>
+      <span>{t('Allow backups and removal of old Offhand copies only in:', '仅允许在以下目录备份和清理 Offhand 的旧备份：')}</span>
     </label>
     {#if url && !warning}
       <p class="address" dir="ltr">{folder}</p>

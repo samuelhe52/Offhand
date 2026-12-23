@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
+use offhand_speech::Config;
 use reqwest::{header, Client, StatusCode};
-use sayit_speech::Config;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -179,7 +179,7 @@ impl crate::Core {
 impl crate::State {
     pub(super) fn recognition_settings(
         &self,
-    ) -> Result<(Preferences, Option<sayit_speech::Lease>), String> {
+    ) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
         // Keep a settings change from invalidating the model between the
         // preference snapshot and acquisition of its generation.
         let _guard = self.settings_lock.lock().unwrap();
@@ -218,7 +218,7 @@ pub(super) fn preload(state: &crate::State, id: &str) -> Result<Loading, String>
 /// recognition repeats a failed load and reports the error itself.
 pub(super) fn preload_turn(
     core: &Arc<crate::Core>,
-    lease: &sayit_speech::Lease,
+    lease: &offhand_speech::Lease,
     prefs: &Preferences,
 ) -> Result<Loading, String> {
     warm(core.clone(), lease.begin_preload(), prefs.clone())
@@ -226,7 +226,7 @@ pub(super) fn preload_turn(
 
 fn warm(
     core: Arc<crate::Core>,
-    ticket: sayit_speech::Preload,
+    ticket: offhand_speech::Preload,
     prefs: Preferences,
 ) -> Result<Loading, String> {
     // A warmup reads model files, not History. Keep moves and deletion out,
@@ -679,15 +679,15 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "SAYIT_TEST_MODELS points at local SenseVoice weights"]
+    #[ignore = "OFFHAND_TEST_MODELS points at local SenseVoice weights"]
     fn rejected_deletion_does_not_cancel_an_existing_preload() {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::Core {
             store: crate::store::Store::open(dir.path()).unwrap(),
             models: Models::new(dir.path().join("models")).unwrap(),
-            engine: sayit_speech::Engine::new(),
+            engine: offhand_speech::Engine::new(),
         };
-        let weights = Models::new(std::env::var_os("SAYIT_TEST_MODELS").unwrap().into()).unwrap();
+        let weights = Models::new(std::env::var_os("OFFHAND_TEST_MODELS").unwrap().into()).unwrap();
         let prefs = Preferences {
             accelerator: "cpu".into(),
             ..Default::default()
@@ -707,7 +707,7 @@ mod tests {
         let core = Arc::new(crate::Core {
             store: crate::store::Store::open(dir.path()).unwrap(),
             models: Models::new(dir.path().join("models")).unwrap(),
-            engine: sayit_speech::Engine::new(),
+            engine: offhand_speech::Engine::new(),
         });
         let prefs = Preferences::default();
         let lease = core.engine.hold();

@@ -167,17 +167,14 @@ unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, context: Ref) -> Re
                     }
                 }
             }
-            let copy = CopyKey::classify(
-                kind == KEY_DOWN && key == COPY_KEY,
-                state.copy_id(),
-                || {
+            let copy =
+                CopyKey::classify(kind == KEY_DOWN && key == COPY_KEY, state.copy_id(), || {
                     if state.copy.as_ref().is_some_and(CopyTarget::valid) {
                         CGEventGetIntegerValueField(event, FIELD_TARGET_PID) as usize
                     } else {
                         0
                     }
-                },
-            );
+                });
             state.key_input(
                 key,
                 kind == KEY_DOWN,
@@ -210,7 +207,7 @@ unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, context: Ref) -> Re
 }
 
 pub(super) fn run(shared: &Shared, ready: SyncSender<Result<(), String>>) {
-    const PERMISSION: &str = "Global shortcuts need Accessibility access. Open System Settings → Privacy & Security → Accessibility, enable SayIt, then retry.";
+    const PERMISSION: &str = "Global shortcuts need Accessibility access. Open System Settings → Privacy & Security → Accessibility, enable Offhand, then retry.";
     unsafe {
         // AXIsProcessTrusted does not prompt. Never create an active tap before
         // consent: a failed creation can otherwise produce a system prompt.
@@ -228,14 +225,14 @@ pub(super) fn run(shared: &Shared, ready: SyncSender<Result<(), String>>) {
         );
         if tap.is_null() {
             let _ = ready.send(Err(format!(
-                "{PERMISSION} If already enabled, restart SayIt and check Input Monitoring."
+                "{PERMISSION} If already enabled, restart Offhand and check Input Monitoring."
             )));
             return;
         }
         let source = CFMachPortCreateRunLoopSource(ptr::null_mut(), tap, 0);
         if source.is_null() {
             let _ = ready.send(Err(
-                "macOS couldn't attach the shortcut listener. Restart SayIt and retry.".into(),
+                "macOS couldn't attach the shortcut listener. Restart Offhand and retry.".into(),
             ));
         } else {
             let run_loop = CFRunLoopGetCurrent();

@@ -83,7 +83,7 @@ fn foreign_shortcuts_keep_local_bindings_without_blocking_other_imports() {
         "settings",
         &json!({
             "shortcutHandsFree":"F6", "shortcutPTT":"F7", "shortcutAsk":"F8",
-            "presetShortcuts":{"intent":"F9"}
+            "presetShortcuts":{"clean":"F9"}
         }),
     )
     .unwrap();
@@ -106,7 +106,7 @@ fn foreign_shortcuts_keep_local_bindings_without_blocking_other_imports() {
         ("toggle", "F6"),
         ("hold", "F7"),
         ("translate", ""),
-        ("preset:intent", "F9"),
+        ("preset:clean", "F9"),
     ] {
         assert!(warnings
             .iter()
@@ -121,7 +121,7 @@ fn foreign_shortcuts_keep_local_bindings_without_blocking_other_imports() {
     assert_eq!(p.shortcut_toggle_ai, "F10");
     assert_eq!(
         p.extra["presetShortcuts"],
-        json!({"intent":"F9","faithful":"F11"})
+        json!({"clean":"F9","light":"F11"})
     );
     assert_eq!(f.db.recording("example-01").unwrap(), ZH);
 }
@@ -183,19 +183,43 @@ fn invalid_paste_preferences_are_rejected_before_restore() {
 }
 
 #[test]
+fn a_0_3_0_backup_brings_its_edited_styles_and_the_rules_that_use_them() {
+    let f = Fixture::new();
+    let mut data: Value = serde_json::from_str(SETTINGS).unwrap();
+    data["appVersion"] = json!("0.3.0");
+    data["appSettings"]["ai.builtinPromptLanguage"] = json!("en");
+    data["appSettings"]["activePresetId"] = json!("casual");
+    data["promptPresets"] = json!([
+        {"id":"casual","name":"x","systemPrompt":"my words","builtin":true,"builtinPromptLanguage":"en"},
+        {"id":"casual","name":"x","systemPrompt":"我的话","builtin":true,"builtinPromptLanguage":"zh-CN"}
+    ]);
+    data["appPromptRules"] = json!([
+        {"id":"mail","appId":"mail","name":"Mail","presetId":"faithful","enabled":true},
+        {"id":"chat","appId":"chat","name":"Chat","presetId":"casual","enabled":true}
+    ]);
+    f.apply(&f.preview(&f.json(&data.to_string())));
+    let p = f.db.prefs().unwrap();
+    assert_eq!(p.text("activePresetId", ""), "casual-en");
+    assert_eq!(p.extra["promptPresets"][0]["systemPrompt"], "my words");
+    assert_eq!(p.extra["promptPresets"][1]["id"], "casual-zh");
+    assert_eq!(p.extra["appPromptRules"][0]["presetId"], "light");
+    assert_eq!(p.extra["appPromptRules"][1]["presetId"], "casual-en");
+}
+
+#[test]
 fn selective_preset_names_do_not_shadow_built_in_choices() {
     let f = Fixture::new();
     let data = json!({"kind":"config", "formatVersion":2, "scope":"selected",
     "items":{"promptPresets":[
-        {"name":"Intent cleanup", "systemPrompt":"Custom English"},
-        {"name":"意图整理", "systemPrompt":"自定义整理"}
+        {"name":"Clean", "systemPrompt":"Custom English"},
+        {"name":"清晰整理", "systemPrompt":"自定义整理"}
     ]}});
     let path = f.json(&data.to_string());
     f.apply(&f.preview(&path));
     let p = f.db.prefs().unwrap();
     let rows = &p.extra["promptPresets"];
-    assert_eq!(rows[0]["name"], "Intent cleanup (Imported)");
-    assert_eq!(rows[1]["name"], "意图整理 (Imported)");
+    assert_eq!(rows[0]["name"], "Clean (Imported)");
+    assert_eq!(rows[1]["name"], "清晰整理 (Imported)");
     assert_eq!(f.preview(&path)["sections"][0]["skipped"], 2);
 }
 

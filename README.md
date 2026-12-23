@@ -1,79 +1,102 @@
-# SayIt Local
+<p align="center"><img src="ui/brand/icon-160.png" width="96" alt=""></p>
+<h1 align="center">Offhand</h1>
+<p align="center">Press a key, say it, and the text appears at your cursor.</p>
 
-Press a shortcut, speak, and SayIt Local types into the app you’re using on macOS or Windows. With local recognition, audio stays on your computer. Optional AI cleanup sends the transcript to a provider you choose. If you use cloud recognition instead, that service receives the audio.
+<p align="center"><img src="docs/home.png" width="820" alt="Offhand's Home screen with recent dictations"></p>
 
-## About the rewrite
+Offhand is a dictation app for the Mac. It works in any app that accepts text. Speech is recognized on your computer, in more than 30 languages, and works offline. If you like, an AI service of your choice then tidies up what you said.
 
-[**crosswk**](https://github.com/crosswk) created the original [SayIt](https://github.com/crosswk/SayIt). We liked the app, but we found the implementation bloated and felt it fell short of good engineering practices. **So we rewrote it from scratch, just for fun.**
+- **One key.** Press once to start and once to stop, or set a key to hold while you talk.
+- **Switch apps while you speak.** The text goes wherever your cursor is when it is ready.
+- **Local or cloud recognition.** Seven models run on your Mac. You can also use your own key for OpenAI, Gemini, Doubao, Qwen and others.
+- **Four cleanup styles**, from punctuation only to instructions for a coding agent. You can read, edit and replace every prompt.
+- **Translate or ask.** Separate shortcuts put a translation at your cursor or answer a question on screen.
+- **Searchable history**, with recordings you can play again or run through another model.
 
-We maintain SayIt Local independently. We kept the original dictation workflow, English and Chinese interface, and Git history from SayIt v0.2.7.
+The interface is in English and Chinese.
 
-The rewrite focuses on local transcription with optional cloud cleanup. Rust handles audio capture, shortcuts, recognition, saved credentials and pasting. The desktop interface was rebuilt in Svelte 5 on Tauri 2. You don’t need to run a server to dictate locally.
+## Install
 
-We also tuned several defaults and reworked key features with macOS power users in mind. For example, you can switch apps while dictating. SayIt pastes at the current cursor and keeps the transcript on the clipboard by default.
-
-The cleanup threshold now counts speech rather than the full recording, so a long pause won’t trigger an AI request. You can also set exactly how long an idle model stays in memory and choose a bell instead of a transcript window when pasting fails.
-
-SayIt Local has its own data directory. It cannot open backups made by the original app.
-
-## Run the desktop app
-
-Install [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), stable Rust, CMake and Node.js 22.12+ with npm. On macOS use macOS 14 or later and Xcode. On Windows use the MSVC toolchain and Vulkan SDK. Run from the repository root:
+There is no download yet, so you build Offhand yourself. You need macOS 14 or later, [Xcode](https://developer.apple.com/xcode/), [stable Rust](https://rustup.rs), CMake and Node.js 22.12 or later.
 
 ```sh
-npm ci
-npm start
+git clone https://github.com/samuelhe52/SayIt.git offhand
+cd offhand
+make setup
+make install
 ```
 
-Grant microphone access. On macOS, follow **Settings → System permissions** for shortcuts and text insertion. On macOS 27.3 or later, **Choose Apps** alone does not grant system-wide keyboard access.
+`make install` signs the app with your Developer ID Application certificate, puts it in `/Applications` and opens it. macOS ties permissions to that signature, so they survive updates. Without a certificate, `npm start` runs a development build.
 
-### Local macOS builds
+## Your first dictation
 
-Run `make setup` once after cloning or when npm dependencies change. Use **`make install`** for everyday updates. It builds the optimized app, signs it with Developer ID Application, checks the signature and microphone and Apple Events entitlements, and checks the replacement against the installed app's signing requirement before quitting it. Finish dictation and close any result overlay first. The installer swaps the bundles in `/Applications` and launches the new copy.
+1. Allow the microphone, and allow Offhand to control your Mac so that it can see your shortcut and type for you. **Settings → System permissions** shows what is missing. On macOS 27.3 and later, choose **Override System Protections** there, not **Choose Apps**.
+2. Under **Voice engine**, download a model.
+3. Click into any text field, press the shortcut shown on Home, speak, and press it again.
 
-With one valid Developer ID Application certificate in Keychain, selection is automatic. If several are available, set `APPLE_SIGNING_IDENTITY` to the full certificate name or SHA-1 fingerprint. An ad hoc build cannot preserve its permission grants across code changes. If the installed copy is ad hoc, quit it and move it out of `/Applications` before the first signed install, then grant permissions again.
+Press Esc to cancel. If an app refuses the text, it is still on your clipboard.
 
-Use `make release` to build without installing, `make verify` to check the installed app, and `make clean` to remove Rust and UI build outputs. Run `make help` for all commands. Local builds skip timestamping and notarization.
+## Choosing a model
 
-### Speech recognition setup
+Start with SenseVoice Small. Move to a larger model if it mishears you.
 
-In **Voice engine** choose where the audio goes:
+| Model | Download | Languages | Good for |
+| --- | --- | --- | --- |
+| SenseVoice Small | 253 MB | Chinese, Cantonese, English, Japanese, Korean | Everyday use, very quick |
+| Parakeet Unified EN | 477 MB | English | English only, quick and accurate |
+| Nemotron 3.5 ASR | 496 MB | 28 | Languages the others lack, such as Ukrainian and Croatian |
+| Qwen3-ASR 0.6B | 850 MB | 30 | Many languages in a small model |
+| Fun-ASR Nano | 891 MB | Chinese, English, Japanese | Chinese, quick and accurate |
+| Qwen3-ASR 1.7B | 1.3 or 1.5 GB | 30 | The best accuracy, but slower |
 
-- **Local mode:** download **SenseVoice Small** and run the test clip. After the download, local recognition works offline. Under **Advanced**, keep the model loaded, release it after each use, or set an idle delay from one second to 24 hours.
-- **Cloud API mode:** add a speech provider, choose the model, enter its API key and test the profile. Confirm the recognition language and whether to use live captions. For a compatible custom endpoint, enter the provider’s base URL.
+A model starts loading the moment you start talking. Under **Advanced** you can choose how long it stays in memory afterwards.
 
-### Text insertion
+## AI cleanup and privacy
 
-Set a shortcut in **Settings**. On macOS you can switch apps while speaking. When the transcript is ready, SayIt sends it wherever keyboard input goes at that moment. Keep focus there until it finishes. Press Escape to cancel before delivery.
+Cleanup is optional and needs an AI service. DeepSeek is quick and cheap, and any OpenAI-compatible address works, including one on your own computer. Add it under **AI providers**, then choose a style under **AI cleanup**:
 
-**Standard** sends ⌘V. **AppleScript** sends the same shortcut through System Events and requires Automation access. **Direct typing** sends Unicode text. **Remote typing** sends physical keys, so match the keyboard layouts on both machines. It can replace or skip unsupported characters. A line break sends Return, which can submit a command.
+| Style | What it does |
+| --- | --- |
+| Light | Fixes errors and punctuation, and leaves the rest as you said it |
+| Clean | Also removes fillers and things you took back, in your own words |
+| Organized | Turns separate points into a list or short paragraphs |
+| For coding agents | Gets file names, commands and limits exactly right |
 
-SayIt copies the full transcript first, even without permission to paste. **Restore clipboard after inserting** is off for new profiles. Turn it on to restore the previous clipboard after a successful paste or full typing sequence. Failed, uncertain or incomplete attempts leave the transcript available. A newer copy always wins.
+What leaves your computer depends on what you turn on:
 
-If SayIt detects a missed paste, it shows the transcript. Turn **Show transcript when paste fails** off for a single bell instead. If the clipboard write itself fails, the card still appears. Check the field before pasting manually: an app can read the clipboard without inserting the text.
+| | Audio | Text |
+| --- | --- | --- |
+| Local recognition | Stays here | Stays here |
+| Local recognition with AI cleanup | Stays here | Goes to your AI service |
+| Cloud recognition | Goes to your speech service | Comes back from it, and goes to your AI service if cleanup is on |
+| Translating or asking a question | As above | Always goes to your AI service |
 
-### AI cleanup setup
+With **Context awareness** on, a little text around your cursor goes to the AI service too. Offhand has no account, no telemetry and no server of its own.
 
-In **AI providers**, add a service, choose a model, enter the API key and test the connection. Select the profile, enable **AI cleanup** and choose the writing instructions. Leave context sharing off if only the transcript should go to the provider.
+Your settings, API keys, history and recordings are in `~/Library/Application Support/io.github.samuelhe52.offhand`. They are not encrypted, and neither are full backups, so treat both as private.
 
-The **AI cleanup** switch sets the default for new dictations. Under **Toggle cleanup during dictation**, assign only the extra key or shortcut. Tap it while holding push-to-talk or recording hands-free. A sparkle in the bubble means cleanup is enabled for this recording. Tap again to switch back. Existing cleanup shortcuts now work only during dictation.
+## Windows
 
-Context sharing uses the setting at recording start. Turning cleanup on later uses the transcript without reading the editor. 
+The code also builds for Windows, but nobody has tested it there. Expect bugs. You need the MSVC toolchain and the Vulkan SDK, then `npm ci` and `npm run bundle`. Reports are welcome.
 
-The minimum counts detected speech, not pauses. If cleanup fails, ordinary dictation still returns the recognized text. Setting the minimum to zero does not send silence for cleanup.
+## Working on Offhand
 
-Saved keys and WebDAV passwords are not shown again. You can replace them in Settings or the provider editor. If you change a provider address, enter the key again for the new destination.
+Rust does the recording, recognition and typing. The interface is Svelte, in a [Tauri](https://v2.tauri.app/start/prerequisites/) window. Recognition runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
 
-## Your data
+| Command | |
+| --- | --- |
+| `npm start` | Run the app with live reload |
+| `make check` | Type-check and build the interface |
+| `make test` | Run all tests |
+| `make release` | Build and sign without installing |
+| `./release/icons.sh` | Rebuild the icons from `desktop/icons/source` |
 
-The application ID is `io.github.samuelhe52.sayit`. Settings, History and recordings live in the app’s own data directory. Protect that directory and exported files: full settings can include provider credentials, and full backups can include transcripts and audio.
+[Design records](docs-ai/README.md) explain why things work the way they do.
 
-## Checks
+## Where it came from
 
-`make check` builds and checks the interface. `make test` runs the packaging and Rust checks. Model-backed checks require the paths named by their ignore messages. See the [design records](docs-ai/README.md).
-
-Windows builds from the same code but has not been tested. Expect bugs.
+Offhand began as a rewrite of [SayIt](https://github.com/crosswk/SayIt) by [crosswk](https://github.com/crosswk). **We rewrote it from scratch, just for fun**, and it grew into its own app.
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE)
+[AGPL-3.0](LICENSE)

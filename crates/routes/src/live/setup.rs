@@ -92,7 +92,7 @@ pub(super) fn upgrade(url: &str) -> Result<Request<()>, String> {
         .map_err(|_| "Invalid speech service address")?;
     request.headers_mut().insert(
         "user-agent",
-        HeaderValue::from_static(concat!("SayIt/", env!("CARGO_PKG_VERSION"))),
+        HeaderValue::from_static(concat!("Offhand/", env!("CARGO_PKG_VERSION"))),
     );
     Ok(request)
 }

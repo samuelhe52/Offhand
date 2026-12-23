@@ -280,7 +280,7 @@ pub fn open_while(
     mic.play()
         .map_err(|e| format!("Cannot start microphone: {e}"))?;
     let worker = thread::Builder::new()
-        .name("sayit-input".into())
+        .name("offhand-input".into())
         .spawn(move || {
             let result = loop {
                 match incoming.recv_timeout(DEVICE_TIMEOUT) {

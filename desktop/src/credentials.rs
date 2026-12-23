@@ -1,7 +1,7 @@
 //! The settings editor receives references, never stored passwords. A reference
 //! is a revision marker, not authorization: only a matching destination can reuse it.
 use crate::{policy, preferences::Preferences, store::message};
-use sayit_routes::{AiProfile, Profile};
+use offhand_routes::{AiProfile, Profile};
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -35,7 +35,7 @@ fn workspace_host(row: &Value) -> &str {
             model: text(row, "model").into(),
             ..Default::default()
         };
-        if sayit_routes::catalog::resolve(&profile).is_ok_and(|m| m.workspace) {
+        if offhand_routes::catalog::resolve(&profile).is_ok_and(|m| m.workspace) {
             return text(row, "workspaceId").trim();
         }
     }
@@ -51,7 +51,7 @@ fn same_destination(group: &str, source: &Value, field: &str, dest: &Value, slot
     let before = text(source, "apiUrl");
     let after = text(dest, "apiUrl");
     if group == AI {
-        sayit_routes::writing::same_endpoint(provider, before, after)
+        offhand_routes::writing::same_endpoint(provider, before, after)
     } else {
         before.trim() == after.trim() && workspace_host(source) == workspace_host(dest)
     }

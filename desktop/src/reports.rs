@@ -135,7 +135,7 @@ pub async fn diagnostic_report(
     let payload = payload.to_vec();
     tauri::async_runtime::spawn_blocking(move || {
         let p = core.store.prefs()?;
-        let name = format!("sayit-diagnostics-{}.zip", Local::now().date_naive());
+        let name = format!("offhand-diagnostics-{}.zip", Local::now().date_naive());
         let Some(path) = app
             .dialog()
             .file()

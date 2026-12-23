@@ -163,6 +163,28 @@ fn retire_server_mode(db: &Connection) -> Result<(), String> {
     .map_err(message)
 }
 
+fn upgrade_styles(db: &Connection) -> Result<(), String> {
+    let saved: Option<String> = db
+        .query_row("SELECT data FROM kv WHERE name='settings'", [], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(message)?;
+    let Some(serde_json::Value::Object(before)) =
+        saved.and_then(|data| serde_json::from_str(&data).ok())
+    else {
+        return Ok(());
+    };
+    let mut after = before.clone();
+    crate::styles::upgrade(&mut after);
+    if after != before {
+        let data = serde_json::Value::Object(after).to_string();
+        db.execute("UPDATE kv SET data=?1 WHERE name='settings'", [data])
+            .map_err(message)?;
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn open(dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(message)?;
@@ -203,6 +225,7 @@ impl Store {
         db.execute_batch("CREATE INDEX IF NOT EXISTS audio_age ON audio(saved_at,id)")
             .map_err(message)?;
         retire_server_mode(&db)?;
+        upgrade_styles(&db)?;
         Ok(Self { db: Mutex::new(db) })
     }
 
@@ -382,10 +405,10 @@ mod tests {
         let db = Store::open(dir.path()).unwrap();
         db.set(
             "settings",
-            &json!({"workMode":"server","server.url":"https://old.invalid","server.aiSource":"managed","aiEnabled":true,"theme":"dark"}),
+            &json!({"workMode":"server","server.url":"https://old.invalid","server.aiSource":"managed","aiEnabled":true,"theme":"dark","activePresetId":"faithful"}),
         )
         .unwrap();
-        db.set("device", &"sayit-old").unwrap();
+        db.set("device", &"offhand-old").unwrap();
         let mut item = Record::new(&db.prefs().unwrap(), 16000, "dictate");
         item.status = "done".into();
         item.asr_text = "a correction to keep".into();
@@ -409,6 +432,7 @@ mod tests {
             "the server did the cleanup, not a provider"
         );
         assert_eq!(prefs.theme, "dark");
+        assert_eq!(prefs.text("activePresetId", ""), "light");
         assert!(!prefs.extra.keys().any(|key| key.starts_with("server.")));
         assert!(db.get::<Value>("device").unwrap().is_null());
         assert!(db.recording(&item.id).is_ok());

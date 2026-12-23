@@ -1,4 +1,3 @@
-@font-face{font-family:Nunito;font-weight:800;font-style:normal;font-display:swap;src:url(./brand/nunito-800.woff2) format('woff2')}
 :root{
   --bg:white; --side:white; --card:white; --text:#09090b; --muted:#71717a; --primary:#18181b; --on-primary:#fff;
   --subtle:#f4f4f5; --active:#f4f4f5; --border:#e4e4e7; --dim:#e4e4e7; --warn:#b45309; --good:#059669; --danger:#dc2626;

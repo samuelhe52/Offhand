@@ -6,8 +6,8 @@ use crate::{
     store::Record,
     text, Core,
 };
-use sayit_routes::writing;
-use sayit_speech::Lease;
+use offhand_routes::writing;
+use offhand_speech::Lease;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -42,7 +42,7 @@ impl Job {
         clock: Option<&TurnClock>,
     ) -> Result<ResultText, String> {
         let start = Instant::now();
-        let analysis = sayit_speech::analyze(&self.samples).ok();
+        let analysis = offhand_speech::analyze(&self.samples).ok();
         let voiced = analysis.as_ref().map(|a| a.voiced_samples);
         let p = &self.prefs;
         let skip = self.session.plan.skip(p, voiced, self.session.integrated());
@@ -268,13 +268,13 @@ mod tests {
         assert_eq!(finish("ask", &p, true, "one".into()), "one");
     }
     #[test]
-    #[ignore = "requires the verified SenseVoice Small GGUF directory in SAYIT_TEST_MODELS"]
+    #[ignore = "requires the verified SenseVoice Small GGUF directory in OFFHAND_TEST_MODELS"]
     fn decode_offline_in_two_languages_and_reload() {
         let dir = tempfile::tempdir().unwrap();
         let core = Core {
             store: Store::open(dir.path()).unwrap(),
-            models: Models::new(std::env::var_os("SAYIT_TEST_MODELS").unwrap().into()).unwrap(),
-            engine: sayit_speech::Engine::new(),
+            models: Models::new(std::env::var_os("OFFHAND_TEST_MODELS").unwrap().into()).unwrap(),
+            engine: offhand_speech::Engine::new(),
         };
         let prefs = Arc::new(Preferences {
             accelerator: "cpu".into(),

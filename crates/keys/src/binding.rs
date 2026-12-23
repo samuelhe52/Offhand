@@ -270,7 +270,8 @@ pub(super) fn check(bindings: &[Binding], mac: bool) -> Result<Vec<Chord>, Strin
     let mut chords: Vec<Chord> = Vec::with_capacity(bindings.len());
     let enabled = bindings.iter().filter(|b| !b.shortcut.is_empty());
     for binding in enabled.clone() {
-        if binding.action.trim().is_empty() || matches!(binding.action.as_str(), "cancel" | "copy") {
+        if binding.action.trim().is_empty() || matches!(binding.action.as_str(), "cancel" | "copy")
+        {
             return Err(
                 "Choose a shortcut action other than the reserved cancel or copy actions.".into(),
             );

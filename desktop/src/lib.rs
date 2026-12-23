@@ -1,3 +1,4 @@
+mod adopt;
 mod backup;
 #[cfg(test)]
 mod contracts;
@@ -14,15 +15,16 @@ mod records;
 mod reports;
 mod services;
 mod store;
+mod styles;
 mod system;
 mod text;
 mod webdav;
 
 use models::Models;
+use offhand_keys::{Edge, Event, Listener};
 use panel::{Panel, View};
 use preferences::Preferences;
 use recorder::Message;
-use sayit_keys::{Edge, Event, Listener};
 use serde_json::{json, Map, Value};
 use std::{
     sync::{
@@ -43,7 +45,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 struct Core {
     store: Store,
     models: Models,
-    engine: sayit_speech::Engine,
+    engine: offhand_speech::Engine,
 }
 
 struct State {
@@ -64,7 +66,7 @@ impl State {
             return listener.replace(p.bindings());
         }
         let (send, keys) = mpsc::channel();
-        let listener = sayit_keys::listen(p.bindings(), send)?;
+        let listener = offhand_keys::listen(p.bindings(), send)?;
         let tx = self.tx.clone();
         thread::spawn(move || {
             for key in keys {
@@ -94,7 +96,7 @@ fn main_only(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" {
         Ok(())
     } else {
-        Err("Open SayIt Local to use this command".into())
+        Err("Open Offhand to use this command".into())
     }
 }
 
@@ -281,7 +283,7 @@ fn health(
     reconnect: bool,
 ) -> Result<Value, String> {
     main_only(&window)?;
-    let permission = sayit_platform::permissions(prompt);
+    let permission = offhand_platform::permissions(prompt);
     if reconnect && permission {
         state.connect(&state.core.store.prefs()?)
     }
@@ -289,21 +291,22 @@ fn health(
         json!({"permission":permission,"keys":state.keys.lock().unwrap().is_some(),"keyError":*state.key_error.lock().unwrap(),
         "loaded":state.core.engine.loaded(),"os":std::env::consts::OS,"version":window.app_handle().package_info().version.to_string(),
         "microphone":system::mic_permission(),"secureInput":system::secure_input(),
-        "controlSettings":sayit_platform::control_settings(),
+        "controlSettings":offhand_platform::control_settings(),
+        "previousApp":offhand_platform::is_running(adopt::PREVIOUS),
         "translocated":std::env::current_exe().is_ok_and(|p|p.components().any(|part|part.as_os_str()=="AppTranslocation"))}),
     )
 }
 #[tauri::command]
-async fn devices(window: WebviewWindow) -> Result<Vec<sayit_input::Device>, String> {
+async fn devices(window: WebviewWindow) -> Result<Vec<offhand_input::Device>, String> {
     main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(sayit_input::devices)
+    tauri::async_runtime::spawn_blocking(offhand_input::devices)
         .await
         .map_err(message)?
 }
 #[tauri::command]
 async fn accelerators(window: WebviewWindow) -> Result<Vec<String>, String> {
     main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(sayit_speech::devices)
+    tauri::async_runtime::spawn_blocking(offhand_speech::devices)
         .await
         .map_err(message)
 }
@@ -445,15 +448,15 @@ fn chinese(locale: &str) -> bool {
 fn application_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::{PredefinedMenuItem as Native, Submenu};
     let label = |en: &'static str, cn: &'static str| if zh { cn } else { en };
-    let sayit = Submenu::with_items(
+    let offhand = Submenu::with_items(
         app,
-        "SayIt Local",
+        "Offhand",
         true,
         &[
             &MenuItem::with_id(
                 app,
                 "app-about",
-                label("About SayIt Local", "关于 SayIt Local"),
+                label("About Offhand", "关于 Offhand"),
                 true,
                 None::<&str>,
             )?,
@@ -468,7 +471,7 @@ fn application_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>
             &Native::separator(app)?,
             &Native::services(app, Some(label("Services", "服务")))?,
             &Native::separator(app)?,
-            &Native::hide(app, Some(label("Hide SayIt Local", "隐藏 SayIt Local")))?,
+            &Native::hide(app, Some(label("Hide Offhand", "隐藏 Offhand")))?,
             &Native::hide_others(app, Some(label("Hide Others", "隐藏其他")))?,
             &Native::show_all(app, Some(label("Show All", "全部显示")))?,
             &Native::separator(app)?,
@@ -476,7 +479,7 @@ fn application_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>
             &MenuItem::with_id(
                 app,
                 "app-quit",
-                label("Quit SayIt Local", "退出 SayIt Local"),
+                label("Quit Offhand", "退出 Offhand"),
                 true,
                 Some("CmdOrCtrl+Q"),
             )?,
@@ -508,13 +511,13 @@ fn application_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>
             &Native::close_window(app, Some(label("Close Window", "关闭窗口")))?,
         ],
     )?;
-    Menu::with_items(app, &[&sayit, &edit, &window])
+    Menu::with_items(app, &[&offhand, &edit, &window])
 }
 
 fn tray_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let label = |en: &'static str, cn: &'static str| if zh { cn } else { en };
     let item = |id: &str, title: &str| MenuItem::with_id(app, id, title, true, None::<&str>);
-    let show = item("open", label("Open SayIt Local", "打开 SayIt Local"))?;
+    let show = item("open", label("Open Offhand", "打开 Offhand"))?;
     let capture = item("toggle", label("Start / stop dictation", "开始或停止听写"))?;
     let ai = item(
         "toggle-default-ai",
@@ -524,7 +527,7 @@ fn tray_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&show, &capture, &ai, &quit])
 }
 fn refresh_tray(app: &AppHandle, zh: bool) {
-    if let (Some(tray), Ok(menu)) = (app.tray_by_id("sayit"), tray_menu(app, zh)) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("offhand"), tray_menu(app, zh)) {
         let _ = tray.set_menu(Some(menu));
     }
 }
@@ -544,14 +547,14 @@ fn tray_icon(app: &AppHandle) -> tauri::Result<tauri::image::Image<'static>> {
 }
 fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
     let menu = tray_menu(app, zh)?;
-    let tray = TrayIconBuilder::with_id("sayit");
+    let tray = TrayIconBuilder::with_id("offhand");
     #[cfg(target_os = "macos")]
     let tray = tray.icon_templated(tauri::image::Image::from_bytes(include_bytes!(
         "../icons/tray-template.png"
     ))?);
     #[cfg(not(target_os = "macos"))]
     let tray = tray.icon(tray_icon(app)?);
-    tray.tooltip("SayIt Local")
+    tray.tooltip("Offhand")
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -603,7 +606,7 @@ fn on_terminate(state: &State) {
         .set((state.tx.clone(), Arc::downgrade(&state.core)))
         .is_ok()
     {
-        sayit_platform::on_terminate(terminate);
+        offhand_platform::on_terminate(terminate);
     }
 }
 
@@ -613,6 +616,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         main.set_decorations(false)?;
     }
     let path = app.path().app_local_data_dir()?;
+    let adopted = adopt::previous_profile(&path)?;
     let store = Store::open(&path)?;
     let mut prefs = store.prefs()?;
     // Reinstalling or disabling the OS login entry must not silently re-enable it.
@@ -623,7 +627,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     store.expire(prefs.audio_retention_days)?;
-    let engine = sayit_speech::Engine::new();
+    let engine = offhand_speech::Engine::new();
     engine.set_idle(prefs.idle);
     let root: Option<std::path::PathBuf> = store.get("model_root")?;
     let core = Arc::new(Core {
@@ -648,7 +652,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             ..View::default()
         })),
     };
-    if sayit_platform::permissions(false) {
+    if offhand_platform::permissions(false) {
         state.connect(&prefs)
     }
     #[cfg(target_os = "macos")]
@@ -657,6 +661,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     backup::setup(app.handle())?;
     webdav::start(app.handle().clone());
     reports::log(app.handle(), "info", "startup");
+    if adopted {
+        reports::log(app.handle(), "info", "profile_copied");
+    }
     recorder::start(app.handle().clone(), rx, tx);
     drop(models::preload(&app.state::<State>(), &prefs.model));
     #[cfg(target_os = "macos")]
@@ -674,7 +681,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     tray(app.handle(), chinese(&prefs.locale))?;
-    let hidden = prefs.onboarding_complete
+    // macOS asks for permissions again under the new name, so show the app once.
+    let hidden = !adopted
+        && prefs.onboarding_complete
         && (prefs.start_hidden || std::env::args().any(|a| a == "--background"));
     #[cfg(target_os = "macos")]
     if hidden {
@@ -702,7 +711,7 @@ pub fn run() {
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .arg("--background")
-                .app_name("SayIt Local")
+                .app_name("Offhand")
                 .build(),
         )
         .setup(setup)
@@ -775,7 +784,7 @@ pub fn run() {
             remove_record
         ])
         .build(tauri::generate_context!())
-        .expect("Cannot start SayIt Local");
+        .expect("Cannot start Offhand");
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => request_show(app),

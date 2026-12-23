@@ -4,7 +4,7 @@
   import Permissions from './setup/Permissions.svelte'
   import ConfirmKey from './setup/ConfirmKey.svelte'
   import Shortcut from './Shortcut.svelte'
-  import icon from './brand/icon-128.png'
+  import icon from './brand/icon-160.png'
   const l=$derived(app.l)
   const t=$derived(app.t)
   const p=$derived(app.prefs!)
@@ -27,7 +27,7 @@
       <div aria-live="polite">
         {#if page==='welcome'}
           <div class="center">
-            <img src={icon} width="80" height="80" alt="SayIt"/>
+            <img src={icon} width="80" height="80" alt="Offhand"/>
             <h1>{l('welcome.title')}</h1>
             <p class="help tagline">{l('welcome.tagline')}</p><p class="help faint">{l('welcome.subtitle')}</p>
           </div>
