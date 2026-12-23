@@ -331,8 +331,11 @@ fn pump<const RECOVERY: bool>(shared: &Arc<Shared>, ready: SyncSender<Result<(),
             }
             // Replacing the hooks between messages neither skips nor repeats a key.
             if shared.refresh.is(if RECOVERY { RELEASES } else { PRIMARY }) {
-                if let Some(new) = Hooks::install::<RECOVERY>() {
-                    hooks = new;
+                match Hooks::install::<RECOVERY>() {
+                    Some(new) => hooks = new,
+                    // The new release hook would stay in front. Try again on the next tick.
+                    None if !RECOVERY => continue,
+                    None => {}
                 }
                 shared.refresh.set(if RECOVERY { PRIMARY } else { SETTLED });
             } else if !RECOVERY
