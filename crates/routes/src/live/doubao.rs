@@ -61,7 +61,7 @@ fn configuration(cloud: &Cloud) -> Result<Value, String> {
         request["corpus"] = json!({"context":json!({"hotwords":words}).to_string()});
     }
     Ok(
-        json!({"user":{"uid":app_id(&cloud.profile)?.unwrap_or("sayit")},
+        json!({"user":{"uid":app_id(&cloud.profile)?.unwrap_or("offhand")},
         "audio":{"format":"pcm","rate":16000,"bits":16,"channel":1}, "request":request}),
     )
 }

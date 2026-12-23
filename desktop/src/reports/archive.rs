@@ -164,7 +164,7 @@ pub(super) fn pack<W: Write + Seek>(
         .map_err(message)?;
     let recent = &view.entries[view.entries.len().saturating_sub(500)..];
     serde_json::to_writer_pretty(&mut zip, recent).map_err(message)?;
-    zip.start_file("logs/sayit.log", compressed)
+    zip.start_file("logs/offhand.log", compressed)
         .map_err(message)?;
     view.write_log(&mut zip)?;
     let mut rest = payload;

@@ -122,7 +122,7 @@
     {/if}
     {#if item.shorterRetention!==null}
       <div class="microphone">
-        <small class="warning">{t(`This backup shortens recording retention to ${item.shorterRetention} days. The next time SayIt opens, older recordings will be deleted. History text will remain.`,`此备份会将录音保留时间缩短到 ${item.shorterRetention} 天。下次打开 SayIt 时将删除超过此期限的录音，保留历史文字。`)}</small>
+        <small class="warning">{t(`This backup shortens recording retention to ${item.shorterRetention} days. The next time Offhand opens, older recordings will be deleted. History text will remain.`,`此备份会将录音保留时间缩短到 ${item.shorterRetention} 天。下次打开 Offhand 时将删除超过此期限的录音，保留历史文字。`)}</small>
         <label class="actions"><input type="checkbox" bind:checked={acceptExpiry} disabled={busy}/>{t('Apply the shorter period and delete older recordings','应用较短的保留期限并删除过期录音')}</label>
       </div>
     {/if}

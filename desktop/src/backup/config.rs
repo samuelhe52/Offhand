@@ -1,9 +1,10 @@
 use super::{
     message,
-    selected::{string, words, BUILTIN},
+    selected::{string, words},
     Preferences, INVALID,
 };
-use sayit_routes::{catalog, writing, AiProfile, Profile};
+use crate::styles::{self, BUILTIN};
+use offhand_routes::{catalog, writing, AiProfile, Profile};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -271,6 +272,7 @@ fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
             s.insert("aiEnabled".into(), json!(false));
         }
     }
+    styles::upgrade(&mut s);
     read_profiles(&mut s, "cloudAsr", cleared)?;
     read_profiles(&mut s, "cloudAi", cleared)?;
     s.retain(|key, _| portable(key));
@@ -341,13 +343,13 @@ pub(super) fn reconcile_shortcuts(old: &Preferences, next: &mut Preferences) -> 
         .collect();
     let mut warnings = Vec::new();
     let mut bindings = next.bindings();
-    let changed = |b: &sayit_keys::Binding| local.get(&b.action) != Some(&b.shortcut);
+    let changed = |b: &offhand_keys::Binding| local.get(&b.action) != Some(&b.shortcut);
     bindings.retain(|b| !b.shortcut.is_empty());
     bindings.sort_by_key(changed);
     let mut fixed = bindings.partition_point(|b| !changed(b));
     while fixed < bindings.len() {
         let Some(i) =
-            (fixed..bindings.len()).find(|&i| sayit_keys::validate(&bindings[..=i]).is_err())
+            (fixed..bindings.len()).find(|&i| offhand_keys::validate(&bindings[..=i]).is_err())
         else {
             break;
         };

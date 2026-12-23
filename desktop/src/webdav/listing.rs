@@ -191,9 +191,9 @@ mod tests {
     fn ignores_unsuccessful_properties_and_embedded_hrefs() {
         let base = Url::parse("https://a.example/a&b/").unwrap();
         let xml = br#"<d:multistatus xmlns:d="DAV:"><d:response>
-            <d:href>/a&amp;b/sayit-local-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip</d:href>
+            <d:href>/a&amp;b/offhand-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip</d:href>
             <d:propstat><d:prop><d:getcontentlength>42</d:getcontentlength><d:resourcetype/>
-            <d:owner><d:href>/a&amp;b/sayit-local-20260826T100000000Z-bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb.zip</d:href></d:owner></d:prop>
+            <d:owner><d:href>/a&amp;b/offhand-20260826T100000000Z-bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb.zip</d:href></d:owner></d:prop>
             <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
             <d:propstat><d:prop><d:getcontentlength>1</d:getcontentlength></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
             </d:response></d:multistatus>"#;
@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(
             entries[0].name,
-            "sayit-local-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip"
+            "offhand-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip"
         );
         assert_eq!(entries[0].size, Some(42));
         assert!(entries[0].regular);

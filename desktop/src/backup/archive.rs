@@ -1,4 +1,4 @@
-use super::{message, FOLDER_PREFIX, INVALID, MAX_JSON, MAX_ZIP, ORIGINAL};
+use super::{message, APP, FOLDER_PREFIX, INVALID, MAX_JSON, MAX_ZIP, ORIGINAL};
 use crate::store::{now, INSERT_AUDIO};
 use rusqlite::{params, Connection};
 use serde_json::Value;
@@ -161,14 +161,14 @@ fn decode(bytes: &[u8]) -> Result<Value, String> {
         .map_err(|_| INVALID.into())
 }
 
-// The original SayIt (0.2.x) used the same envelope around different settings.
+// The original SayIt uses the same envelope around different settings. This app
+// did not name itself in backups before 0.4.0, but released only one such version.
 fn reject_original(data: &Value) -> Result<(), String> {
-    data["appVersion"]
-        .as_str()
-        .and_then(|v| semver::Version::parse(v).ok())
-        .is_none_or(|v| v >= semver::Version::new(0, 3, 0))
-        .then_some(())
-        .ok_or_else(|| ORIGINAL.into())
+    let ours = data["app"] == APP
+        || data["appVersion"]
+            .as_str()
+            .is_none_or(|version| version == "0.3.0");
+    ours.then_some(()).ok_or_else(|| ORIGINAL.into())
 }
 
 pub(super) fn read(mut file: File, zip: bool) -> Result<(Value, Recordings), String> {

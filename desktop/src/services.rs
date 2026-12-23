@@ -4,7 +4,7 @@ use crate::{
     store::{message, read_pcm},
     State,
 };
-use sayit_routes::{files, writing, Model, Profile};
+use offhand_routes::{files, writing, Model, Profile};
 use serde_json::{json, Value};
 use std::{
     sync::Arc,
@@ -65,7 +65,7 @@ pub async fn test_search(
         .map_err(message)?
         .post("https://api.deepseek.com/v1/tools/search")
         .bearer_auth(key.trim())
-        .json(&json!({"query":"SayIt","ori_question":"SayIt","count":1}))
+        .json(&json!({"query":"Offhand","ori_question":"Offhand","count":1}))
         .send()
         .await
         .map_err(|_| "Search request failed")?;
@@ -85,14 +85,14 @@ async fn recognize_sample(
     p: &Preferences,
     profile: Profile,
     pcm: &[i16],
-) -> Result<sayit_routes::Transcript, String> {
+) -> Result<offhand_routes::Transcript, String> {
     // The sample picker selects audio, never an override of the recognition language.
     let client = policy::cloud_profile(p, profile, Vec::new())?;
     if policy::live_eligible(&client) && p.flag("streamingDisplayEnabled", false) {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(pcm.to_vec());
         drop(tx);
-        if let Ok(result) = sayit_routes::live::transcribe(&client, rx, Arc::new(|_| {})).await {
+        if let Ok(result) = offhand_routes::live::transcribe(&client, rx, Arc::new(|_| {})).await {
             return Ok(result);
         }
     }
@@ -178,7 +178,7 @@ pub async fn test_service(
             let name = p.model.clone();
             let text = tauri::async_runtime::spawn_blocking(move || {
                 let config = core.models.config(&p)?;
-                let analysis = sayit_speech::analyze(&pcm).ok();
+                let analysis = offhand_speech::analyze(&pcm).ok();
                 lease.decode(&config, &pcm, analysis.as_ref(), || false)
             })
             .await

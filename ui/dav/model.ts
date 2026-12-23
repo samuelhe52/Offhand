@@ -12,7 +12,7 @@ export const counts = [1,3,5,10]
 export const defaultUrl = 'https://dav.jianguoyun.com/dav'
 
 export function destination(url:string) {
-  return `${url.trim().replace(/\/+$/, '')}/SayIt-Local/`
+  return `${url.trim().replace(/\/+$/, '')}/Offhand/`
 }
 
 export function hasSavedPassword(login:Login) {
@@ -62,7 +62,7 @@ export function describe(error:unknown, url:string) {
     case 'interrupted': return t('The last backup was interrupted.', '上次备份已中断。')
     case 'packing': return t('Could not create the backup archive. Check local storage.', '无法创建备份包，请检查本地存储空间。')
     case 'disk': return t('Could not write the temporary backup file.', '无法写入临时备份文件。')
-    case 'unconfirmed': return t('Confirm the separate SayIt Local folder in Backup settings first.', '请先在备份设置中确认独立的 SayIt Local 文件夹。')
+    case 'unconfirmed': return t('Confirm the separate Offhand folder in Backup settings first.', '请先在备份设置中确认独立的 Offhand 文件夹。')
     case 'invalidSchedule': return t('Choose a backup interval and number of copies.', '请选择备份间隔和保留份数。')
     case 'invalid_backup': case 'original_backup': case 'backup_busy': return transferError(code)
     default: {

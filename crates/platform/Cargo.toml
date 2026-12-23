@@ -1,5 +1,5 @@
 [package]
-name = "sayit-platform"
+name = "offhand-platform"
 version = "0.1.0"
 edition = "2021"
 publish = false

@@ -24,7 +24,7 @@
     <h2>{l('settings.app.title')}</h2>
     <div>
       <Switch name="launchAtLogin" label={l(mac?'settings.app.autoLaunchMac':'settings.app.autoLaunch')} hint={l(mac?'settings.app.autoLaunchDescMac':'settings.app.autoLaunchDesc')}/>
-      <Switch name="startHidden" label={t('Start in the background','启动时隐藏主窗口')} hint={t('Open SayIt from the menu bar or system tray.','可从菜单栏或系统托盘打开 SayIt。')}/>
+      <Switch name="startHidden" label={t('Start in the background','启动时隐藏主窗口')} hint={t('Open Offhand from the menu bar or system tray.','可从菜单栏或系统托盘打开 Offhand。')}/>
     </div>
   </div>
   {#if mac}<div class="group fields"><h2>{l('settings.macPermissions.title')}</h2><Permissions/></div>{/if}

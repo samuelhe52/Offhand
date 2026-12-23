@@ -51,7 +51,7 @@
         if(disposed) return
         const program = ((mac && current?.bundleId) || current?.processName || '').trim()
         if(!program) hint = field('detectMissing')
-        else if(/^(?:sayit(?:-desktop)?(?:\.exe)?|io\.github\.samuelhe52\.sayit)$/i.test(program)) hint = l('appPrompt.detectSayIt')
+        else if(/^(?:offhand(?:\.exe)?|io\.github\.samuelhe52\.offhand)$/i.test(program)) hint = l('appPrompt.detectSelf')
         else {
           process = program
           hint = l('appPrompt.detectFound',{process,title:current?.windowTitle?l('appPrompt.detectTitle',{title:current.windowTitle}):''})

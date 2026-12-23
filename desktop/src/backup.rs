@@ -35,6 +35,7 @@ const INVALID: &str = "invalid_backup";
 const BUSY: &str = "backup_busy";
 const EXPIRED: &str = "backup_expired";
 const ORIGINAL: &str = "original_backup";
+const APP: &str = "offhand";
 const FOLDER_PREFIX: &str = "Clips-";
 
 struct Transfers {

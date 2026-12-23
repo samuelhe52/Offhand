@@ -60,7 +60,7 @@ impl Drop for Clipboard {
             use std::io::Write;
             let _ = writeln!(
                 std::io::stderr().lock(),
-                "SayIt: clipboard finalization failed"
+                "Offhand: clipboard finalization failed"
             );
         }
     }

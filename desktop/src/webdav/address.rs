@@ -3,8 +3,8 @@ use reqwest::Url;
 use std::borrow::Cow;
 use uuid::Uuid;
 
-pub(super) const FOLDER: &str = "SayIt-Local";
-const PREFIX: &str = "sayit-local-";
+pub(super) const FOLDER: &str = "Offhand";
+const PREFIX: &str = "offhand-";
 const STAMP: &str = "%Y%m%dT%H%M%S%3fZ";
 const BAD_URL: &str = "invalidUrl";
 
@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn encoded_paths_are_compared_per_segment_before_normalization() {
         let base = directory("https://dav.example/我的 文件").unwrap();
-        let name = "sayit-local-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
+        let name = "offhand-20260826T100000000Z-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.zip";
         for dir in [
             "https://DAV.example:443/%e6%88%91%E7%9A%84%20文件/",
             "/我的 文件/",

@@ -98,7 +98,7 @@
         search=''
         imported=[]
       } else {
-        const path = await save({defaultPath:'sayit-hotwords.txt',filters:fileFilters})
+        const path = await save({defaultPath:'offhand-hotwords.txt',filters:fileFilters})
         if(!path) return
         const words = target ? target.words : Array.from(active)
         await invoke('write_words',{path,text:words.join('\n')+'\n'})

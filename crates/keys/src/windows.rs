@@ -150,8 +150,7 @@ unsafe extern "system" fn keyboard<const RECOVERY: bool>(
                 return (false, false);
             };
             let mut state = s.lock();
-            let consumed =
-                state.windows_key(input, RECOVERY, || GetForegroundWindow() as usize);
+            let consumed = state.windows_key(input, RECOVERY, || GetForegroundWindow() as usize);
             (consumed, mem::take(&mut state.mask))
         });
         // The keys come back through this hook, so the state must be unlocked.
@@ -221,7 +220,7 @@ unsafe extern "system" fn mouse<const RECOVERY: bool>(
 }
 
 fn failure() -> String {
-    format!("Windows couldn't install global shortcuts ({}). Check app restrictions, then restart SayIt in your interactive desktop session.", io::Error::last_os_error())
+    format!("Windows couldn't install global shortcuts ({}). Check app restrictions, then restart Offhand in your interactive desktop session.", io::Error::last_os_error())
 }
 
 pub(super) fn run(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
@@ -233,13 +232,15 @@ pub(super) fn run(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
     thread::scope(|scope| {
         let (tx, rx) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
-            .name("sayit-releases".into())
+            .name("offhand-releases".into())
             .spawn_scoped(scope, move || {
                 pump::<true>(shared, tx);
                 shared.stopping.store(true, Ordering::Release);
             });
         if let Err(error) = worker {
-            let _ = ready.send(Err(format!("Can't start shortcut release tracking: {error}")));
+            let _ = ready.send(Err(format!(
+                "Can't start shortcut release tracking: {error}"
+            )));
             return;
         }
         match rx.recv() {
@@ -248,7 +249,9 @@ pub(super) fn run(shared: &Arc<Shared>, ready: SyncSender<Result<(), String>>) {
                 let _ = ready.send(Err(error));
             }
             Err(_) => {
-                let _ = ready.send(Err("Shortcut release tracking stopped during startup.".into()));
+                let _ = ready.send(Err(
+                    "Shortcut release tracking stopped during startup.".into()
+                ));
             }
         }
         shared.stopping.store(true, Ordering::Release);
@@ -261,8 +264,7 @@ impl Hooks {
     fn install<const RECOVERY: bool>() -> Option<Self> {
         unsafe {
             let module = GetModuleHandleW(ptr::null());
-            let keyboard =
-                SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard::<RECOVERY>), module, 0);
+            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard::<RECOVERY>), module, 0);
             if keyboard.is_null() {
                 return None;
             }

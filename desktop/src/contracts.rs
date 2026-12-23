@@ -5,7 +5,7 @@ use std::fs;
 use ts_rs::TS;
 
 const OUTPUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/contracts.ts");
-const GENERATE: &str = "cargo test -p sayit-desktop --lib contracts::generate -- --ignored --exact";
+const GENERATE: &str = "cargo test -p offhand --lib contracts::generate -- --ignored --exact";
 
 fn declarations() -> String {
     // Serde flattens two open JSON maps. Preferences accept arbitrary keys;

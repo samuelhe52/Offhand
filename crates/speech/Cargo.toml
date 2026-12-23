@@ -1,9 +1,9 @@
 [package]
-name = "sayit-speech"
+name = "offhand-speech"
 version = "0.1.0"
 edition = "2021"
 publish = false
-links = "sayit_speech"
+links = "offhand_speech"
 
 [dependencies]
 silero-vad-crs = { version = "=0.4.0", features = ["auto"] }

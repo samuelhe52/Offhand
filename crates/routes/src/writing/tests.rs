@@ -71,7 +71,7 @@ fn opencode_sessions_are_stable_and_scoped_to_opencode_hosts() {
         request.headers().get("x-opencode-session").cloned()
     };
     let id = session("https://opencode.ai/zen/go/v1/chat/completions").unwrap();
-    assert!(id.to_str().unwrap().starts_with("sayit-"));
+    assert!(id.to_str().unwrap().starts_with("offhand-"));
     assert_eq!(
         session("https://go.opencode.ai/v1/chat/completions").as_ref(),
         Some(&id)

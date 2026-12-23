@@ -629,10 +629,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires SAYIT_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
+    #[ignore = "requires OFFHAND_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
     fn native_sensevoice_reuse_and_offline_reload() {
         let mut config = config("sensevoice-small-gguf");
-        config.path = std::env::var_os("SAYIT_SENSEVOICE_GGUF").unwrap().into();
+        config.path = std::env::var_os("OFFHAND_SENSEVOICE_GGUF").unwrap().into();
         let pcm: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
             .chunks_exact(2)
             .map(|word| i16::from_le_bytes([word[0], word[1]]))
@@ -661,13 +661,13 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires SAYIT_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
+    #[ignore = "requires OFFHAND_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
     fn a_retry_can_finish_after_leaving_local_mode_without_restoring_residency() {
         let engine = Engine::new();
         let retry = engine.hold();
         engine.unload();
         let mut config = config("sensevoice-small-gguf");
-        config.path = std::env::var_os("SAYIT_SENSEVOICE_GGUF").unwrap().into();
+        config.path = std::env::var_os("OFFHAND_SENSEVOICE_GGUF").unwrap().into();
         config.accelerator = "cpu".into();
         let pcm: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
             .chunks_exact(2)
@@ -680,11 +680,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires SAYIT_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
+    #[ignore = "requires OFFHAND_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
     fn warm_retry_consumes_the_retired_decoder_instead_of_loading_another() {
         let engine = Engine::new();
         let mut config = config("sensevoice-small-gguf");
-        config.path = std::env::var_os("SAYIT_SENSEVOICE_GGUF").unwrap().into();
+        config.path = std::env::var_os("OFFHAND_SENSEVOICE_GGUF").unwrap().into();
         config.accelerator = "cpu".into();
         engine
             .preload(engine.begin_preload().unwrap(), &config)
@@ -704,11 +704,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires SAYIT_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
+    #[ignore = "requires OFFHAND_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
     fn quit_releases_a_warm_decoder_before_a_pending_retry_drops_its_lease() {
         let engine = Engine::new();
         let mut config = config("sensevoice-small-gguf");
-        config.path = std::env::var_os("SAYIT_SENSEVOICE_GGUF").unwrap().into();
+        config.path = std::env::var_os("OFFHAND_SENSEVOICE_GGUF").unwrap().into();
         config.accelerator = "cpu".into();
         engine
             .preload(engine.begin_preload().unwrap(), &config)

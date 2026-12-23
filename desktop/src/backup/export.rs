@@ -1,5 +1,5 @@
 use super::{
-    archive::valid_id, config, extension, message, prefs, records, selected, Store, INVALID,
+    archive::valid_id, config, extension, message, prefs, records, selected, Store, APP, INVALID,
     MAX_JSON, MAX_ZIP,
 };
 use crate::store::Record;
@@ -41,6 +41,7 @@ pub(super) struct Progress {
 fn manifest(mut value: Value, kind: &str, version: u8) -> Value {
     value["kind"] = json!(kind);
     value["formatVersion"] = json!(version);
+    value["app"] = json!(APP);
     value["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
     value["exportedAt"] = json!(chrono::Utc::now().to_rfc3339());
     value

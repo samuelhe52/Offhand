@@ -7,10 +7,9 @@
   const repo='https://github.com/samuelhe52/SayIt'
 </script>
 <div class="stack">
-  <div class="brand"><img src={logo} width="56" height="56" alt=""/><div><h1>SayIt Local <small>v{app.health?.version}</small></h1><p>{l('about.tagline')}</p></div></div>
+  <div class="brand"><img src={logo} width="56" height="56" alt=""/><div><h1>Offhand <small>v{app.health?.version}</small></h1><p>{l('about.tagline')}</p></div></div>
   {#if app.health?.translocated}<p class="warning">{l('permissions.translocated')}</p>{/if}
   <section class="group links">
-    <button class="link" onclick={()=>openLink(repo+'/releases')}>{l('about.viewReleases')} <ExternalLink size={13}/></button>
     <button class="link" onclick={()=>openLink(repo)}>{t('Source code','源代码')} <ExternalLink size={13}/></button>
   </section>
   <small>{t('Free software under the AGPL-3.0 license. Began as a rewrite of SayIt by crosswk.','基于 AGPL-3.0 许可的自由软件，最初是对 crosswk 的 SayIt 的重写。')}</small>

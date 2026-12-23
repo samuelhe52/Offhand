@@ -5,7 +5,7 @@ use std::{sync::LazyLock, time::Duration};
 
 static HTTP: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| {
     let builder = Client::builder()
-        .user_agent(concat!("SayIt/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Offhand/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(10));
@@ -38,7 +38,7 @@ pub(super) fn request(
     if opencode {
         // OpenCode Go requires a stable routing ID, not a new one per turn.
         static SESSION: LazyLock<String> =
-            LazyLock::new(|| format!("sayit-{}", uuid::Uuid::new_v4()));
+            LazyLock::new(|| format!("offhand-{}", uuid::Uuid::new_v4()));
         request = request.header("x-opencode-session", SESSION.as_str());
     }
     Ok(request)

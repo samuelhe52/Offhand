@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>NSMicrophoneUsageDescription</key><string>SayIt Local records speech when you start dictation. SayIt Local 仅在你开始听写时录音。</string>
-  <key>NSAppleEventsUsageDescription</key><string>When you choose AppleScript paste, SayIt Local asks System Events to press Command-V to paste your dictation. 选择 AppleScript 粘贴时，SayIt Local 会通过“系统事件”按下 Command-V，粘贴听写内容。</string>
+  <key>NSMicrophoneUsageDescription</key><string>Offhand records speech when you start dictation. Offhand 仅在你开始听写时录音。</string>
+  <key>NSAppleEventsUsageDescription</key><string>When you choose AppleScript paste, Offhand asks System Events to press Command-V to paste your dictation. 选择 AppleScript 粘贴时，Offhand 会通过“系统事件”按下 Command-V，粘贴听写内容。</string>
   <key>NSAppSleepDisabled</key><true/>
   <key>NSSupportsAutomaticTermination</key><false/>
 </dict></plist>

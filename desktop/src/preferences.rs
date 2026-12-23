@@ -1,4 +1,4 @@
-use sayit_keys::Binding;
+use offhand_keys::Binding;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -187,6 +187,6 @@ impl Preferences {
         {
             return Err("Unsupported setting".into());
         }
-        sayit_keys::validate(&self.bindings())
+        offhand_keys::validate(&self.bindings())
     }
 }

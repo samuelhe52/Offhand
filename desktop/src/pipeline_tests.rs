@@ -71,8 +71,8 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
     let dir = tempfile::tempdir().unwrap();
     let core = Core {
         store: Store::open(dir.path()).unwrap(),
-        models: Models::new(std::env::var_os("SAYIT_TEST_MODELS").unwrap().into()).unwrap(),
-        engine: sayit_speech::Engine::new(),
+        models: Models::new(std::env::var_os("OFFHAND_TEST_MODELS").unwrap().into()).unwrap(),
+        engine: offhand_speech::Engine::new(),
     };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();

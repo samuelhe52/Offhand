@@ -70,9 +70,9 @@ export async function exportRecords(options: ExportOptions) {
   if (options.format === 'wav') {
     const d = new Date(options.timestamp)
     const two = (n: number) => String(n).padStart(2, '0')
-    name = `sayit_${d.getFullYear()}${two(d.getMonth()+1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`
+    name = `offhand_${d.getFullYear()}${two(d.getMonth()+1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`
   } else {
-    name = `sayit-history-${new Date().toISOString().replace(/[:.]/g, '-')}`
+    name = `offhand-history-${new Date().toISOString().replace(/[:.]/g, '-')}`
   }
   const path = await save({
     title: app.l(format === 'wav' ? 'record.downloadAudio' : 'history.export'),

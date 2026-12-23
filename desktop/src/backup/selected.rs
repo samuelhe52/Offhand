@@ -3,23 +3,21 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-pub(super) const BUILTIN: [&str; 4] = ["intent", "faithful", "zh2en", "casual"];
+use crate::styles::BUILTIN;
 
 fn builtin_name(folded: &str) -> bool {
     // The bundled prompt definitions use English names in both languages.
     // The UI also displays localized names, even without any saved overrides.
-    matches!(
-        folded,
-        "意图整理" | "忠实校对" | "中翻英忠实校对" | "口语化整理"
-    ) || crate::system::content()["presets"]["en"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|row| {
-            row["name"]
-                .as_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case(folded))
-        })
+    matches!(folded, "轻度修正" | "清晰整理" | "条理整理" | "给编程助手")
+        || crate::system::content()["presets"]["en"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                row["name"]
+                    .as_str()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(folded))
+            })
 }
 
 fn items<'a>(prefs: &'a Preferences, key: &str) -> &'a [Value] {

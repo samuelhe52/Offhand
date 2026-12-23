@@ -29,7 +29,7 @@ pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
 }
 
 impl Host for Desktop {
-    fn recognition_settings(&self) -> Result<(Preferences, Option<sayit_speech::Lease>), String> {
+    fn recognition_settings(&self) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
         self.app.state::<State>().recognition_settings()
     }
 

@@ -21,7 +21,7 @@ fn add(store: &Store, text: &str) -> Record {
     record.status = "done".into();
     record.char_count = text.chars().count();
     record.meta.insert("appName".into(), json!("Notes"));
-    record.meta.insert("presetId".into(), json!("intent"));
+    record.meta.insert("presetId".into(), json!("clean"));
     store.begin(&prefs, &mut record, &[7; 16000]).unwrap();
     record
 }
@@ -87,7 +87,7 @@ fn literal_search_paginates_matches_and_editing_updates_statistics() {
         (
             stats.apps["Notes"],
             stats.modes["cloud_api"],
-            stats.presets["intent"]
+            stats.presets["clean"]
         ),
         (2, 2, 2)
     );

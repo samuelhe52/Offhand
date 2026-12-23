@@ -54,7 +54,7 @@ class Desktop {
   ai = $derived((this.prefs?.['cloudAi.profiles'] as AiProfile[]|undefined)?.find(row=>row.id===this.prefs?.['cloudAi.activeProfileId']))
   asr = $derived((this.prefs?.['cloudAsr.profiles'] as Profile[]|undefined)?.find(row=>row.id===this.prefs?.['cloudAsr.activeProfileId']))
   preset = $derived.by(()=>{
-    const key=this.prefs?.activePresetId||'intent'
+    const key=this.prefs?.activePresetId||'clean'
     if(this.library?.presets.en.some(p=>p.id===key))return this.l(`builtinPreset.${key}`)
     return (this.prefs?.promptPresets as PromptPreset[]|undefined)?.find(p=>p.id===key)?.name ?? this.l('titleBar.defaultPreset')
   })

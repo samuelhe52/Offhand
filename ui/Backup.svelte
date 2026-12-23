@@ -32,7 +32,7 @@
     try {
       const stamp = new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')
       const name = kind==='full'?`backup-${stamp}.zip`:`config-${stamp}.json`
-      const path = await save({title:l(`backup.${kind}Title`),defaultPath:`sayit-local-${name}`,filters:filters(kind)})
+      const path = await save({title:l(`backup.${kind}Title`),defaultPath:`offhand-${name}`,filters:filters(kind)})
       if(!path || !mounted)return
       paths[kind]=''
       if(kind==='full') {

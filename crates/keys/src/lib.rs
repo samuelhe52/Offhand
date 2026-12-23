@@ -57,7 +57,7 @@ pub fn listen(bindings: Vec<Binding>, send: Sender<Event>) -> Result<Listener, S
     let worker_state = Arc::clone(&shared);
     let (ready, startup) = mpsc::sync_channel(1);
     let worker = thread::Builder::new()
-        .name("sayit-shortcuts".into())
+        .name("offhand-shortcuts".into())
         .spawn(move || {
             #[cfg(any(target_os = "macos", windows))]
             native::run(&worker_state, ready);

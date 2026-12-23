@@ -59,7 +59,7 @@
   <Switch name="muteSystemAudioWhileRecording" label={l('settings.prefs.muteSystemAudio')} hint={l('settings.prefs.muteSystemAudioDesc')}/>
 </div>
 <div class="group fields">
-  <div><h2>{l('settings.prefs.insertion')}</h2><small>{mac?l('settings.prefs.insertionDesc'):t('Keep the original text field focused. SayIt copies the transcript before it tries to paste.','请保持原输入框的焦点。SayIt 会先复制转写结果，再尝试粘贴。')}</small></div>
+  <div><h2>{l('settings.prefs.insertion')}</h2><small>{mac?l('settings.prefs.insertionDesc'):t('Keep the original text field focused. Offhand copies the transcript before it tries to paste.','请保持原输入框的焦点。Offhand 会先复制转写结果，再尝试粘贴。')}</small></div>
   {#if mac}
     <div class="row">
       <div>
