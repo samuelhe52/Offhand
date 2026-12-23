@@ -7,6 +7,7 @@
 #include <mmdeviceapi.h>
 #include <mmsystem.h>
 #include <shellscalingapi.h>
+#include <shlwapi.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <climits>
@@ -30,8 +31,9 @@ void field(void *output, int key, const wchar_t *text, size_t size) {
 
 struct Window {
     DWORD pid = 0;
-    HWND root = nullptr, control = nullptr;
-    bool direct = false, terminal = false, console = false, shiftPaste = false;
+    HWND root = nullptr, focus = nullptr;
+    HWND control = nullptr; // focus, or root when the app reports no focused child
+    bool direct = false, console = false, shiftPaste = false;
 
     bool current() const {
         if (!root || GetForegroundWindow() != root) return false;
@@ -40,8 +42,16 @@ struct Window {
         gui.cbSize = sizeof(gui);
         DWORD thread = GetWindowThreadProcessId(root, &owner);
         return owner == pid && thread && GetGUIThreadInfo(thread, &gui) &&
-            gui.hwndFocus == control && !(gui.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE |
+            gui.hwndFocus == focus && !(gui.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE |
             GUI_SYSTEMMENUMODE | GUI_INMOVESIZE)) && IsWindowVisible(control) && IsWindowEnabled(control);
+    }
+    // WebView2 and UWP apps show another process's control inside their window.
+    bool hosts(DWORD process) const {
+        DWORD owner = 0;
+        GetWindowThreadProcessId(control, &owner);
+        if (process == pid || process == owner) return true;
+        HWND core = FindWindowExW(root, nullptr, L"Windows.UI.Core.CoreWindow", nullptr);
+        return core && GetWindowThreadProcessId(core, &owner) && process == owner;
     }
 };
 
@@ -49,6 +59,9 @@ struct Identity {
     Window window;
     // UI Automation runtime IDs are arrays of integers, not apartment-bound interfaces.
     SAFEARRAY *runtime = nullptr;
+    // Chromium builds its element tree only once it is first asked, so the first
+    // dictation may find just a window or pane. The focused HWND identifies that.
+    bool precise = false;
     ~Identity() { if (runtime) SafeArrayDestroy(runtime); }
 
     bool matches(IUIAutomation *automation, SAFEARRAY *other) const {
@@ -57,20 +70,22 @@ struct Identity {
     }
 };
 
-void details(const Window &window, bool secure, void *fields) {
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, window.pid);
-    if (process) {
-        wchar_t path[2048];
-        DWORD length = ARRAYSIZE(path);
-        if (QueryFullProcessImageNameW(process, 0, path, &length)) {
-            const wchar_t *separator = wcsrchr(path, L'\\');
-            const wchar_t *name = separator ? separator + 1 : path;
-            const wchar_t *dot = wcsrchr(name, L'.');
-            field(fields, SI_PROCESS, name, wcslen(name));
-            field(fields, SI_APP, name, dot ? dot - name : wcslen(name));
-        }
-        CloseHandle(process);
+void processName(DWORD pid, wchar_t (&name)[260]) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return;
+    wchar_t path[2048];
+    DWORD length = ARRAYSIZE(path);
+    if (QueryFullProcessImageNameW(process, 0, path, &length)) {
+        const wchar_t *separator = wcsrchr(path, L'\\');
+        lstrcpynW(name, separator ? separator + 1 : path, ARRAYSIZE(name));
     }
+    CloseHandle(process);
+}
+
+void details(const Window &window, const wchar_t *name, bool secure, void *fields) {
+    const wchar_t *dot = wcsrchr(name, L'.');
+    field(fields, SI_PROCESS, name, wcslen(name));
+    field(fields, SI_APP, name, dot ? dot - name : wcslen(name));
     if (!secure && (window.root != window.control ||
         (!window.direct && (GetWindowLongPtrW(window.root, GWL_STYLE) & WS_CAPTION)))) {
         wchar_t title[2048];
@@ -85,25 +100,31 @@ constexpr auto end = TextPatternRangeEndpoint_End;
 
 // Compute positions by moving a cloned endpoint, never by retrieving a document
 // prefix. Verify that the provider really traversed all the way to the beginning.
+// Chromium walks one character at a time on its UI thread, so a long page has
+// to go without a position.
+constexpr int REACH = 10000;
 int64_t offset(Range *range, TextPatternRangeEndpoint endpoint, Range *document) {
     ComPtr<Range> copy;
     int moved = 0, delta = 0;
     if (FAILED(range->Clone(&copy)) || !copy ||
-        FAILED(copy->MoveEndpointByUnit(endpoint, TextUnit_Character, -INT_MAX, &moved)) ||
+        FAILED(copy->MoveEndpointByUnit(endpoint, TextUnit_Character, -REACH, &moved)) ||
         FAILED(copy->CompareEndpoints(endpoint, document, start, &delta)) || delta != 0) return -1;
     return -static_cast<int64_t>(moved);
 }
 
-void readText(Range *range, int key, int limit, void *fields) {
+bool readText(Range *range, int key, int limit, void *fields) {
     BSTR text = nullptr;
+    bool complete = false;
     if (SUCCEEDED(range->GetText(limit, &text)) && text) {
         UINT size = SysStringLen(text);
         // UIA may count a surrogate pair as one TextUnit. At exactly the
         // GetText ceiling we cannot prove the selected string was complete.
-        if (size < static_cast<UINT>(limit) || (key != SI_SELECTION && size == static_cast<UINT>(limit)))
-            field(fields, key, text, size);
+        complete = size < static_cast<UINT>(limit) ||
+            (key != SI_SELECTION && size == static_cast<UINT>(limit));
+        if (complete) field(fields, key, text, size);
     }
     SysFreeString(text);
+    return complete;
 }
 
 void around(Range *selection, bool left, void *fields) {
@@ -119,37 +140,41 @@ void around(Range *selection, bool left, void *fields) {
     }
 }
 
-void inspectRange(IUIAutomationTextPattern *pattern, int flags, SIInfo *info, void *fields) {
+// Returns false if this element has no selection or caret to offer.
+bool inspectText(IUIAutomationElement *element, int flags, SIInfo *info, void *fields) {
+    ComPtr<IUIAutomationTextPattern> pattern;
     ComPtr<IUIAutomationTextRangeArray> ranges;
-    int count = 0;
-    if (FAILED(pattern->GetSelection(&ranges)) || !ranges || FAILED(ranges->get_Length(&count)) || !count) return;
     ComPtr<Range> selected, document;
-    int extent = 0;
-    if (count != 1 || FAILED(ranges->GetElement(0, &selected)) || !selected ||
-        FAILED(selected->CompareEndpoints(start, selected.Get(), end, &extent))) {
+    int count = 0, extent = 0;
+    if (FAILED(element->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(&pattern))) || !pattern) return false;
+    if (SUCCEEDED(pattern->GetSelection(&ranges)) && ranges) ranges->get_Length(&count);
+    if (count > 0) ranges->GetElement(0, &selected);
+    else {
+        // Some providers report a bare caret only through the newer pattern.
+        ComPtr<IUIAutomationTextPattern2> caret;
+        BOOL active = FALSE;
+        if (FAILED(element->GetCurrentPatternAs(UIA_TextPattern2Id, IID_PPV_ARGS(&caret))) || !caret ||
+            FAILED(caret->GetCaretRange(&active, &selected)) || !active || !selected) return false;
+    }
+    if (count > 1 || !selected || FAILED(selected->CompareEndpoints(start, selected.Get(), end, &extent))) {
         info->start = info->end = -2;
-        return;
+        return true;
     }
     VARIANT readOnly;
     VariantInit(&readOnly);
-    if (SUCCEEDED(selected->GetAttributeValue(UIA_IsReadOnlyAttributeId, &readOnly)) && readOnly.vt == VT_BOOL) {
-        if (readOnly.boolVal != VARIANT_FALSE) info->editable = 0;
-        else if (info->editable < 0) info->editable = 1;
-    }
+    if (SUCCEEDED(selected->GetAttributeValue(UIA_IsReadOnlyAttributeId, &readOnly)) &&
+        readOnly.vt == VT_BOOL && readOnly.boolVal != VARIANT_FALSE) info->editable = 0;
     VariantClear(&readOnly);
     if (SUCCEEDED(pattern->get_DocumentRange(&document)) && document) {
         info->start = offset(selected.Get(), start, document.Get());
         info->end = extent ? offset(selected.Get(), end, document.Get()) : info->start;
+        if (info->start < 0 || info->end < info->start) info->start = info->end = -1;
     }
-    if (extent && (info->start < 0 || info->end <= info->start)) {
-        info->start = info->end = -2;
-        return;
-    }
-    if ((flags & SI_SELECTED) && extent && info->end - info->start <= SI_MAX_SELECTION) {
-        readText(selected.Get(), SI_SELECTION, SI_MAX_SELECTION, fields);
-    }
+    if ((flags & SI_SELECTED) && extent && !readText(selected.Get(), SI_SELECTION, SI_MAX_SELECTION, fields) &&
+        info->start < 0) info->start = info->end = -2;
     if (flags & SI_LEFT) around(selected.Get(), true, fields);
     if (flags & SI_RIGHT) around(selected.Get(), false, fields);
+    return true;
 }
 
 // Classic edit controls can expose reliable offsets even when no UIA provider
@@ -157,7 +182,7 @@ void inspectRange(IUIAutomationTextPattern *pattern, int flags, SIInfo *info, vo
 void classicRange(HWND edit, SIInfo *info) {
     DWORD_PTR result = 0;
     if (SendMessageTimeoutW(edit, EM_GETSEL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 120, &result)) {
-        if (static_cast<DWORD>(result) == MAXDWORD) { info->start = info->end = -2; return; }
+        if (static_cast<DWORD>(result) == MAXDWORD) return;
         info->start = LOWORD(result);
         info->end = HIWORD(result);
         if (SendMessageTimeoutW(edit, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 120, &result))
@@ -165,40 +190,42 @@ void classicRange(HWND edit, SIInfo *info) {
     }
 }
 
-bool inspect(Identity &id, const Identity *expected, const wchar_t *rootClass,
+bool inspect(Identity &id, const Identity *expected, SIControl &control,
              int flags, SIInfo *info, void *fields) {
     Window &win = id.window;
-    wchar_t name[128] = {};
-    GetClassNameW(win.control, name, ARRAYSIZE(name));
-    win.direct = !_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8);
-    win.shiftPaste = !_wcsicmp(rootClass, L"CASCADIA_HOSTING_WINDOW_CLASS");
-    win.console = win.control == win.root && !_wcsicmp(rootClass, L"ConsoleWindowClass");
-    win.terminal = win.shiftPaste || win.console;
+    GetClassNameW(win.control, control.control, ARRAYSIZE(control.control));
+    // Toolkits wrap these classes under longer names, such as WindowsForms10.EDIT.
+    win.direct = StrStrIW(control.control, L"edit") || StrStrIW(control.control, L"scintilla");
+    win.shiftPaste = !_wcsicmp(control.window, L"CASCADIA_HOSTING_WINDOW_CLASS");
+    win.console = win.control == win.root && !_wcsicmp(control.window, L"ConsoleWindowClass");
     if (win.direct) {
         LONG_PTR style = GetWindowLongPtrW(win.control, GWL_STYLE);
         info->secure = (style & ES_PASSWORD) != 0;
-        info->editable = !(style & (ES_PASSWORD | ES_READONLY | WS_DISABLED));
+        if (style & (ES_PASSWORD | ES_READONLY | WS_DISABLED)) info->editable = 0;
         if (info->secure) return true;
     }
 
     Apartment apartment;
     ComPtr<IUIAutomation> automation;
     ComPtr<IUIAutomationElement> element;
-    BOOL password = FALSE, enabled = FALSE;
-    int pid = 0, type = 0;
+    BOOL password = FALSE, enabled = FALSE, focusable = FALSE;
+    int pid = 0;
     if (apartment.available() && SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr,
         CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))) &&
         SUCCEEDED(automation->GetFocusedElement(&element)) && element &&
-        SUCCEEDED(element->get_CurrentProcessId(&pid)) && static_cast<DWORD>(pid) == win.pid &&
+        SUCCEEDED(element->get_CurrentProcessId(&pid)) && win.hosts(static_cast<DWORD>(pid)) &&
         SUCCEEDED(element->GetRuntimeId(&id.runtime)) && id.runtime) {
-        if (expected && !expected->matches(automation.Get(), id.runtime)) return false;
+        if (expected && expected->precise && !expected->matches(automation.Get(), id.runtime)) return false;
         if (FAILED(element->get_CurrentIsPassword(&password)) || password ||
             FAILED(element->get_CurrentIsEnabled(&enabled)) || !enabled ||
-            FAILED(element->get_CurrentControlType(&type))) {
+            FAILED(element->get_CurrentControlType(&control.type))) {
             info->editable = 0;
             info->secure = password;
             return true;
         }
+        UIA_HWND host = nullptr;
+        id.precise = control.type != UIA_PaneControlTypeId && control.type != UIA_WindowControlTypeId &&
+            (FAILED(element->get_CurrentNativeWindowHandle(&host)) || !host);
         if (flags & SI_DETAILS) {
             // The stable control ID is metadata. Never fall back to Name or Value.
             BSTR controlId = nullptr;
@@ -208,31 +235,43 @@ bool inspect(Identity &id, const Identity *expected, const wchar_t *rootClass,
             }
             SysFreeString(controlId);
         }
-        if (type == UIA_EditControlTypeId || type == UIA_DocumentControlTypeId ||
-            type == UIA_ComboBoxControlTypeId || win.direct) {
-            ComPtr<IUIAutomationValuePattern> value;
-            BOOL readOnly = TRUE;
-            if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value))) && value &&
-                SUCCEEDED(value->get_CurrentIsReadOnly(&readOnly)) && info->editable != 0) {
-                info->editable = !readOnly;
+        control.focusable = SUCCEEDED(element->get_CurrentIsKeyboardFocusable(&focusable)) && focusable;
+        ComPtr<IUIAutomationValuePattern> value;
+        BOOL readOnly = FALSE;
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value))) && value)
+            control.readOnly = SUCCEEDED(value->get_CurrentIsReadOnly(&readOnly)) && readOnly;
+        if (info->editable < 0) info->editable = si_accepts_text(&control);
+
+        // Chromium and Office often keep the caret on an enclosing document.
+        ComPtr<IUIAutomationTreeWalker> walker;
+        automation->get_RawViewWalker(&walker);
+        const int editable = info->editable;
+        bool found = inspectText(element.Get(), flags, info, fields);
+        for (int depth = 0; !found && walker && depth < 4; ++depth) {
+            ComPtr<IUIAutomationElement> parent;
+            if (FAILED(walker->GetParentElement(element.Get(), &parent)) || !parent) break;
+            element = parent;
+            found = inspectText(element.Get(), flags, info, fields);
+        }
+        if ((win.console || win.shiftPaste) && control.type != UIA_EditControlTypeId) {
+            // The screen of a terminal is read-only, and its cursor moves with
+            // any output. Neither says anything about where a paste would go.
+            info->editable = editable;
+            info->start = info->end = -1;
+        } else if (!found && value && !readOnly && (flags & SI_LEFT)) {
+            // A plain field without a caret. Its text ends where dictation usually starts.
+            BSTR text = nullptr;
+            if (SUCCEEDED(value->get_CurrentValue(&text)) && text) {
+                UINT size = SysStringLen(text), tail = size < SI_MAX_LEFT ? size : SI_MAX_LEFT;
+                field(fields, SI_BEFORE, text + size - tail, tail);
             }
-            if (type == UIA_EditControlTypeId && info->editable < 0) info->editable = 1;
-            ComPtr<IUIAutomationTextPattern> pattern;
-            if (SUCCEEDED(element->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(&pattern))) && pattern)
-                inspectRange(pattern.Get(), flags, info, fields);
-            if (win.terminal) info->editable = 1;
-        } else {
-            info->editable = win.terminal && (type == UIA_TextControlTypeId || type == UIA_PaneControlTypeId);
+            SysFreeString(text);
         }
     } else {
-        if (expected && expected->runtime) return false;
-        if (win.terminal) info->editable = 1;
+        if (expected && expected->precise) return false;
+        if (info->editable < 0) info->editable = si_accepts_text(&control);
     }
     if (win.direct && info->start == -1) classicRange(win.control, info);
-    // A classic console accepts a host command, not an edit to its read-only
-    // screen buffer. Do not invent a caret or hide indeterminate selections.
-    if (win.console && info->editable == 1 && info->start == -1 && info->end == -1)
-        info->start = info->end = SI_CONSOLE_NO_CARET;
     return true;
 }
 } // namespace
@@ -248,16 +287,21 @@ void *si_capture(const void *prior, int32_t flags, SIInfo *info, void *fields) {
     GUITHREADINFO gui{};
     gui.cbSize = sizeof(gui);
     if (!thread || !GetGUIThreadInfo(thread, &gui)) return nullptr;
-    win.control = gui.hwndFocus;
-    if (expected && (expected->window.root != win.root || expected->window.control != win.control ||
+    win.focus = gui.hwndFocus;
+    win.control = win.focus ? win.focus : win.root;
+    if (expected && (expected->window.root != win.root || expected->window.focus != win.focus ||
                      expected->window.pid != win.pid)) return nullptr;
-    wchar_t rootClass[256] = {};
-    int length = GetClassNameW(win.root, rootClass, ARRAYSIZE(rootClass));
-    if (!win.control || !win.current()) info->editable = 0;
-    else if (!inspect(*id, expected, rootClass, flags, info, fields)) return nullptr;
+    SIControl control{};
+    control.readOnly = -1;
+    control.caret = gui.hwndCaret &&
+        (gui.rcCaret.right > gui.rcCaret.left || gui.rcCaret.bottom > gui.rcCaret.top);
+    processName(win.pid, control.process);
+    int length = GetClassNameW(win.root, control.window, ARRAYSIZE(control.window));
+    if (!win.current()) info->editable = 0;
+    else if (!inspect(*id, expected, control, flags, info, fields)) return nullptr;
     if (flags & SI_DETAILS) {
-        if (!info->secure && length > 0) field(fields, SI_WINDOW_CLASS, rootClass, length);
-        details(win, info->secure != 0, fields);
+        if (!info->secure && length > 0) field(fields, SI_WINDOW_CLASS, control.window, length);
+        details(win, control.process, info->secure != 0, fields);
     }
     return id.release();
 }
@@ -306,7 +350,7 @@ struct Format {
         default: GlobalFree(data);
         }
     }
-    bool duplicate(UINT format) {
+    bool duplicate(UINT format, size_t &budget) {
         // These formats require the original owner's display or cleanup code.
         if (format == CF_OWNERDISPLAY || (format >= CF_PRIVATEFIRST && format <= CF_PRIVATELAST) ||
             (format >= CF_GDIOBJFIRST && format <= CF_GDIOBJLAST)) return false;
@@ -315,6 +359,11 @@ struct Format {
         type = format;
         CLIPFORMAT kind = storageType();
         if (kind == CF_METAFILEPICT && GlobalSize(source) < sizeof(METAFILEPICT)) return false;
+        if (kind != CF_BITMAP && kind != CF_PALETTE && kind != CF_ENHMETAFILE) {
+            size_t size = GlobalSize(source);
+            if (size > budget) return false;
+            budget -= size;
+        }
         HANDLE copy = kind == CF_ENHMETAFILE
             ? CopyEnhMetaFileW(static_cast<HENHMETAFILE>(source), nullptr)
             : OleDuplicateData(source, kind, GMEM_MOVEABLE);
@@ -329,6 +378,47 @@ struct Format {
     }
 };
 
+// Neither a dictation nor content put back after one belongs in clipboard
+// history or sync.
+struct Exclusion {
+    Format formats[4];
+
+    bool create() {
+        const wchar_t *names[] = {L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard",
+            L"ExcludeClipboardContentFromMonitorProcessing", L"Clipboard Viewer Ignore"};
+        for (int i = 0; i < 4; ++i) {
+            formats[i].type = RegisterClipboardFormatW(names[i]);
+            formats[i].data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
+            if (!formats[i].type || !formats[i].data) return false;
+        }
+        return true;
+    }
+    bool publish() {
+        for (auto &format : formats) if (!format.publish()) return false;
+        return true;
+    }
+};
+
+// Windows drops keys sent to an elevated window without reporting it.
+bool elevated(HANDLE process) {
+    HANDLE token = nullptr;
+    TOKEN_ELEVATION state{};
+    DWORD size = 0;
+    if (!OpenProcessToken(process, TOKEN_QUERY, &token)) return GetLastError() == ERROR_ACCESS_DENIED;
+    bool known = GetTokenInformation(token, TokenElevation, &state, sizeof(state), &size);
+    CloseHandle(token);
+    return known && state.TokenIsElevated;
+}
+
+bool reachable(DWORD pid) {
+    if (elevated(GetCurrentProcess())) return true;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return GetLastError() != ERROR_ACCESS_DENIED;
+    bool blocked = elevated(process);
+    CloseHandle(process);
+    return !blocked;
+}
+
 struct Paste {
     HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
                                   nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -338,8 +428,11 @@ struct Paste {
     ~Paste() { if (owner) DestroyWindow(owner); }
 
     // Keep the clipboard open through publication, but retain only a complete
-    // snapshot. A failed read must not prevent copying the transcript.
+    // snapshot. A failed read must not prevent copying the transcript, and nor
+    // may a program such as Excel that renders dozens of formats on request.
     void snapshot() {
+        const ULONGLONG started = GetTickCount64();
+        size_t budget = 64 * 1024 * 1024;
         SetLastError(ERROR_SUCCESS);
         int total = CountClipboardFormats();
         if (!total && GetLastError() != ERROR_SUCCESS) return;
@@ -351,7 +444,7 @@ struct Paste {
         UINT type = 0;
         for (int i = 0; i < total; ++i) {
             type = EnumClipboardFormats(type);
-            if (!type || !formats[i].duplicate(type)) return;
+            if (!type || GetTickCount64() - started > 150 || !formats[i].duplicate(type, budget)) return;
         }
         SetLastError(ERROR_SUCCESS);
         if (EnumClipboardFormats(type) || GetLastError() != ERROR_SUCCESS) return;
@@ -366,19 +459,9 @@ struct Paste {
         if (!window.current()) return false;
         if (window.direct)
             return !(GetWindowLongPtrW(window.control, GWL_STYLE) & (ES_PASSWORD | ES_READONLY));
-        if (!window.console) {
-            for (int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN})
-                if (GetAsyncKeyState(key) & 0x8000) return false;
-        }
-        return true;
+        return window.console || reachable(window.pid);
     }
 };
-
-bool marker(Format &data, const wchar_t *name) {
-    data.type = RegisterClipboardFormatW(name);
-    data.data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
-    return data.type && data.data;
-}
 
 bool encode(Format &text, const char *utf8, size_t size) {
     if (size > INT_MAX) return false;
@@ -409,19 +492,18 @@ bool encode(Format &text, const char *utf8, size_t size) {
 void *si_publish(const char *utf8, size_t size, bool protect, const void *gate) {
     DWORD original = GetClipboardSequenceNumber();
     std::unique_ptr<Paste> paste(new (std::nothrow) Paste);
-    Format text, markers[4];
-    if (!paste || !paste->owner || !encode(text, utf8, size)) return nullptr;
-    // Retaining the transcript locally does not opt it into history or sync.
-    if (!marker(markers[0], L"CanIncludeInClipboardHistory") ||
-        !marker(markers[1], L"CanUploadToCloudClipboard") ||
-        !marker(markers[2], L"ExcludeClipboardContentFromMonitorProcessing") ||
-        !marker(markers[3], L"Clipboard Viewer Ignore")) return nullptr;
-    LockedClipboard access(paste->owner);
-    if (!access.locked || GetClipboardSequenceNumber() != original) return nullptr;
-    if (protect) paste->snapshot();
-    if (!si_authorize(gate) || !EmptyClipboard()) return nullptr;
-    for (auto &data : markers) if (!data.publish()) return nullptr;
-    if (!text.publish()) return nullptr;
+    Format text;
+    Exclusion exclusion;
+    if (!paste || !paste->owner || !encode(text, utf8, size) || !exclusion.create()) return nullptr;
+    {
+        LockedClipboard access(paste->owner);
+        if (!access.locked || GetClipboardSequenceNumber() != original) return nullptr;
+        if (protect) paste->snapshot();
+        if (!si_authorize(gate) || !EmptyClipboard()) return nullptr;
+        if (!exclusion.publish() || !text.publish()) return nullptr;
+    }
+    // Closing can add converted formats and advance the number again. A writer
+    // that got in since has also taken ownership, which owns() checks.
     paste->generation = GetClipboardSequenceNumber();
     return paste.release();
 }
@@ -443,7 +525,7 @@ bool si_dispatch(const void *lease, const void *identity, const void *gate) {
         // A timeout is not a rejection; the recipient may still paste. Never resend.
         return GetLastError() == ERROR_TIMEOUT || GetLastError() == ERROR_SUCCESS;
     }
-    INPUT keys[6]{};
+    INPUT keys[14]{};
     UINT count = 0;
     auto key = [&](WORD code, DWORD flags) {
         INPUT &event = keys[count++];
@@ -452,6 +534,12 @@ bool si_dispatch(const void *lease, const void *identity, const void *gate) {
         event.ki.dwFlags = flags;
     };
     key(VK_CONTROL, 0);
+    // A modifier still down would turn this into another command. Release it
+    // after our Ctrl, so that Alt or Win alone does not open a menu.
+    for (WORD code : {VK_LMENU, VK_RMENU, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN})
+        if (GetAsyncKeyState(code) & 0x8000)
+            key(code, KEYEVENTF_KEYUP | (code == VK_LMENU || code == VK_LSHIFT || code == VK_RSHIFT
+                ? 0 : KEYEVENTF_EXTENDEDKEY));
     if (window.shiftPaste) key(VK_SHIFT, 0);
     key('V', 0);
     UINT pressed = count;
@@ -460,10 +548,10 @@ bool si_dispatch(const void *lease, const void *identity, const void *gate) {
     key(VK_CONTROL, KEYEVENTF_KEYUP);
     if (!Paste::canSend(window) || !paste->owns() || !si_authorize(gate)) return false;
     UINT sent = SendInput(count, keys, sizeof(INPUT));
-    // Only release our own still-depressed keys on a partial send.
+    // Release our own keys after a partial send. An extra key-up is harmless.
     if (sent && sent < count) {
-        UINT held = sent < pressed ? sent : count - sent;
-        SendInput(held, keys + count - held, sizeof(INPUT));
+        UINT rest = sent < pressed ? pressed : sent;
+        SendInput(count - rest, keys + rest, sizeof(INPUT));
     }
     return sent >= pressed;
 }
@@ -471,6 +559,8 @@ bool si_dispatch(const void *lease, const void *identity, const void *gate) {
 bool si_finish(void *lease, bool restore) {
     std::unique_ptr<Paste> paste(static_cast<Paste *>(lease));
     if (!restore || paste->savedCount < 0 || !paste->owns()) return true;
+    Exclusion exclusion;
+    const bool excluded = exclusion.create();
     LockedClipboard access(paste->owner);
     // Another writer may have won while we waited for OpenClipboard.
     if (!paste->owns()) return true;
@@ -479,6 +569,8 @@ bool si_finish(void *lease, bool restore) {
     for (int i = 0; i < paste->savedCount; ++i) {
         if (!paste->saved[i].publish()) complete = false;
     }
+    // Clipboard history recorded this content when it was first copied.
+    if (excluded && paste->savedCount) exclusion.publish();
     return complete;
 }
 

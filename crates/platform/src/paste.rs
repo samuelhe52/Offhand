@@ -18,6 +18,7 @@ pub enum Destination<'a> {
 pub enum Insertion {
     Confirmed,
     // An early clipboard read or lossy remote typing: no notice, no restore.
+    // On Windows, a paste into an editor that cannot show the result.
     Quiet,
     Unconfirmed,
     Blocked,
@@ -125,7 +126,11 @@ pub fn insert(
         #[cfg(windows)]
         Destination::Editor(target) => send_windows(&paste, target, text, permit),
     };
-    paste.restore = protect && result.outcome == Insertion::Confirmed && permit.active();
+    // Windows reports no clipboard reads. As in v0.2.7, half a second is enough.
+    paste.restore = protect
+        && permit.active()
+        && (result.outcome == Insertion::Confirmed
+            || cfg!(windows) && result.outcome == Insertion::Quiet);
     #[cfg(target_os = "macos")]
     if result.outcome == Insertion::Unconfirmed {
         result.late = Some(paste);
@@ -302,18 +307,27 @@ fn send_windows(
     }
     let deadline = Instant::now() + Duration::from_millis(500);
     let units = insertion_units(text, before);
+    let mut untouched = false;
     for delay in [25, 50, 100, 150] {
         if before.start < 0 || Instant::now() >= deadline {
             break;
         }
         thread::sleep(Duration::from_millis(delay));
         let Some(after) = capture(Some(&target.identity), target.read.flags() & LEFT) else {
+            untouched = false;
             break;
         };
         if before.confirms(after.info, units) && matching_tail(text, &after.fields.before) {
             return Confirmed;
         }
+        untouched = after.info == before;
     }
     thread::sleep(deadline.saturating_duration_since(Instant::now()));
-    Unconfirmed
+    // Editors indent, autocorrect and count characters their own way. Only a
+    // control that still looks exactly as it did suggests a dropped paste.
+    if untouched {
+        Unconfirmed
+    } else {
+        Quiet
+    }
 }

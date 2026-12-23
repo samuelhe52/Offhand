@@ -13,7 +13,6 @@ enum {
 };
 enum { SI_DETAILS = 1, SI_SELECTED = 2, SI_LEFT = 4, SI_RIGHT = 8 };
 enum { SI_MAX_SELECTION = 6000, SI_MAX_LEFT = 500, SI_MAX_RIGHT = 300 };
-enum { SI_CONSOLE_NO_CARET = -3 };
 typedef struct {
     int64_t start, end, length; // -1 unavailable, -2 multiple or indeterminate selections
     int32_t editable, secure;   // editable: -1 unknown, 0 no, 1 yes
@@ -37,6 +36,13 @@ int32_t si_read_status(const void *paste); // -1 early or replaced, 0 pending, 1
 bool si_responsive(const void *paste);
 int32_t si_send(int32_t method, const char *utf8, size_t size, const void *gate, const void *active);
 #else
+// What a focused control reveals about itself. src/editable.rs decides.
+typedef struct {
+    wchar_t process[260], window[256], control[256]; // executable and class names
+    int32_t type, readOnly; // UIA control type or 0; ValuePattern or -1
+    bool caret, focusable;
+} SIControl;
+bool si_accepts_text(const SIControl *control);
 bool si_dispatch(const void *paste, const void *focus, const void *gate);
 #endif
 
