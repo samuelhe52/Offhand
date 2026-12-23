@@ -19,7 +19,7 @@
   let action = $state('')
   let failure = $state('')
   let editing = $state(false)
-  let browser = $state<{login:Login; localFirst:boolean}>()
+  let browser = $state<Login>()
   let preview = $state.raw<unknown>()
   const busy = $derived(!!action || !!progress)
   const running = $derived(!!progress || action==='backup')
@@ -31,7 +31,7 @@
       return l(`${scope}.status.${progress.phase}`)
     }
     const kind = config.history ? (config.audio ? 'all' : 'configHistory') : (config.audio ? 'configAudio' : 'config')
-    const parts = [config.confirmed ? l(`webdav.summary.${kind}`) : t('Original backups (read-only)','原版备份（只读）')]
+    const parts = [config.confirmed ? l(`webdav.summary.${kind}`) : t('Backups are off','未开启备份')]
     if (config.enabled) parts.push(l(`webdav.interval.${intervals[config.hours]}`))
     if (last) {
       parts.push(new Date(last.at).toLocaleString(undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}))
@@ -99,7 +99,7 @@
             </button>
           {/if}
           <button class="icon" disabled={busy || !hasSavedPassword(config.login)} title={l('webdav.restore')} aria-label={l('webdav.restore')}
-            onclick={()=>{failure='';browser={login:config.login,localFirst:!!config.confirmed}}}><RotateCcw size={14}/></button>
+            onclick={()=>{failure='';browser=config.login}}><RotateCcw size={14}/></button>
           {#if config.confirmed}
             <button class="icon" disabled={busy} title={l('webdav.settings')} aria-label={l('webdav.settings')} onclick={showSettings}><Settings2 size={14}/></button>
           {/if}
@@ -119,10 +119,10 @@
 </section>
 
 {#if editing}
-  <Settings onclose={()=>editing=false} browse={login=>browser={login,localFirst:false}}/>
+  <Settings onclose={()=>editing=false}/>
 {/if}
 {#if browser}
-  <Browse {...browser} onclose={()=>browser=undefined} onpreview={data=>{browser=undefined;editing=false;preview=data}}/>
+  <Browse login={browser} onclose={()=>browser=undefined} onpreview={data=>{browser=undefined;editing=false;preview=data}}/>
 {/if}
 {#if preview !== undefined}
   <Confirm {preview} onclose={()=>preview=undefined}/>

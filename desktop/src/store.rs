@@ -125,17 +125,40 @@ fn reclaim_recording_pages(db: &Connection) -> rusqlite::Result<()> {
 }
 
 // Version 0.3.0 could use a private server. Its settings, identifiers and
-// submission receipts have no owner any more.
+// submission receipts have no owner any more. A server that also handled AI
+// cleanup must not hand that text to a saved provider without being asked.
 fn retire_server_mode(db: &Connection) -> Result<(), String> {
+    let used: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='correction_receipts')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(message)?;
+    if used {
+        db.execute_batch(
+            "BEGIN;
+             UPDATE history SET data=json_remove(data,'$.asrCorrectionId',
+                '$.asrCorrectionSubmittedAt','$.asrCorrectionWithdrawnAt','$.correctionServer','$.correctionImported')
+                WHERE data LIKE '%\"asrCorrection%' OR data LIKE '%\"correction%';
+             DROP TABLE correction_receipts;
+             COMMIT;",
+        )
+        .map_err(message)?;
+    }
     db.execute_batch(
-        "DROP TABLE IF EXISTS correction_receipts;
+        "BEGIN;
          DELETE FROM kv WHERE name IN
             ('device','feedback-id','correction-consent','archived.manualCorrections','archived.feedbackQueue');
+         UPDATE kv SET data=json_set(data,'$.aiEnabled',json('false'))
+            WHERE name='settings' AND json_extract(data,'$.workMode')='server'
+            AND json_extract(data,'$.\"server.aiSource\"') IS NOT 'custom';
          UPDATE kv SET data=json_set(data,'$.workMode','local')
             WHERE name='settings' AND json_extract(data,'$.workMode')='server';
          UPDATE kv SET data=json_remove(data,'$.\"server.url\"','$.\"server.language\"',
             '$.\"server.aiSource\"','$.\"server.aiAvailable\"','$.dismissedNoticeIds')
-            WHERE name='settings' AND (data LIKE '%\"server.%' OR data LIKE '%\"dismissedNoticeIds\"%');",
+            WHERE name='settings' AND (data LIKE '%\"server.%' OR data LIKE '%\"dismissedNoticeIds\"%');
+         COMMIT;",
     )
     .map_err(message)
 }
@@ -359,12 +382,17 @@ mod tests {
         let db = Store::open(dir.path()).unwrap();
         db.set(
             "settings",
-            &json!({"workMode":"server","server.url":"https://old.invalid","server.aiSource":"managed","theme":"dark"}),
+            &json!({"workMode":"server","server.url":"https://old.invalid","server.aiSource":"managed","aiEnabled":true,"theme":"dark"}),
         )
         .unwrap();
         db.set("device", &"sayit-old").unwrap();
         let mut item = Record::new(&db.prefs().unwrap(), 16000, "dictate");
         item.status = "done".into();
+        item.asr_text = "a correction to keep".into();
+        item.meta
+            .insert("correctionServer".into(), json!("https://old.invalid"));
+        item.meta
+            .insert("asrCorrectedText".into(), json!("typed by hand"));
         db.begin(&Preferences::default(), &mut item, &[1; 16000])
             .unwrap();
         db.lock()
@@ -376,12 +404,28 @@ mod tests {
         let prefs = db.prefs().unwrap();
         prefs.check().unwrap();
         assert_eq!(prefs.work_mode, "local");
+        assert!(
+            !prefs.ai_enabled,
+            "the server did the cleanup, not a provider"
+        );
         assert_eq!(prefs.theme, "dark");
         assert!(!prefs.extra.keys().any(|key| key.starts_with("server.")));
         assert!(db.get::<Value>("device").unwrap().is_null());
         assert!(db.recording(&item.id).is_ok());
+        let saved = db.list(1, 0).unwrap().remove(0);
+        assert_eq!(saved.asr_text, item.asr_text);
+        assert!(!saved.meta.contains_key("correctionServer"));
+        assert_eq!(saved.meta["asrCorrectedText"], "typed by hand");
+        db.set(
+            "settings",
+            &json!({"workMode":"server","server.aiSource":"custom","aiEnabled":true}),
+        )
+        .unwrap();
         db.delete(&item.id).unwrap();
         assert!(db.list(1, 0).unwrap().is_empty());
+        drop(db);
+        let prefs = Store::open(dir.path()).unwrap().prefs().unwrap();
+        assert!(prefs.work_mode == "local" && prefs.ai_enabled);
     }
 
     #[test]

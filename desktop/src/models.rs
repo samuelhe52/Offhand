@@ -129,6 +129,15 @@ const WEIGHTS: &[Weight] = &[
 ];
 
 impl Weight {
+    /// A download begun against the earlier file cannot be finished with this one.
+    fn partial(&self, file: &Path) -> PathBuf {
+        file.with_extension(if self.earlier.is_some() {
+            "2.part"
+        } else {
+            "part"
+        })
+    }
+
     fn hash_for(&self, bytes: u64) -> Option<&'static str> {
         if bytes == self.bytes {
             return Some(self.hash);
@@ -248,8 +257,8 @@ impl Models {
                 let file = dir.join(weight.file);
                 Installed {
                     installed: installed(&file, weight).is_some(),
-                    partial: file
-                        .with_extension("part")
+                    partial: weight
+                        .partial(&file)
                         .metadata()
                         .map(|m| m.len())
                         .unwrap_or(0),
@@ -304,9 +313,10 @@ impl Models {
         if transfer.is_some() {
             return Err("Stop the download first".into());
         }
-        let path = self.dir.lock().unwrap().join(weight(id)?.file);
+        let w = weight(id)?;
+        let path = self.dir.lock().unwrap().join(w.file);
         release();
-        for file in [path.with_extension("part"), path] {
+        for file in [path.with_extension("part"), w.partial(&path), path] {
             if let Err(e) = fs::remove_file(file) {
                 if e.kind() != io::ErrorKind::NotFound {
                     return Err(message(e));
@@ -398,7 +408,10 @@ impl Models {
         progress: impl Fn(u64, u64),
     ) -> Result<(), String> {
         let final_path = self.dir.lock().unwrap().join(w.file);
-        let part = final_path.with_extension("part");
+        let part = w.partial(&final_path);
+        if w.earlier.is_some() {
+            let _ = fs::remove_file(final_path.with_extension("part"));
+        }
         let mut offset = self.resume(w, &part, &final_path, cancel).await?;
         if offset == w.bytes {
             progress(offset, w.bytes);
@@ -535,7 +548,7 @@ pub async fn model_folder(
                 let mut staged = Vec::new();
                 for w in WEIGHTS {
                     let from = dir.join(w.file);
-                    for source in [from.with_extension("part"), from] {
+                    for source in [w.partial(&from), from] {
                         if !source.try_exists().map_err(message)? {
                             continue;
                         }
@@ -734,6 +747,9 @@ mod tests {
         assert!(verify(&path, w).is_err());
         fs::write(&path, b"ab").unwrap();
         assert!(installed(&path, w).is_none());
+        // Its unfinished download must not be continued with different bytes.
+        assert_ne!(w.partial(&path), path.with_extension("part"));
+        assert_eq!(WEIGHTS[0].partial(&path), path.with_extension("part"));
     }
 
     #[test]

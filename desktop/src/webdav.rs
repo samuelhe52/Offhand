@@ -238,13 +238,12 @@ pub async fn webdav_list(
     window: WebviewWindow,
     app: AppHandle,
     login: Login,
-    local: bool,
 ) -> Result<Vec<listing::Entry>, String> {
     crate::main_only(&window)?;
     let service = app.state::<Service>();
     let _gate = service.gate.try_lock().map_err(|_| "busy")?;
     let login = login.for_read(&app).await?;
-    Remote::connect(&login)?.list(local).await
+    Remote::connect(&login)?.list().await
 }
 
 fn temporary(app: &AppHandle) -> Result<NamedTempFile, String> {
@@ -261,7 +260,6 @@ pub async fn webdav_restore(
     window: WebviewWindow,
     app: AppHandle,
     login: Login,
-    local: bool,
     name: String,
     size: Option<u64>,
 ) -> Result<Value, String> {
@@ -276,7 +274,7 @@ pub async fn webdav_restore(
         .map_err(message)??
         .into_parts();
     let source = remote
-        .download(local, &name, size, tokio::fs::File::from_std(file))
+        .download(&name, size, tokio::fs::File::from_std(file))
         .await?;
     let _read = app.state::<State>().maintenance.clone().read_owned().await;
     let handle = app.clone();

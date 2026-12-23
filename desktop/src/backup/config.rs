@@ -266,6 +266,10 @@ fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
     }
     if text(&s, "workMode") == "server" {
         s.insert("workMode".into(), json!("local"));
+        // The server did the cleanup. Do not hand the text to a saved provider instead.
+        if text(&s, "server.aiSource") != "custom" {
+            s.insert("aiEnabled".into(), json!(false));
+        }
     }
     read_profiles(&mut s, "cloudAsr", cleared)?;
     read_profiles(&mut s, "cloudAi", cleared)?;

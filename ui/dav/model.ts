@@ -1,5 +1,6 @@
 import {invoke} from '@tauri-apps/api/core'
 import {app} from '../desktop.svelte'
+import {transferError} from '../transfer/messages'
 
 export type Login = {url:string; username:string; password:string}
 export type Settings = {login:Login; confirmed:string|null; enabled:boolean; history:boolean; audio:boolean; hours:number; keep:number}
@@ -35,8 +36,8 @@ export async function configure(settings:Settings|null) {
   await app.readPrefs()
 }
 
-export function list(login:Login, local:boolean) {
-  return invoke<Entry[]>('webdav_list', {login, local})
+export function list(login:Login) {
+  return invoke<Entry[]>('webdav_list', {login})
 }
 
 export function bytes(n:number) {
@@ -63,6 +64,7 @@ export function describe(error:unknown, url:string) {
     case 'disk': return t('Could not write the temporary backup file.', '无法写入临时备份文件。')
     case 'unconfirmed': return t('Confirm the separate SayIt Local folder in Backup settings first.', '请先在备份设置中确认独立的 SayIt Local 文件夹。')
     case 'invalidSchedule': return t('Choose a backup interval and number of copies.', '请选择备份间隔和保留份数。')
+    case 'invalid_backup': case 'original_backup': case 'backup_busy': return transferError(code)
     default: {
       const key = `webdav.error.${code}`
       return l(key) === key ? code : l(key)

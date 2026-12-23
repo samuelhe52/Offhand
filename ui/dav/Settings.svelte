@@ -1,11 +1,11 @@
 <script lang="ts">
   import {onMount} from 'svelte'
-  import {Eye, EyeOff, LoaderCircle, RotateCcw, X} from '@lucide/svelte'
+  import {Eye, EyeOff, LoaderCircle, X} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
   import Switch from '../Switch.svelte'
-  import {configure, counts, defaultUrl, describe, destination, hasSavedPassword, intervals, list, settings, type Login} from './model'
+  import {configure, counts, defaultUrl, describe, destination, hasSavedPassword, intervals, list, settings} from './model'
 
-  let {onclose,browse}: {onclose:()=>void; browse:(login:Login)=>void} = $props()
+  let {onclose}: {onclose:()=>void} = $props()
   const l = $derived(app.l)
   const t = $derived(app.t)
   const saved = !!settings().login.url
@@ -53,7 +53,7 @@
     testCount = undefined
     try {
       if (kind === 'test') {
-        testCount = (await list(draft.login,false)).length
+        testCount = (await list(draft.login)).length
       } else {
         await configure(kind === 'remove' ? null : draft)
         dialog.close()
@@ -74,7 +74,7 @@
         <label for="dav-url">{l('webdav.url')}</label>
         <input id="dav-url" type="url" autocomplete="off" spellcheck="false" placeholder={defaultUrl} bind:value={draft.login.url} oninput={()=>changed(true)}/>
         {#if warning}<small class="danger">{warning}</small>
-        {:else}<small>{t('Enter an existing folder. SayIt Local only reads the original backups here.', '请填写已有文件夹的地址。SayIt Local 只会读取这里的原版备份。')}</small>{/if}
+        {:else}<small>{t('Enter an existing folder. Backups go into their own folder inside it.', '请填写已有文件夹的地址。备份会保存在其中的独立文件夹里。')}</small>{/if}
       </div>
       <div class="credentials">
         <div>
@@ -96,9 +96,6 @@
       </div>
       <small>{l('webdav.jianguoyunHint')}</small>
     </div>
-    <button class="link restore" disabled={!ready} onclick={()=>browse($state.snapshot(draft.login))}>
-      <RotateCcw size={14}/>{t('Restore an original backup (read-only)','恢复原版备份（只读）')}
-    </button>
     <hr/>
     <label class="permission">
       <input type="checkbox" disabled={!ready} checked={draft.confirmed === folder} onchange={e=>{
@@ -170,7 +167,7 @@
   label{display:block;color:var(--muted);font-weight:400;margin-bottom:4px}input:not([type=checkbox]){width:100%;height:36px}
   .credentials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.secret{position:relative}
   .secret #dav-password{padding-right:36px}.secret button{position:absolute;right:2px;top:2px}
-  .restore{margin-top:10px}.permission{display:flex;gap:8px;color:var(--text);align-items:baseline;cursor:pointer}
+  .permission{display:flex;gap:8px;color:var(--text);align-items:baseline;cursor:pointer}
   .permission input{margin:0}.address{font-size:12px;font-weight:500;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
   .options{display:grid;gap:12px}.options :global(.line+.line){margin:0}.options :global(strong){font-weight:400}.options .row small{flex-shrink:0}
   .choices{display:flex;background:var(--subtle);padding:3px;border-radius:8px;gap:2px}

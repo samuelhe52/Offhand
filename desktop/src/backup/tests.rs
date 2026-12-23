@@ -263,6 +263,7 @@ fn restore_preserves_local_ownership_and_merges_only_selected_items() {
     s["webdav.enabled"] = json!(true);
     s["localAsr.gpuDevice"] = json!("other-card");
     s["workMode"] = json!("server");
+    s["aiEnabled"] = json!(true);
     s["cloudAi.profiles"] = json!([{"id":"only", "provider":"openai_compat", "apiKey":"example-key",
         "apiUrl":"https://my-provider.invalid/v1", "model":"example-model"}]);
     data["history"][0]["asrCorrectionId"] = json!("submitted-by-0.3.0");
@@ -280,6 +281,7 @@ fn restore_preserves_local_ownership_and_merges_only_selected_items() {
     assert_eq!(prefs.selected_mic, "native");
     assert_eq!(prefs.device, "native-card");
     assert_eq!(prefs.work_mode, "local");
+    assert!(!prefs.ai_enabled);
     for key in ["webdav.url", "webdav.enabled"] {
         assert_eq!(prefs.extra[key], old[key]);
     }
@@ -356,8 +358,15 @@ fn backups_from_the_original_app_are_refused_without_changes() {
     f.seed("existing");
     let mut data = backup();
     data["appVersion"] = json!("0.2.7");
-    let path = f.archive(&data, &[("audio/zh.wav", ZH)]);
-    assert_eq!(stage(&f.vault, &f.db, &path, None).unwrap_err(), ORIGINAL);
+    let mut settings: Value = serde_json::from_str(SETTINGS).unwrap();
+    settings["appVersion"] = json!("0.2.7");
+    for path in [
+        f.archive(&data, &[("audio/zh.wav", ZH)]),
+        f.archive(&data, &[("audio/zh.wav", ZH), ("audio/.DS_Store", b"x")]),
+        f.json(&settings.to_string()),
+    ] {
+        assert_eq!(stage(&f.vault, &f.db, &path, None).unwrap_err(), ORIGINAL);
+    }
     assert_eq!(f.db.list(1, 0).unwrap()[0].id, "existing");
 }
 

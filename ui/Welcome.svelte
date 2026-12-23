@@ -49,7 +49,7 @@
           <div class="fields">
             <div class="group"><Shortcut name="shortcutHandsFree" label={l('welcome.handsFreeShortcut')} hint={l('welcome.clickToChange')} allowClear={false}/></div>
             <div class="group">
-              <div class="row"><div><strong>{l('welcome.currentMode')}</strong><small>{l(local?'mode.local':p.workMode==='server'?'mode.server':'mode.cloudApi')}</small></div>
+              <div class="row"><div><strong>{l('welcome.currentMode')}</strong><small>{l(local?'mode.local':'mode.cloudApi')}</small></div>
                 {#if ready}<small class="good">{l('workMode.badge.ready')}</small>{:else}<small>{l('welcome.needsSetup')}</small>{/if}
               </div>
               {#if local&&model&&!model.installed}

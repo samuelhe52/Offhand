@@ -4,11 +4,10 @@
   import {app} from '../desktop.svelte'
   import {bytes, describe, destination, list, type Login, type Entry} from './model'
 
-  let {login,localFirst,onclose,onpreview}:{login:Login;localFirst:boolean;onclose:()=>void;onpreview:(preview:unknown)=>void} = $props()
+  let {login,onclose,onpreview}:{login:Login;onclose:()=>void;onpreview:(preview:unknown)=>void} = $props()
   const l = $derived(app.l)
   const t = $derived(app.t)
   let dialog:HTMLDialogElement
-  let local = $state(false)
   let files = $state.raw<Entry[]>([])
   let loading = $state(false)
   let selected = $state('')
@@ -17,15 +16,14 @@
 
   onMount(()=>{
     dialog.showModal()
-    void load(localFirst)
+    void load()
   })
 
-  async function load(child:boolean) {
-    local = child
+  async function load() {
     failure = ''
     loading = true
     files = []
-    try { files = await list(login, child) }
+    try { files = await list(login) }
     catch (e) { failure = describe(e,login.url) }
     finally { loading = false }
   }
@@ -34,7 +32,7 @@
     selected = name
     failure = ''
     try {
-      const data = await invoke('webdav_restore',{login, local, name, size})
+      const data = await invoke('webdav_restore',{login, name, size})
       dialog.close()
       onpreview(data)
     } catch (e) { failure = describe(e,login.url) }
@@ -44,11 +42,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="dav-browse" {onclose} oncancel={e=>{if (selected) e.preventDefault()}}>
   <h2 id="dav-browse">{l('webdav.restoreTitle')}</h2>
-  <div class="actions tabs">
-    <button aria-pressed={local} disabled={busy} onclick={()=>load(true)}>SayIt Local</button>
-    <button aria-pressed={!local} disabled={busy} onclick={()=>load(false)}>{t('Original (read-only)','原版（只读）')}</button>
-  </div>
-  <small dir="ltr">{local ? destination(login.url) : login.url}</small>
+  <small dir="ltr">{destination(login.url)}</small>
   <div class="files" aria-live="polite">
     {#if loading}<p class="help">{l('common.loading')}</p>
     {:else if files.length}
@@ -62,13 +56,13 @@
   </div>
   {#if failure}<small class="danger" role="alert">{failure}</small>{/if}
   <div class="actions end">
-    {#if failure}<button disabled={busy} onclick={()=>load(local)}>{l('common.retry')}</button>{/if}
+    {#if failure}<button disabled={busy} onclick={load}>{l('common.retry')}</button>{/if}
     <button disabled={!!selected} onclick={()=>dialog.close()}>{l('common.cancel')}</button>
   </div>
 </dialog>
 
 <style>
-  dialog{width:460px}small{overflow-wrap:anywhere}.tabs{margin:16px 0 8px}.tabs button[aria-pressed=true]{background:var(--subtle);border-color:var(--primary)}
+  dialog{width:460px}small{overflow-wrap:anywhere}
   .files{max-height:256px;overflow:auto;margin-top:12px}.files button{width:100%;font-size:14px;justify-content:space-between;padding:8px 12px;gap:12px}
   .files small{white-space:nowrap}.end{margin-top:20px}
 </style>

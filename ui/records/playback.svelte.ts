@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { app } from '../desktop.svelte'
 
-// One player for the page, including the correction dialog. A new request
+// One player for the page. A new request
 // invalidates pending reads, even when the same entry is opened again.
 export class Playback {
   id = $state('')
