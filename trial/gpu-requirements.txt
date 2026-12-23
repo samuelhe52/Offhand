@@ -1,8 +1,0 @@
-# Optional Python 3.11 / CUDA inference packages, in addition to the trial dependencies.
-# For a FireRed-only host, omit qwen-asr and install FireRedTeam/FireRedASR2S's
-# requirements from the operator's checkout. Put that checkout (the parent of
-# fireredasr2s/) on PYTHONPATH. Model weights belong under asr.firered.model_dir.
-torch==2.9.1
-torchaudio==2.9.1
-funasr==1.3.1
-qwen-asr[vllm]==0.0.6

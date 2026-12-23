@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-20 |
-| **Related** | [015 · Paste feedback](../015-paste-feedback/000-plan.md) |
+| **Related** | [Native dictation](../014-native-dictation/000-plan.md) |
 
 Prowl exposes a focused terminal with a selection range but no writable Accessibility text attributes. SayIt rejected it before copying. Users also switch apps while they dictate. Stopping dictation authorizes one delivery to the current keyboard recipient. Escape cancels it. The original selection can inform AI work but must not dictate where the answer goes.
 

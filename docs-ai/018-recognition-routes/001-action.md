@@ -6,8 +6,6 @@ Local mode sends no audio to a provider. Optional cleanup can send recognized te
 
 Ask has a separate choice for sharing the selection. After recognition, search and writing have 100 seconds to return an answer. The card displays the answer and sources without inserting them. Only the spoken question belongs in History and character counts.
 
-The [half-second capture minimum](../013-compatibility/002-validation.md) stays separate from provider and cleanup thresholds. In the reference, `RecorderOrchestrator` cancels short captures before the provider’s 300 ms check can matter.
-
 ## Open issues
 
 Protocol checks use local endpoints. They do not establish that a provider’s current credentials, quotas or remote models work. Windows application matching has no live UI Automation check.

@@ -10,7 +10,7 @@ The renderer needs to know which profiles work, not their saved keys. Today the 
 
 ## Boundaries
 
-Rust owns saved credentials, provider eligibility, test destinations and recording decisions. The editor accepts a replacement secret or explicitly clears a saved one. Keeping a credential while changing models must never authorize a new endpoint. Continue to support the original full backup format; protecting IPC is not encryption of a user-exported file.
+Rust owns saved credentials, provider eligibility, test destinations and recording decisions. The editor accepts a replacement secret or explicitly clears a saved one. Keeping a credential while changing models must never authorize a new endpoint. Full backups still contain keys: protecting IPC is not encryption of a user-exported file.
 
 Generate the shared desktop contracts from Rust. Keep presentation, draft fields and localized errors in Svelte. Separate native recording orchestration from Tauri window and event delivery, without adding another process or server.
 
