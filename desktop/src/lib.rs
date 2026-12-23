@@ -528,6 +528,20 @@ fn refresh_tray(app: &AppHandle, zh: bool) {
         let _ = tray.set_menu(Some(menu));
     }
 }
+
+// Windows scales a tray icon poorly, so start from the size it will show.
+#[cfg(not(target_os = "macos"))]
+fn tray_icon(app: &AppHandle) -> tauri::Result<tauri::image::Image<'static>> {
+    let scale = app
+        .primary_monitor()?
+        .map_or(1., |screen| screen.scale_factor());
+    tauri::image::Image::from_bytes(match scale {
+        1.75.. => include_bytes!("../icons/tray-32.png").as_slice(),
+        1.375.. => include_bytes!("../icons/tray-24.png"),
+        1.125.. => include_bytes!("../icons/tray-20.png"),
+        _ => include_bytes!("../icons/tray-16.png"),
+    })
+}
 fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
     let menu = tray_menu(app, zh)?;
     let tray = TrayIconBuilder::with_id("sayit");
@@ -536,9 +550,7 @@ fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
         "../icons/tray-template.png"
     ))?);
     #[cfg(not(target_os = "macos"))]
-    let tray = tray.icon(tauri::image::Image::from_bytes(include_bytes!(
-        "../icons/tray-32.png"
-    ))?);
+    let tray = tray.icon(tray_icon(app)?);
     tray.tooltip("SayIt Local")
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
