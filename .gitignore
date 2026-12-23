@@ -1,11 +1,8 @@
-# Local trial configuration and credentials
+# Local credentials
 .env
 .env.*
-!.env.example
-config.yaml
-certs/
 
-# Signing and TLS private material
+# Signing material
 *.key
 *.pem
 *.p12
@@ -13,7 +10,6 @@ certs/
 
 # Local validation data and build output
 .local/
-runtime/
 *.log
 *.sqlite3*
 *.gguf
@@ -23,8 +19,5 @@ desktop/transcribe-libs/
 dist/
 node_modules/
 .svelte-kit/
-.venv/
 __pycache__/
-.pytest_cache/
-*.pyc
 .DS_Store

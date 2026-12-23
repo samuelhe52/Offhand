@@ -101,7 +101,6 @@ trait Host {
     fn choose_preset(&self, id: &str) -> Result<(), String>;
     fn toggle_ai(&self) -> Result<(), String>;
     fn copy_result(&self, turn: Turn) -> Result<(), String>;
-    fn availability(&self, prefs: &Preferences, available: bool);
     fn log(&self, level: &str, event: &str);
     fn history(&self, change: History);
     fn present(&mut self, update: Update<'_>);
@@ -477,9 +476,9 @@ impl<H: Host> Driver<H> {
     fn notice(&mut self, feedback: Feedback) {
         let until = match feedback {
             Feedback::Empty => Some(Instant::now() + Duration::from_millis(1500)),
-            Feedback::Paste { .. } | Feedback::TranslationError { .. } | Feedback::Answer { .. } => {
-                None
-            }
+            Feedback::Paste { .. }
+            | Feedback::TranslationError { .. }
+            | Feedback::Answer { .. } => None,
             _ => Some(Instant::now() + Duration::from_secs(5)),
         };
         self.phase = Phase::Feedback {
@@ -595,12 +594,8 @@ impl<H: Host> Driver<H> {
                 self.last_display = Instant::now();
                 let target = Capture::target(&request);
                 let plan = Plan::new(&request.prefs, action, target.as_ref());
-                let session = match Session::new(
-                    &self.core,
-                    &request.prefs,
-                    plan,
-                    Some((self.tx.clone(), id)),
-                ) {
+                let session = match Session::new(&request.prefs, plan, Some((self.tx.clone(), id)))
+                {
                     Ok(session) => session,
                     Err(e) => return self.fault(e),
                 };
@@ -714,7 +709,6 @@ impl<H: Host> Driver<H> {
         let Phase::Recording(mut capture) = mem::replace(&mut self.phase, Phase::Idle) else {
             return;
         };
-        let hold_ms = capture.started.elapsed().as_millis() as u64;
         if let Err(err) = capture.close() {
             return self.fault(err);
         }
@@ -737,12 +731,10 @@ impl<H: Host> Driver<H> {
         }
         let id = self.turn;
         let cancel = tokio_util::sync::CancellationToken::new();
-        let replay = capture.session.finish_capture(count, prefs.ai_enabled);
-        let clock = Arc::new(TurnClock::new(timeout(count, &prefs.work_mode) + replay));
+        let clock = Arc::new(TurnClock::new(timeout(count, &prefs.work_mode)));
         let job = Job {
             prefs,
             samples: capture.samples,
-            hold_ms: Some(hold_ms),
             session: capture.session,
             record: record.clone(),
             cancel: cancel.clone(),
@@ -783,14 +775,6 @@ impl<H: Host> Driver<H> {
         if let Ok(r) = &result {
             if r.record.meta.get("aiStatus").is_some_and(|v| v == "failed") {
                 self.host.log("warn", "ai_error");
-            }
-            if let Some(available) = r
-                .record
-                .meta
-                .get("serverAiAvailable")
-                .and_then(|v| v.as_bool())
-            {
-                self.host.availability(&p.request.prefs, available);
             }
         }
         if let Err(e) = &result {

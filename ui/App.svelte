@@ -2,10 +2,7 @@
   import './theme.css'
   import {onMount} from 'svelte'
   import {getCurrentWindow} from '@tauri-apps/api/window'
-  import {listen} from '@tauri-apps/api/event'
-  import {invoke} from '@tauri-apps/api/core'
-  let ready=$state(false)
-  import { AudioLines, BookOpen, Clock, Cloud, Cpu, House, Info, Minus, Settings, Sparkles, Square, WandSparkles, Wifi, X } from '@lucide/svelte'
+  import { AudioLines, BookOpen, Clock, Cloud, Cpu, House, Info, Minus, Settings, Sparkles, Square, WandSparkles, X } from '@lucide/svelte'
   import { app } from './desktop.svelte'
   import Home from './Home.svelte'
   import History from './History.svelte'
@@ -33,9 +30,9 @@
   const mac=$derived(app.health?.os==='macos')
   const l=$derived(app.l)
   const mode=$derived(p?.workMode)
-  const ModeIcon=$derived(mode==='local'?Cpu:mode==='server'?Wifi:Cloud)
-  const modeLabel=$derived(l(mode==='local'?'mode.local':mode==='server'?'mode.server':'mode.cloudApi'))
-  const detail=$derived(mode==='local'?app.selected?.installed&&app.selected.name:mode==='server'?String(p?.['server.url']??''):app.asr?.model)
+  const ModeIcon=$derived(mode==='local'?Cpu:Cloud)
+  const modeLabel=$derived(l(mode==='local'?'mode.local':'mode.cloudApi'))
+  const detail=$derived(mode==='local'?app.selected?.installed&&app.selected.name:app.asr?.model)
   const status=$derived(detail?l('mode.tooltipDetail',{mode:modeLabel,detail}):l('mode.tooltipNotReady',{mode:modeLabel,reason:l('mode.notReadyFallback')}))
   const theme=$derived(p?.theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p?.theme??'light')
   $effect(()=>{
@@ -48,16 +45,8 @@
   }
   onMount(()=>{
     void app.load()
-    let previous=''
-    function update({phase}:{phase:string}) {
-      ready=phase==='ready'
-      if(phase==='install_error' && previous!==phase)app.sheet='about'
-      previous=phase
-    }
-    const off=listen<{phase:string}>('update-status',e=>update(e.payload))
-    void off.then(()=>invoke<{phase:string}>('update_action',{action:'status'})).then(v=>{if(!previous)update(v)}).catch(app.error)
     const retry=window.setInterval(()=>{if(app.health&&!app.health.keys)void refresh()},2000)
-    return ()=>{void off.then(fn=>fn());window.clearInterval(retry);app.close()}
+    return ()=>{window.clearInterval(retry);app.close()}
   })
 </script>
 <svelte:window onfocus={refresh}/>
@@ -89,7 +78,7 @@
         </nav>
         <footer>
           <button class="icon" title={l('nav.settings')} aria-label={l('nav.settings')} onclick={()=>app.sheet='general'}><Settings size={16}/></button>
-          <button class={['icon',{ready:ready&&!app.busy}]} title={l('nav.about')} aria-label={l('nav.about')} onclick={()=>app.sheet='about'}><Info size={16}/></button>
+          <button class="icon" title={l('nav.about')} aria-label={l('nav.about')} onclick={()=>app.sheet='about'}><Info size={16}/></button>
           <button class="icon" title={status} aria-label={status} onclick={()=>app.page='speech'}><ModeIcon size={16}/></button>
         </footer>
       </aside>
@@ -102,7 +91,6 @@
   {/if}
 {/if}
 <style>
-  .ready{position:relative}.ready::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--primary)}
   header,footer,.brand,.workspace,.windows{display:flex;align-items:center}header{height:40px;background:var(--side);border-bottom:1px solid var(--border);padding-left:12px}header .space{height:100%;flex:1}.brand{gap:9px;font:800 14px/20px Nunito,system-ui;letter-spacing:.1px}.brand img{width:28px;height:28px;pointer-events:none}aside .brand{padding:0 8px 16px;gap:10px;font-size:16px}
   .workspace{align-items:stretch;height:calc(100% - 40px)}aside{padding:16px 12px;display:flex;flex-direction:column;flex-shrink:0;width:192px;background:var(--side);border-right:1px solid var(--border)}
   /* Keep the 2px focus outline and its 2px offset inside the scrollport. */

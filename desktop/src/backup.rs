@@ -6,7 +6,7 @@ mod export;
 mod records;
 mod selected;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 
 use crate::{
     preferences::Preferences,
@@ -34,6 +34,7 @@ const CHANGED: &str = "backup_changed";
 const INVALID: &str = "invalid_backup";
 const BUSY: &str = "backup_busy";
 const EXPIRED: &str = "backup_expired";
+const ORIGINAL: &str = "original_backup";
 const FOLDER_PREFIX: &str = "Clips-";
 
 struct Transfers {
@@ -139,7 +140,6 @@ struct Ticket {
     old: Preferences,
     next: Preferences,
     confirm_mic: bool,
-    full: bool,
     collections: records::Collections,
     recordings: archive::Recordings,
 }
@@ -201,6 +201,14 @@ fn stage(
     let digest = copy_source(path, &mut private, if zip { MAX_ZIP } else { MAX_JSON })?;
     private.rewind().map_err(message)?;
     let (mut data, mut recordings) = archive::read(private, zip)?;
+    // The original SayIt (0.2.x) used the same envelope around different settings.
+    if data["appVersion"]
+        .as_str()
+        .and_then(|v| semver::Version::parse(v).ok())
+        .is_some_and(|v| v < semver::Version::new(0, 3, 0))
+    {
+        return Err(ORIGINAL.into());
+    }
     let kind = match (zip, data["kind"].as_str(), data["formatVersion"].as_u64()) {
         (true, Some("full"), Some(1)) => "archive",
         (false, Some("config"), Some(1)) if data.get("scope").is_none() => "settings",
@@ -236,7 +244,7 @@ fn stage(
         && (old.audio_retention_days < 0 || next.audio_retention_days < old.audio_retention_days))
         .then_some(next.audio_retention_days);
     let collections = if zip {
-        records::Collections::parse(store, &mut data, &mut recordings, &mut sections)?
+        records::Collections::parse(&mut data, &mut recordings, &mut sections)?
     } else {
         records::Collections::default()
     };
@@ -250,7 +258,6 @@ fn stage(
         "exportedAt": data["exportedAt"].as_str(),
         "mic": if confirm_mic { Some(&old.selected_mic) } else { None },
         "linked": recordings.linked(), "unlinked": recordings.unlinked(),
-        "corrections": collections.imported_corrections,
         "hotwords": selected::active_count(&next),
         "providers": providers,
         "shortcuts": shortcuts, "shorterRetention": shorter_retention,
@@ -260,7 +267,6 @@ fn stage(
         old,
         next,
         confirm_mic,
-        full: kind != "selected",
         collections,
         recordings,
         revision: stamp,
@@ -325,10 +331,6 @@ impl Ticket {
             .map_err(message)?;
         if revision(&tx)? != self.revision {
             return Err(CHANGED.into());
-        }
-        if self.full {
-            tx.execute("DELETE FROM kv WHERE name='correction-consent'", [])
-                .map_err(message)?;
         }
         self.collections.write(&tx)?;
         let dir = self.recordings.write(&tx, root)?;

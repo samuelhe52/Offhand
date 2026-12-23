@@ -89,7 +89,7 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
         .insert("cloudAi.activeProfileId".into(), json!("one"));
     let samples = read_pcm(include_bytes!("../../fixtures/zh.wav")).unwrap();
     let run = |p: &Preferences, pcm: Vec<i16>| {
-        let session = Session::new(&core, p, Plan::new(p, "dictate", None), None).unwrap();
+        let session = Session::new(p, Plan::new(p, "dictate", None), None).unwrap();
         let record = Record::new(p, pcm.len(), "dictate");
         Job {
             prefs: Arc::new(p.clone()),
@@ -98,7 +98,6 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
             cancel: CancellationToken::new(),
             lease: Some(core.engine.hold()),
             session,
-            hold_ms: None,
         }
         .run_until(&core, None)
         .unwrap()
@@ -127,8 +126,7 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
         record: success.record.clone(),
         cancel: CancellationToken::new(),
         lease: Some(core.engine.hold()),
-        session: Session::new(&core, &prefs, Plan::new(&prefs, "dictate", None), None).unwrap(),
-        hold_ms: Some(3000),
+        session: Session::new(&prefs, Plan::new(&prefs, "dictate", None), None).unwrap(),
     }
     .run_until(&core, Some(&TurnClock::new(Duration::ZERO)))
     .unwrap();
@@ -140,8 +138,7 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
         record: Record::new(&prefs, samples.len(), "ask"),
         cancel: CancellationToken::new(),
         lease: Some(core.engine.hold()),
-        session: Session::new(&core, &prefs, Plan::new(&prefs, "ask", None), None).unwrap(),
-        hold_ms: Some(3000),
+        session: Session::new(&prefs, Plan::new(&prefs, "ask", None), None).unwrap(),
     }
     .run_until(&core, None)
     .unwrap();

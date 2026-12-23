@@ -1,19 +1,15 @@
 {
-  "name": "sayit-fork",
+  "name": "sayit",
   "private": true,
   "type": "module",
   "version": "0.3.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "build:site": "vite build --config site/vite.config.ts",
-    "check:site": "svelte-check --tsconfig ./site/tsconfig.json",
     "build": "npm run check && vite build && node release/check-window-css.mjs",
     "tauri": "cd desktop && tauri",
     "start": "npm run tauri -- dev",
-    "bundle": "npm run tauri -- build",
-    "release:build": "node release/prepare.mjs build",
-    "release:merge": "node release/prepare.mjs merge"
+    "bundle": "npm run tauri -- build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.0",

@@ -8,8 +8,8 @@ export type Service = (AiProfile | Profile) & Saved
 export type Check = { ok: boolean; at: number; latencyMs?: number; reason?: string; audioSec?: number; tested?: string }
 export type Result = { elapsedMs: number; text: string; route: string; model: string }
 
-export function test(kind: Kind | 'server' | 'local' | 'trial', language: string, profile?: Service, url?: string) {
-  return invoke<Result>('test_service', {kind, profileId:profile?.id, url, language})
+export function test(kind: Kind | 'local', language: string, profile?: Service) {
+  return invoke<Result>('test_service', {kind, profileId:profile?.id, language})
 }
 
 export function origin(value: string) {

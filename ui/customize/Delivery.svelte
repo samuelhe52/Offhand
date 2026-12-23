@@ -28,7 +28,7 @@
     if(path==='unknown' || path==='auto') return 'undecided'
     return path==='none' ? 'notSent':'sent'
   }
-  const status = $derived(mode==='local'?'notSent':mode==='server'?'sent':current?delivery(current,live):'undecidedQueryFailed')
+  const status = $derived(mode==='local'?'notSent':current?delivery(current,live):'undecidedQueryFailed')
   const keywords = $derived(current && (live && current.live ? current.liveKeywords : current.fileKeywords))
   function varies(model:Model) {return delivery(model,true)!==delivery(model,false)}
   function inUse(model:Model) {return current?.provider===model.provider && current.id===model.id}

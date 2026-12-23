@@ -124,6 +124,22 @@ fn reclaim_recording_pages(db: &Connection) -> rusqlite::Result<()> {
     result
 }
 
+// Version 0.3.0 could use a private server. Its settings, identifiers and
+// submission receipts have no owner any more.
+fn retire_server_mode(db: &Connection) -> Result<(), String> {
+    db.execute_batch(
+        "DROP TABLE IF EXISTS correction_receipts;
+         DELETE FROM kv WHERE name IN
+            ('device','feedback-id','correction-consent','archived.manualCorrections','archived.feedbackQueue');
+         UPDATE kv SET data=json_set(data,'$.workMode','local')
+            WHERE name='settings' AND json_extract(data,'$.workMode')='server';
+         UPDATE kv SET data=json_remove(data,'$.\"server.url\"','$.\"server.language\"',
+            '$.\"server.aiSource\"','$.\"server.aiAvailable\"','$.dismissedNoticeIds')
+            WHERE name='settings' AND (data LIKE '%\"server.%' OR data LIKE '%\"dismissedNoticeIds\"%');",
+    )
+    .map_err(message)
+}
+
 impl Store {
     pub fn open(dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(message)?;
@@ -163,7 +179,7 @@ impl Store {
         }
         db.execute_batch("CREATE INDEX IF NOT EXISTS audio_age ON audio(saved_at,id)")
             .map_err(message)?;
-        crate::records::receipts::initialize(&db)?;
+        retire_server_mode(&db)?;
         Ok(Self { db: Mutex::new(db) })
     }
 
@@ -263,19 +279,10 @@ impl Store {
             .map_err(|_| "Recording unavailable".to_owned())
     }
     pub fn delete(&self, id: &str) -> Result<(), String> {
-        let mut db = self.lock();
-        let tx = db.transaction().map_err(message)?;
-        tx.execute(
-            "DELETE FROM correction_receipts WHERE history_id=?1 AND correction_id=(
-                SELECT json_extract(data,'$.asrCorrectionId') FROM history
-                WHERE id=?1 AND json_type(data,'$.correctionImported')='false'
-            )",
-            [id],
-        )
-        .map_err(message)?;
-        tx.execute("DELETE FROM history WHERE id=?", [id])
+        self.lock()
+            .execute("DELETE FROM history WHERE id=?", [id])
             .map_err(message)?;
-        tx.commit().map_err(message)
+        Ok(())
     }
     pub fn expire(&self, days: i64) -> Result<(), String> {
         if days < 0 {
@@ -344,6 +351,37 @@ mod tests {
         db.finish(&item).unwrap();
         assert!(db.list(1, 0).unwrap().is_empty());
         assert!(db.recording(&item.id).is_err());
+    }
+
+    #[test]
+    fn a_profile_that_used_server_mode_opens_in_local_mode_with_its_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        db.set(
+            "settings",
+            &json!({"workMode":"server","server.url":"https://old.invalid","server.aiSource":"managed","theme":"dark"}),
+        )
+        .unwrap();
+        db.set("device", &"sayit-old").unwrap();
+        let mut item = Record::new(&db.prefs().unwrap(), 16000, "dictate");
+        item.status = "done".into();
+        db.begin(&Preferences::default(), &mut item, &[1; 16000])
+            .unwrap();
+        db.lock()
+            .execute_batch("CREATE TABLE correction_receipts(correction_id TEXT)")
+            .unwrap();
+        drop(db);
+
+        let db = Store::open(dir.path()).unwrap();
+        let prefs = db.prefs().unwrap();
+        prefs.check().unwrap();
+        assert_eq!(prefs.work_mode, "local");
+        assert_eq!(prefs.theme, "dark");
+        assert!(!prefs.extra.keys().any(|key| key.starts_with("server.")));
+        assert!(db.get::<Value>("device").unwrap().is_null());
+        assert!(db.recording(&item.id).is_ok());
+        db.delete(&item.id).unwrap();
+        assert!(db.list(1, 0).unwrap().is_empty());
     }
 
     #[test]

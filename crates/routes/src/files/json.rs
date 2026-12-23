@@ -107,11 +107,7 @@ impl Target<'_> {
                 if let Some(code) = self.language {
                     body["language"] = json!(code);
                 }
-                Ok(self
-                    .post(url)?
-                    .header("HTTP-Referer", "https://sayitapp.site")
-                    .header("X-Title", "SayIt")
-                    .json(&body))
+                Ok(self.post(url)?.json(&body))
             }
             "gemini_transcribe" => {
                 let url = gemini_url(self.base, model)?;

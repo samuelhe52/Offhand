@@ -14,10 +14,6 @@ export type Entry = Recording & {
   failReasonCode?: string
   failReason?: string
   manualEditedAt?: number
-  asrCorrectionId?: string | null
-  asrCorrectedText?: string | null
-  correctionImported?: boolean
-  correctionServer?: string
 }
 
 const failures: Record<string, string> = {
@@ -29,23 +25,13 @@ const failures: Record<string, string> = {
   provider_failed: 'record.providerFailed',
 }
 
-const legacyModels: Record<string, string> = {
-  doubao_v2: 'Doubao-Seed-ASR-2.0', doubao: 'Doubao-Seed-ASR', qwen: 'qwen3-asr-flash',
-  qwen_omni_35_plus: 'qwen3.5-omni-plus-realtime', qwen_omni_plus: 'qwen3.5-omni-plus-realtime',
-  qwen_omni_35_flash: 'qwen3.5-omni-flash-realtime', qwen_omni_flash: 'qwen3-omni-flash-realtime',
-  qwen_omni_turbo: 'qwen-omni-turbo-realtime',
-}
-
 export function modelName(entry: Entry) {
-  const provider = entry.asrProvider
-  if (entry.asrModel || !provider) return entry.asrModel
-  return Object.hasOwn(legacyModels, provider) ? legacyModels[provider] : provider
+  return entry.asrModel || entry.asrProvider
 }
 
 export function reason(entry: Entry) {
   const code = entry.failReasonCode || entry.status
   if (code === 'processing_timeout') return app.l(entry.hasAudio ? 'recorder.processingTimeout' : 'recorder.processingTimeoutDetail')
-  if (code === 'connection_lost') return app.l(entry.hasAudio ? 'recorder.connectionLost' : 'recorder.connectionLostDetail')
   if (code === 'interrupted') return app.t('Transcription was interrupted.', '识别被中断。')
   if (Object.hasOwn(failures, code)) return app.l(failures[code])
   return entry.error || entry.failReason || (code === 'failed' ? app.l('record.providerFailed') : '')

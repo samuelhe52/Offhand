@@ -18,7 +18,7 @@
   const key=$derived(keyName(p.shortcutHandsFree,t))
   const model=$derived(app.selected)
   const local=$derived(p.workMode==='local')
-  const ready=$derived(!!p.shortcutHandsFree&&app.health?.keys&&(!mac||app.health.microphone==='authorized')&&(local?model?.installed:p.workMode==='server'?!!p['server.url']:!!p['cloudAsr.activeProfileId']))
+  const ready=$derived(!!p.shortcutHandsFree&&app.health?.keys&&(!mac||app.health.microphone==='authorized')&&(local?model?.installed:!!p['cloudAsr.activeProfileId']))
   async function finish(){saving=true;await app.save({onboardingComplete:true});saving=false}
 </script>
 <div class="guide">

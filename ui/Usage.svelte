@@ -57,7 +57,7 @@
   ] : [])
 
   function label(key:string, name:string) {
-    if (key === 'workMode' && ['cloud_api','local','server'].includes(name)) return l('mode.' + (name === 'cloud_api' ? 'cloudApi' : name))
+    if (key === 'workMode' && ['cloud_api','local'].includes(name)) return l('mode.' + (name === 'cloud_api' ? 'cloudApi' : name))
     return name || l('stats.unknown')
   }
 </script>

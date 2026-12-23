@@ -14,7 +14,6 @@ const INVALID: &str = "Invalid screenshot";
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Form {
-    pub server: Option<String>,
     pub occurrence: Occurrence,
     issue_type: String,
     description: String,
@@ -39,7 +38,7 @@ pub(super) fn parse(raw: &[u8]) -> Result<(Form, &[u8]), String> {
     let form: Form = serde_json::from_slice(&raw[..end]).map_err(|_| "Invalid report")?;
     match form.issue_type.as_str() {
         "insert_failed" | "no_text" | "wrong_text" | "shortcut_dead" | "overlay" | "ai_result"
-        | "crash" | "update_failed" => {}
+        | "crash" => {}
         "other" if !form.description.trim().is_empty() => {}
         _ => return Err("Invalid issue".into()),
     }
@@ -59,7 +58,7 @@ pub(super) fn parse(raw: &[u8]) -> Result<(Form, &[u8]), String> {
 
 pub(super) fn settings(p: &Preferences) -> Value {
     json!({
-        "workMode": match p.work_mode.as_str() { "server" => "server", "cloud_api" => "cloud_api", _ => "local" },
+        "workMode": if p.work_mode == "cloud_api" { "cloud_api" } else { "local" },
         "aiEnabled": p.ai_enabled, "aiMinDurationSec": p.ai_min_duration_sec,
         "micNoiseSuppression": p.mic_noise_suppression,
         "pasteMethod": p.validated_paste_method().unwrap_or("standard"),
@@ -105,7 +104,7 @@ fn screenshot(spec: &Image, bytes: &[u8]) -> Result<(&'static str, Vec<u8>), Str
         }
         pixels = DynamicImage::ImageRgba8(rgba);
     }
-    // Only the visible raster goes to support, never EXIF, embedded comments,
+    // Only the visible raster goes into the archive, never EXIF, embedded comments,
     // later animation frames, original names or bytes after the image.
     let mut encoded = Vec::new();
     if format != ImageFormat::Jpeg && pixels.width().max(pixels.height()) <= 4096 {

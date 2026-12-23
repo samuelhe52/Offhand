@@ -3,7 +3,7 @@ use super::{
     MAX_JSON, MAX_ZIP,
 };
 use crate::store::Record;
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -59,27 +59,6 @@ fn snapshot(store: &Store) -> Result<Connection, String> {
 fn zip_manifest(db: &Connection, history: bool, audio: bool) -> Result<Vec<u8>, String> {
     let mut data = manifest(config::export(prefs(db)?)?, "full", 1);
     data["scope"] = json!({"includeHistory":history, "includeAudio":audio});
-    if history {
-        let (seconds, chars): (f64, i64) = db.query_row(
-            "SELECT total(json_extract(data,'$.durationSec')),coalesce(sum(json_extract(data,'$.charCount')),0) FROM history",
-            [], |r| Ok((r.get(0)?, r.get(1)?))
-        ).map_err(message)?;
-        data["appSettings"]["stats"] = json!({"totalDurationSec":seconds,"totalChars":chars});
-        for key in records::ARCHIVES {
-            let archived: Option<String> = db
-                .query_row(
-                    "SELECT data FROM kv WHERE name=?",
-                    [format!("archived.{key}")],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(message)?;
-            data[key] = match archived {
-                Some(raw) => serde_json::from_str(&raw).map_err(message)?,
-                None => json!([]),
-            };
-        }
-    }
     // Append History one record at a time. Hold only the encoded manifest and
     // one record instead of a second full, expanded copy of every transcript.
     let mut bytes = serde_json::to_vec(&data).map_err(message)?;

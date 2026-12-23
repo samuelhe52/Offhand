@@ -76,79 +76,6 @@ fn backup() -> Value {
     serde_json::from_str(BACKUP).unwrap()
 }
 
-pub(crate) fn restore_history(store: &Store, zip: &Path) -> Value {
-    let staging = tempfile::tempdir().unwrap();
-    let vault = Transfers {
-        root: staging.path().into(),
-        pending: Mutex::default(),
-    };
-    let preview = stage(&vault, store, zip, None).unwrap();
-    let mut ticket = vault.take(preview["token"].as_str().unwrap()).unwrap();
-    ticket.verify_source(preview["mic"].as_str()).unwrap();
-    ticket
-        .activate(store, staging.path(), |_, _| Ok(()))
-        .unwrap();
-    preview
-}
-
-#[test]
-fn pre_receipt_local_submission_survives_restore_but_not_explicit_deletion() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Connection::open(dir.path().join("profile.sqlite3")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE kv(name TEXT PRIMARY KEY, data TEXT NOT NULL);
-         CREATE TABLE history(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, data TEXT NOT NULL);
-         INSERT INTO kv VALUES('device',json_quote('sayit-existing'));",
-    )
-    .unwrap();
-    let entry = json!({
-        "id":"old-fork", "timestamp":1000, "asrText":"a", "llmText":"a",
-        "asrCorrectionId":"f".repeat(64), "asrCorrectionSubmittedAt":2000,
-        "asrCorrectedText":"b", "correctionImported":false,
-        "correctionServer":"https://original.invalid/root"
-    });
-    db.execute(
-        "INSERT INTO history VALUES('old-fork',1000,?)",
-        [entry.to_string()],
-    )
-    .unwrap();
-    drop(db);
-    let store = Store::open(dir.path()).unwrap();
-    let zip = dir.path().join("old.zip");
-    write_zip(&store, &zip, true, false).unwrap();
-    assert_eq!(restore_history(&store, &zip)["corrections"], 0);
-    let restored = store.list(1, 0).unwrap().pop().unwrap();
-    assert_eq!(
-        restored.meta["correctionServer"],
-        "https://original.invalid/root"
-    );
-    crate::records::remove(&store, "old-fork").unwrap();
-    drop(store);
-    let reopened = Store::open(dir.path()).unwrap();
-    assert_eq!(restore_history(&reopened, &zip)["corrections"], 1);
-    let stale = reopened.list(1, 0).unwrap().pop().unwrap();
-    assert_eq!(stale.meta["correctionImported"], true);
-    assert!(!stale.meta.contains_key("correctionServer"));
-}
-
-#[test]
-fn retired_local_models_never_block_the_rest_of_a_restore() {
-    for (model, replacement) in [
-        ("sensevoice-small", "sensevoice-small-gguf"),
-        ("paraformer-zh", "sensevoice-small-gguf"),
-        ("qwen3-asr-0.6b", "qwen3-asr-0.6b-gguf"),
-    ] {
-        let f = Fixture::new();
-        let mut data = backup();
-        data["appSettings"]["localAsr.modelId"] = json!(model);
-        let path = f.archive(&data, &[("audio/zh.wav", ZH)]);
-        let preview = f.preview(&path);
-        f.apply(&preview);
-        assert_eq!(f.db.prefs().unwrap().model, replacement);
-        assert_eq!(f.db.recording("example-01").unwrap(), ZH);
-    }
-}
-
 #[test]
 fn foreign_shortcuts_keep_local_bindings_without_blocking_other_imports() {
     let f = Fixture::new();
@@ -200,7 +127,7 @@ fn foreign_shortcuts_keep_local_bindings_without_blocking_other_imports() {
 }
 
 #[test]
-fn settings_only_restore_discloses_shorter_retention_and_defaults_paste_recovery_on() {
+fn settings_only_restore_discloses_shorter_retention() {
     let f = Fixture::new();
     f.db.set(
         "settings",
@@ -213,9 +140,9 @@ fn settings_only_restore_discloses_shorter_retention_and_defaults_paste_recovery
     f.seed("existing");
     f.apply(&f.preview(&f.json(SELECTED)));
     assert!(!f.db.prefs().unwrap().show_transcript_on_failure);
-    let mut legacy: Value = serde_json::from_str(SETTINGS).unwrap();
-    legacy["appSettings"]["audioRetentionDays"] = json!(7);
-    let preview = f.preview(&f.json(&legacy.to_string()));
+    let mut settings: Value = serde_json::from_str(SETTINGS).unwrap();
+    settings["appSettings"]["audioRetentionDays"] = json!(7);
+    let preview = f.preview(&f.json(&settings.to_string()));
     assert_eq!(preview["shorterRetention"], 7);
     f.apply(&preview);
     let restored = f.db.prefs().unwrap();
@@ -298,9 +225,9 @@ fn selection_edit_prompt_round_trips_through_settings_and_archive() {
     let source = Fixture::new();
     let key = "contextSelectionEditPrompt";
     let prompt = "只修改选中的文字。\nKeep line breaks.";
-    let mut legacy: Value = serde_json::from_str(SETTINGS).unwrap();
-    legacy["appSettings"][key] = json!(prompt);
-    source.apply(&source.preview(&source.json(&legacy.to_string())));
+    let mut settings_file: Value = serde_json::from_str(SETTINGS).unwrap();
+    settings_file["appSettings"][key] = json!(prompt);
+    source.apply(&source.preview(&source.json(&settings_file.to_string())));
     assert_eq!(source.db.prefs().unwrap().text(key, ""), prompt);
 
     let settings = source.path("out.json");
@@ -319,67 +246,52 @@ fn selection_edit_prompt_round_trips_through_settings_and_archive() {
         destination.apply(&destination.preview(&path));
         assert_eq!(destination.db.prefs().unwrap().text(key, ""), prompt);
     }
-    legacy["appSettings"][key] = json!(false);
-    let invalid = source.json(&legacy.to_string());
+    settings_file["appSettings"][key] = json!(false);
+    let invalid = source.json(&settings_file.to_string());
     assert!(stage(&source.vault, &source.db, &invalid, None).is_err());
     assert_eq!(source.db.prefs().unwrap().text(key, ""), prompt);
 }
 
 #[test]
-fn legacy_migration_preserves_local_ownership_and_merges_only_selected_items() {
+fn restore_preserves_local_ownership_and_merges_only_selected_items() {
     let f = Fixture::new();
-    let old = json!({"selectedMic":"native", "server.url":"https://local.invalid", "webdav.enabled":false,
+    let old = json!({"selectedMic":"native", "webdav.enabled":false,
         "webdav.url":"https://local.invalid/chosen", "localAsr.gpuDevice":"native-card"});
     f.db.set("settings", &old).unwrap();
-    f.db.set("correction-consent", &json!("approved")).unwrap();
     let mut data = backup();
     let s = &mut data["appSettings"];
-    s["server.url"] = json!("https://different.invalid");
     s["webdav.enabled"] = json!(true);
-    s["pendingUpdate"] = json!({"filePath":"bad"});
     s["localAsr.gpuDevice"] = json!("other-card");
-    s["cloudAi.provider"] = json!("openai_compat");
-    s["cloudAi.apiKey"] = json!("example-key");
-    s["cloudAi.apiUrl"] = json!("https://my-provider.invalid/v1");
-    s["cloudAi.model"] = json!("example-model");
-    data["history"][0]["correctionServer"] = json!("old");
-    data["history"][0]["correctionImported"] = json!(false);
-    data["feedbackQueue"] =
-        json!([{"id":"private", "status":"pending_backend", "deviceId":"foreign"}]);
+    s["workMode"] = json!("server");
+    s["cloudAi.profiles"] = json!([{"id":"only", "provider":"openai_compat", "apiKey":"example-key",
+        "apiUrl":"https://my-provider.invalid/v1", "model":"example-model"}]);
+    data["history"][0]["asrCorrectionId"] = json!("submitted-by-0.3.0");
     let file = f.archive(&data, &[("audio/zh.wav", ZH)]);
     let preview = f.preview(&file);
     assert_eq!(preview["mic"], "native");
     assert_eq!(preview["linked"], 1);
     let first = f.ticket(&preview);
     assert!(first.verify_source(None).is_err());
-    assert!(first.verify_source(Some("legacy-browser-handle")).is_err());
+    assert!(first.verify_source(Some("other-input")).is_err());
     f.apply(&f.preview(&file));
     fs::remove_file(file).unwrap();
     let prefs = f.db.prefs().unwrap();
     assert_eq!(prefs.idle, Some(1800));
     assert_eq!(prefs.selected_mic, "native");
     assert_eq!(prefs.device, "native-card");
-    for key in ["server.url", "webdav.url", "webdav.enabled"] {
+    assert_eq!(prefs.work_mode, "local");
+    for key in ["webdav.url", "webdav.enabled"] {
         assert_eq!(prefs.extra[key], old[key]);
     }
-    for key in ["pendingUpdate", "asrCorrectionConsentVersion"] {
-        assert!(!prefs.extra.contains_key(key));
-    }
-    assert!(f.db.get::<Value>("correction-consent").unwrap().is_null());
     let provider = &prefs.extra["cloudAi.profiles"][0];
     assert_eq!(provider["id"], prefs.extra["cloudAi.activeProfileId"]);
     assert_eq!(provider["apiKey"], "example-key");
     assert_eq!(provider["apiUrl"], "https://my-provider.invalid/v1");
     let entry = f.db.list(1, 0).unwrap().pop().unwrap();
-    assert_eq!(entry.meta["correctionImported"], true);
     assert!(
-        !entry.meta.contains_key("correctionServer") && !entry.meta.contains_key("audioFilePath")
+        !entry.meta.contains_key("asrCorrectionId") && !entry.meta.contains_key("audioFilePath")
     );
     assert_eq!(f.db.recording(&entry.id).unwrap(), ZH);
-    assert!(f.db.get::<Value>("feedbackQueue").unwrap().is_null());
-    let pending = f.db.get::<Value>("archived.feedbackQueue").unwrap();
-    assert_eq!(pending[0]["id"], "private");
-    assert!(pending[0].get("deviceId").is_none());
     let preview = f.preview(&f.json(SELECTED));
     assert_eq!(preview["sections"][0]["updated"], 1);
     assert_eq!(preview["sections"][2]["added"], 1);
@@ -416,10 +328,10 @@ fn cloud_addresses_and_credentials_are_never_reassigned() {
         "cloudAi.profiles":[
             {"id":"first","provider":"deepseek","apiKey":"custom","apiUrl":"http://localhost:9000/v1"},
             {"id":"second","provider":"deepseek","apiKey":"private","apiUrl":"file:///bad"},
-            {"id":"third","provider":"deepseek","apiKey":"key","baseUrl":"https://other.invalid"}
+            {"id":"third","provider":"deepseek","apiKey":"key","apiUrl":"https://user@other.invalid"}
         ], "cloudAi.activeProfileId":"first",
-        "cloudAsr.provider":"openai_compat", "cloudAsr.baseUrl":"https://my-provider.invalid",
-        "cloudAsr.apiKey":"transcription-key", "cloudAsr.model":"custom"
+        "cloudAsr.profiles":[{"id":"speech","provider":"openai_compat","apiUrl":"https://my-provider.invalid",
+            "apiKey":"transcription-key","model":"custom"}]
     }});
     let preview = f.preview(&f.json(&raw.to_string()));
     assert_eq!(preview["sections"][0]["cleared"], 2);
@@ -431,7 +343,6 @@ fn cloud_addresses_and_credentials_are_never_reassigned() {
     for i in [1usize, 2] {
         assert_eq!(profiles[i]["apiUrl"], "");
         assert_eq!(profiles[i]["apiKey"], "");
-        assert!(profiles[i].get("baseUrl").is_none());
     }
     let asr = &prefs.extra["cloudAsr.profiles"][0];
     assert_eq!(asr["apiUrl"], "https://my-provider.invalid");
@@ -440,24 +351,14 @@ fn cloud_addresses_and_credentials_are_never_reassigned() {
 }
 
 #[test]
-fn legacy_audio_directory_metadata_is_ignored_not_restored() {
+fn backups_from_the_original_app_are_refused_without_changes() {
     let f = Fixture::new();
-    let path = f.archive(
-        &backup(),
-        &[
-            ("audio/.DS_Store", b"finder metadata"),
-            ("audio/zh.wav", ZH),
-            ("audio/Thumbs.db", b"thumbnails"),
-            ("audio/说明 notes.txt", b"notes"),
-        ],
-    );
-    let preview = f.preview(&path);
-    assert_eq!(preview["linked"], 1);
-    assert_eq!(preview["unlinked"], 0);
-    assert!(f.apply(&preview).is_none());
-    assert_eq!(f.db.recording("example-01").unwrap(), ZH);
-    assert_eq!(f.db.prefs().unwrap().idle, Some(1800));
-    assert!(!f.path(".DS_Store").exists());
+    f.seed("existing");
+    let mut data = backup();
+    data["appVersion"] = json!("0.2.7");
+    let path = f.archive(&data, &[("audio/zh.wav", ZH)]);
+    assert_eq!(stage(&f.vault, &f.db, &path, None).unwrap_err(), ORIGINAL);
+    assert_eq!(f.db.list(1, 0).unwrap()[0].id, "existing");
 }
 
 #[test]
@@ -480,6 +381,7 @@ fn corrupt_or_unsafe_second_member_cannot_partially_restore() {
         "audio/..\\notes.txt",
         "audio/clip.wav:notes.txt",
         "audio/CON.txt",
+        "audio/.DS_Store",
         "audio/subdir/notes.txt",
         "audio/.wav",
         "audio/../../escaped.wav",
@@ -603,12 +505,18 @@ fn scopes_are_independent_across_profiles_and_downloads() {
 #[test]
 fn settings_json_does_not_export_machine_state_or_replace_history() {
     let source = Fixture::new();
-    source.db.set("settings", &json!({
-        "theme":"claude", "webdav.password":"local", "server.url":"https://my.invalid",
-        "protectClipboard":true, "pasteMethod":"remoteTyping",
-        "selectedMic":"local-input", "asrCorrectionConsentVersion":"1", "deviceId":"local-machine",
-        "localAsr.unloadIdleSeconds":90, "pendingUpdate":{"filePath":"never"}, "textReplacements":[]
-    })).unwrap();
+    source
+        .db
+        .set(
+            "settings",
+            &json!({
+                "theme":"claude", "webdav.password":"local",
+                "protectClipboard":true, "pasteMethod":"remoteTyping",
+                "selectedMic":"local-input", "localAsr.gpuDevice":"local-card",
+                "localAsr.unloadIdleSeconds":90, "textReplacements":[]
+            }),
+        )
+        .unwrap();
     source.seed("source");
     let path = source.path("settings.json");
     export::local(
@@ -621,15 +529,7 @@ fn settings_json_does_not_export_machine_state_or_replace_history() {
     .unwrap();
     let data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(data.get("history").is_none());
-    for key in [
-        "webdav.password",
-        "server.url",
-        "selectedMic",
-        "asrCorrectionConsentVersion",
-        "deviceId",
-        "pendingUpdate",
-        "stats",
-    ] {
+    for key in ["webdav.password", "selectedMic", "localAsr.gpuDevice"] {
         assert!(data["appSettings"].get(key).is_none());
     }
     let target = Fixture::new();

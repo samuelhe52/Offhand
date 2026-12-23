@@ -1,6 +1,4 @@
-mod correction;
 mod export;
-pub(crate) mod receipts;
 #[cfg(test)]
 mod tests;
 
@@ -17,10 +15,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, LazyLock, Mutex,
-    },
+    sync::atomic::{AtomicBool, Ordering},
 };
 use tauri::{async_runtime::spawn_blocking, Emitter, Manager, WebviewWindow};
 
@@ -56,15 +51,7 @@ fn display_text(record: &Record) -> &str {
 }
 
 fn decode(data: &str) -> Result<Record, String> {
-    let mut record: Record = serde_json::from_str(data).map_err(|_| "Invalid History entry")?;
-    if !field(&record, &["asrCorrectionId"]).is_empty()
-        && field(&record, &["correctionServer"]).is_empty()
-    {
-        record
-            .meta
-            .insert("correctionImported".into(), Value::Bool(true));
-    }
-    Ok(record)
+    serde_json::from_str(data).map_err(|_| "Invalid History entry".into())
 }
 
 #[derive(Serialize)]
@@ -274,30 +261,6 @@ pub async fn statistics(
         .map_err(message)?
 }
 
-// Do not let a deletion, second submission or transcript edit race a remote
-// receipt. The mutex protects only the set, never the network operation.
-static WRITING: LazyLock<Mutex<HashSet<Arc<str>>>> = LazyLock::new(Default::default);
-struct Writing(Arc<str>);
-impl Writing {
-    fn begin(id: &str) -> Result<Self, String> {
-        let id = Arc::<str>::from(id);
-        if !WRITING.lock().unwrap().insert(id.clone()) {
-            return Err(BUSY.into());
-        }
-        Ok(Self(id))
-    }
-}
-impl Drop for Writing {
-    fn drop(&mut self) {
-        WRITING.lock().unwrap().remove(&self.0);
-    }
-}
-
-pub(crate) fn remove(store: &Store, id: &str) -> Result<(), String> {
-    let _writing = Writing::begin(id)?;
-    store.delete(id)
-}
-
 fn load(db: &Connection, id: &str) -> Result<(String, Record), String> {
     let data: String = db
         .query_row("SELECT data FROM history WHERE id=?", [id], |row| {
@@ -339,7 +302,6 @@ pub struct Patch {
 }
 
 fn edit(store: &Store, id: &str, patch: Patch) -> Result<(), String> {
-    let _writing = Writing::begin(id)?;
     let db = store.lock();
     let (before, mut record) = load(&db, id)?;
     if let Some(value) = patch.favorite {
@@ -350,9 +312,6 @@ fn edit(store: &Store, id: &str, patch: Patch) -> Result<(), String> {
             return Err(BUSY.into());
         }
         if let Some(text) = patch.asr_text {
-            if !field(&record, &["asrCorrectionId"]).is_empty() {
-                return Err(CHANGED.into());
-            }
             record.asr_text = text;
         }
         let text = if let Some(text) = patch.llm_text {
@@ -410,7 +369,7 @@ fn retry(
     id: &str,
     recognize: impl FnOnce(Record, Vec<i16>) -> Result<Record, String>,
 ) -> Result<(), String> {
-    let (before, mut original) = load(&store.lock(), id)?;
+    let (before, original) = load(&store.lock(), id)?;
     if original.status == "processing" {
         return Err(BUSY.into());
     }
@@ -418,21 +377,6 @@ fn retry(
     let timestamp = original.timestamp;
     let favorite = original.favorite;
     let duration = original.duration_sec;
-    // A re-transcription changes the text, not ownership of a previous
-    // submission. Keep its withdrawal information even if the route changes.
-    let mut preserved = serde_json::Map::new();
-    for key in [
-        "asrCorrectionId",
-        "asrCorrectedText",
-        "asrCorrectionSubmittedAt",
-        "correctionImported",
-        "correctionServer",
-        "asrCorrectionWithdrawnAt",
-    ] {
-        if let Some(value) = original.meta.remove(key) {
-            preserved.insert(key.into(), value);
-        }
-    }
     let mut result = recognize(original, pcm)?;
     if result.id != id || result.timestamp != timestamp {
         return Err(CHANGED.into());
@@ -457,7 +401,6 @@ fn retry(
     ] {
         result.meta.remove(key);
     }
-    result.meta.extend(preserved);
     result.char_count = display_text(&result).chars().count();
     replace(&store.lock(), &before, &result)
 }
@@ -524,49 +467,4 @@ pub async fn export_records(
     })
     .await
     .map_err(message)?
-}
-
-#[tauri::command]
-pub async fn correction(
-    window: WebviewWindow,
-    id: String,
-    action: correction::Action,
-    text: Option<String>,
-    server: Option<String>,
-    terms: Option<String>,
-    consent: Option<bool>,
-) -> Result<correction::Preview, String> {
-    main_only(&window)?;
-    let state = window.state::<State>();
-    let core = state.core.clone();
-    let guard = state
-        .maintenance
-        .clone()
-        .try_read_owned()
-        .map_err(|_| BUSY)?;
-    let request = correction::Request {
-        id,
-        action,
-        text,
-        server,
-        terms,
-        consent: consent.unwrap_or(false),
-    };
-    let writing = request.reserve()?;
-    let worker = core.clone();
-    let prepared = spawn_blocking(move || request.prepare(&worker.store, || worker.device_id()))
-        .await
-        .map_err(message)??;
-    let receipt = match prepared {
-        correction::Prepared::Preview(info) => return Ok(info),
-        correction::Prepared::Send(exchange) => exchange.send().await?,
-    };
-    let info = spawn_blocking(move || {
-        let _guards = (guard, writing);
-        receipt.save(&core.store)
-    })
-    .await
-    .map_err(message)??;
-    let _ = window.emit_to("main", "history-changed", ());
-    Ok(info)
 }

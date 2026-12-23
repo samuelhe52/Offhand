@@ -4,13 +4,13 @@ import { join, resolve } from 'node:path';
 import { verifyMacDistribution } from './packaging.mjs';
 
 const action = process.argv[2];
-const { productName, identifier, version } = JSON.parse(readFileSync('desktop/tauri.conf.json'));
+const { productName, identifier } = JSON.parse(readFileSync('desktop/tauri.conf.json'));
 const name = productName + '.app';
 const installed = join('/Applications', name);
 const target = resolve('target');
 const bundle = join(target, 'release/bundle/macos', name);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !/^(TAURI_(SIGNING_)?PRIVATE_KEY|APPLE_)/i.test(key)));
+  !/^APPLE_/i.test(key)));
 const read = (command, ...args) => execFileSync(command, args, { env, encoding: 'utf8' }).trim();
 const run = (command, ...args) => execFileSync(command, args, { env, stdio: 'inherit' });
 
@@ -79,8 +79,6 @@ function main() {
   run('codesign', '--force', '--sign', signer, '--options', 'runtime', '--timestamp=none',
     '--entitlements', 'desktop/Entitlements.plist', bundle);
   verify(bundle);
-  if (read('plutil', '-extract', 'CFBundleShortVersionString', 'raw', join(bundle, 'Contents/Info.plist')) !== version)
-    throw new Error('Unexpected bundle version');
 }
 
 try { main(); } catch (error) {

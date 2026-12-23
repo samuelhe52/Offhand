@@ -29,7 +29,12 @@ pub(super) fn safe_name(name: &str) -> bool {
 }
 
 fn safe_leaf(name: &str) -> bool {
-    let upper = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let upper = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
     !name.is_empty()
         && !name.ends_with(['.', ' '])
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
@@ -73,7 +78,7 @@ impl Recordings {
     }
 
     pub fn link(&mut self, id: &str, path: &str) -> Result<bool, String> {
-        // A legacy path is only a lookup key in this archive. Never touch it.
+        // The path is only a lookup key in this archive. Never open it.
         let name = path.rsplit(['/', '\\']).next().unwrap_or("");
         let Some(clip) = self.clips.get_mut(name) else {
             return Ok(false);
@@ -200,16 +205,7 @@ pub(super) fn read(mut file: File, zip: bool) -> Result<(Value, Recordings), Str
         }
         let key = name.strip_prefix("audio/").ok_or(INVALID)?;
         if !safe_name(key) {
-            // v0.2.7 packed regular files such as Finder and Explorer metadata.
-            // Verify their CRC but never extract them or create playback links.
-            let ext = key.rsplit_once('.').map_or("", |(_, ext)| ext);
-            if !safe_leaf(key) || matches!(ext.to_ascii_lowercase().as_str(),
-                "wav" | "exe" | "com" | "bat" | "cmd" | "msi" | "dll" | "lnk" | "scr" | "ps1" | "sh" | "command")
-            {
-                return Err(INVALID.into());
-            }
-            consume(&mut member, length, &mut std::io::sink())?;
-            continue;
+            return Err(INVALID.into());
         }
         bytes.clear();
         consume(&mut member, length, &mut bytes)?;

@@ -6,11 +6,10 @@ use super::{
 use sayit_routes::{catalog, writing, AiProfile, Profile};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
-use uuid::Uuid;
 
 type Object = Map<String, Value>;
 
-// An allowlist, not a denylist: new machine, consent, DAV and updater fields
+// An allowlist, not a denylist: new machine and WebDAV fields
 // must never become portable just because another subsystem starts saving them.
 fn portable(key: &str) -> bool {
     matches!(
@@ -60,8 +59,6 @@ fn portable(key: &str) -> bool {
             | "cloudAsr.profiles"
             | "cloudAsr.activeProfileId"
             | "cloudAsr.language"
-            | "server.aiSource"
-            | "server.language"
             | "overlayWaveTheme"
             | "overlayWaveCustom"
             | "overlayShowDuration"
@@ -103,38 +100,17 @@ fn allowed_url(raw: &str) -> bool {
         })
 }
 
-fn migrate_profiles(s: &mut Object, prefix: &str, cleared: &mut usize) -> Result<(), String> {
+fn read_profiles(s: &mut Object, prefix: &str, cleared: &mut usize) -> Result<(), String> {
     let asr = prefix == "cloudAsr";
     let profiles = format!("{prefix}.profiles");
     let active = format!("{prefix}.activeProfileId");
     let mut list = match s.remove(&profiles) {
-        Some(Value::Array(rows)) => Some(rows),
+        Some(Value::Array(rows)) => rows,
         Some(_) => return Err(INVALID.into()),
-        None => None,
-    };
-    let get = |key: &str| text(s, &format!("{prefix}.{key}"));
-    if list.as_ref().is_none_or(Vec::is_empty)
-        && !get("provider").is_empty()
-        && (!get("apiKey").is_empty() || !get("model").is_empty())
-    {
-        let base = get("baseUrl");
-        let api = get("apiUrl");
-        if !base.is_empty() && !api.is_empty() && base != api {
-            return Err(INVALID.into());
+        None => {
+            s.remove(&active);
+            return Ok(());
         }
-        let mut row = json!({"id":Uuid::new_v4().to_string(), "provider":get("provider"), "model":get("model"),
-            "apiUrl":if api.is_empty() {base} else {api}, "apiKey":get("apiKey")});
-        if asr {
-            row["appId"] = json!(get("appId"));
-            row["workspaceId"] = json!(get("qwen.workspaceId"));
-            row["omniPrompt"] = json!(get("omniSystemPrompt"));
-            row["protocol"] = json!(get("protocol"));
-        }
-        list = Some(vec![row]);
-    }
-    let Some(mut list) = list else {
-        s.remove(&active);
-        return Ok(());
     };
     let mut ids = HashSet::new();
     for value in &mut list {
@@ -145,13 +121,10 @@ fn migrate_profiles(s: &mut Object, prefix: &str, cleared: &mut usize) -> Result
         }
         // Addresses and credentials move together as a typed profile. No
         // unknown nested runtime overrides are passed through to the client.
-        let foreign_base = value["baseUrl"].as_str().is_some_and(|s| !s.is_empty())
-            && value["apiUrl"].as_str().is_none_or(str::is_empty);
         if asr {
             let mut p: Profile = serde_json::from_value(value.take()).map_err(|_| INVALID)?;
             let model = catalog::resolve(&p).ok();
-            if foreign_base
-                || !allowed_url(&p.api_url)
+            if !allowed_url(&p.api_url)
                 || (!p.api_url.is_empty() && model.is_some_and(|m| !m.custom_url))
             {
                 p.api_url.clear();
@@ -175,8 +148,7 @@ fn migrate_profiles(s: &mut Object, prefix: &str, cleared: &mut usize) -> Result
             *value = serde_json::to_value(p).map_err(message)?;
         } else {
             let mut p: AiProfile = serde_json::from_value(value.take()).map_err(|_| INVALID)?;
-            if foreign_base
-                || !allowed_url(&p.api_url)
+            if !allowed_url(&p.api_url)
                 || (p.provider == "openai_compat" && p.api_url.is_empty() && !p.api_key.is_empty())
             {
                 p.api_url.clear();
@@ -287,61 +259,16 @@ fn validate_rows(key: &str, array: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-fn migrate(mut s: Object, old: &Preferences, cleared: &mut usize) -> Result<Object, String> {
-    // Before the switch existed, failed pastes always showed the transcript.
-    s.entry("showTranscriptOnFailure")
-        .or_insert(Value::Bool(true));
+fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
+    // Version 0.3.0 wrote these two values and could select a private server.
     if text(&s, "ui.language") == "auto" {
         s.insert("ui.language".into(), json!("system"));
     }
-    // The old ONNX families are known legacy settings, not malformed archives.
-    // Do not look for or try to execute their weights on this installation.
-    let replacement = match text(&s, "localAsr.modelId") {
-        "qwen3-asr-0.6b" => Some("qwen3-asr-0.6b-gguf"),
-        "funasr-nano" | "funasr-nano-int8" => Some("funasr-nano-2512-gguf"),
-        "sensevoice-small" | "paraformer-zh" | "whisper-tiny" | "whisper-base"
-        | "whisper-small" | "whisper-medium" | "fire-red-asr2-ctc" | "fire-red-asr2-aed" => {
-            Some("sensevoice-small-gguf")
-        }
-        _ => None,
-    };
-    if let Some(model) = replacement {
-        s.insert("localAsr.modelId".into(), model.into());
+    if text(&s, "workMode") == "server" {
+        s.insert("workMode".into(), json!("local"));
     }
-    if !s.contains_key("localAsr.unloadIdleSeconds") {
-        if let Some(minutes) = s.remove("localAsr.unloadIdleMinutes") {
-            let minutes = minutes.as_u64().filter(|m| *m <= 1440).ok_or(INVALID)?;
-            s.insert(
-                "localAsr.unloadIdleSeconds".into(),
-                json!((minutes > 0).then_some(minutes * 60)),
-            );
-        }
-    }
-    migrate_profiles(&mut s, "cloudAsr", cleared)?;
-    migrate_profiles(&mut s, "cloudAi", cleared)?;
-    if let Some(manual) = s.remove("manualHotwords") {
-        let list = words(&manual)?;
-        if !list.is_empty() {
-            let id = Uuid::new_v4().to_string();
-            let groups = s.entry("customHotwordThemes").or_insert_with(|| {
-                old.extra
-                    .get("customHotwordThemes")
-                    .cloned()
-                    .unwrap_or_else(|| json!([]))
-            });
-            groups.as_array_mut().ok_or(INVALID)?.push(json!({"id":id,"name":if old.locale=="zh-CN" {"手动热词"} else {"Manual hotwords"},"words":list}));
-            let active = s.entry("customThemeActive").or_insert_with(|| {
-                old.extra
-                    .get("customThemeActive")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}))
-            });
-            active
-                .as_object_mut()
-                .ok_or(INVALID)?
-                .insert(id, json!(true));
-        }
-    }
+    read_profiles(&mut s, "cloudAsr", cleared)?;
+    read_profiles(&mut s, "cloudAi", cleared)?;
     s.retain(|key, _| portable(key));
     for (key, value) in &mut s {
         let valid = match key.as_str() {
@@ -387,8 +314,6 @@ fn migrate(mut s: Object, old: &Preferences, cleared: &mut usize) -> Result<Obje
             | "cloudAi.activeProfileId"
             | "cloudAsr.activeProfileId"
             | "cloudAsr.language"
-            | "server.aiSource"
-            | "server.language"
             | "overlayWaveTheme"
             | "overlayWidth"
             | "activePresetId" => value.is_string(),
@@ -481,7 +406,7 @@ pub(super) fn restore(
         let incoming = std::mem::take(value.as_object_mut().ok_or(INVALID)?);
         let count = incoming.len();
         let mut cleared = 0;
-        let changes = migrate(incoming, old, &mut cleared)?;
+        let changes = read_settings(incoming, &mut cleared)?;
         sections.push(json!({"kind":"appSettings","total":changes.len(),"ignored":count.saturating_sub(changes.len()),"cleared":cleared}));
         for (key, kind) in [
             ("customHotwordThemes", "hotwordGroups"),
@@ -511,60 +436,5 @@ pub(super) fn export(p: Preferences) -> Result<Value, String> {
     s.retain(|key, _| portable(key));
     s.entry("textReplacements")
         .or_insert_with(crate::text::default_replacements);
-    if s["ui.language"] == "system" {
-        s.insert("ui.language".into(), json!("auto"));
-    }
-    if let Some(seconds) = s.get("localAsr.unloadIdleSeconds") {
-        let minutes = seconds.as_u64().map_or(0, |v| v.div_ceil(60));
-        s.insert("localAsr.unloadIdleMinutes".into(), json!(minutes));
-    }
-    for prefix in ["cloudAi", "cloudAsr"] {
-        let id = text(s, &format!("{prefix}.activeProfileId"));
-        let Some(p) = s
-            .get(&format!("{prefix}.profiles"))
-            .and_then(Value::as_array)
-            .and_then(|rows| rows.iter().find(|row| row["id"] == id))
-            .cloned()
-        else {
-            continue;
-        };
-        if prefix == "cloudAi" {
-            for key in ["model", "provider", "apiKey", "apiUrl"] {
-                s.insert(format!("cloudAi.{key}"), p[key].clone());
-            }
-        } else {
-            let profile: Profile = serde_json::from_value(p).map_err(message)?;
-            if let Ok(m) = catalog::resolve(&profile) {
-                s.insert("cloudAsr.provider".into(), json!(m.route));
-                s.insert(
-                    "cloudAsr.model".into(),
-                    json!(if m.provider == "openai_compat" {
-                        profile.model.as_str()
-                    } else {
-                        m.api_model
-                    }),
-                );
-            }
-            s.insert("cloudAsr.apiKey".into(), json!(profile.api_key));
-            s.insert(
-                "cloudAsr.appId".into(),
-                json!(if profile.console == "legacy" {
-                    profile.app_id.as_str()
-                } else {
-                    ""
-                }),
-            );
-            s.insert("cloudAsr.baseUrl".into(), json!(profile.api_url));
-            s.insert("cloudAsr.protocol".into(), json!(profile.protocol));
-            s.insert(
-                "cloudAsr.qwen.workspaceId".into(),
-                json!(profile.workspace_id),
-            );
-            s.insert(
-                "cloudAsr.omniSystemPrompt".into(),
-                json!(profile.omni_prompt),
-            );
-        }
-    }
     Ok(json!({"appSettings":settings, "promptPresets":presets, "appPromptRules":rules}))
 }

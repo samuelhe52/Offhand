@@ -1,12 +1,11 @@
 <script lang="ts">
   import {onDestroy, tick} from 'svelte'
   import {invoke} from '@tauri-apps/api/core'
-  import {ChevronDown, ChevronUp, Copy, Download, LoaderCircle, Pause, Pencil, Play, RotateCcw, SpellCheck, Star, Trash2, TriangleAlert, VolumeX} from '@lucide/svelte'
+  import {ChevronDown, ChevronUp, Copy, Download, LoaderCircle, Pause, Pencil, Play, RotateCcw, Star, Trash2, TriangleAlert, VolumeX} from '@lucide/svelte'
   import {app} from '../desktop.svelte'
   import {exportRecords, modelName, reason, type Entry} from './history'
   import type {Playback} from './playback.svelte'
   import Progress from './Progress.svelte'
-  import Correction from './Correction.svelte'
   import Saved from './Saved.svelte'
 
   let {entry, time, match, player}: {entry: Entry; time: string; match: RegExp | null; player: Playback} = $props()
@@ -21,14 +20,11 @@
   const failed = $derived(!!issue && entry.status !== 'no_text' && entry.failReasonCode !== 'no_transcript')
   const duration = $derived(entry.durationSec || entry.asrDurationSec || entry.audioDurationSec || 0)
   const audio = $derived(player.id === entry.id)
-  const canCorrect = $derived(!!entry.asrCorrectionId || (entry.workMode === 'server' && !!entry.asrText.trim() && !entry.isEmpty))
-  const correctionLabel = $derived(l(entry.asrCorrectionId ? 'asrCorrection.entrySubmitted' : 'asrCorrection.entry'))
   const favoriteLabel = $derived(l(entry.favorite ? 'record.unfavorite' : 'record.favorite'))
   const playLabel = $derived(l(audio && player.playing ? 'record.pause' : 'record.play'))
   const asr = $derived(entry.asrMs ?? 0)
   const llm = $derived(entry.llmMs ?? 0)
   let expanded = $state(false)
-  let correcting = $state(false)
   let editing = $state(false)
   let editor: HTMLTextAreaElement | undefined = $state()
   let draft = $state('')
@@ -220,10 +216,6 @@
               {#if busy === 'export'}<LoaderCircle class="spin" size={14}/>{:else}<Download size={14}/>{/if}
             </button>
           {/if}
-          {#if canCorrect}
-            <button class="icon" aria-label={correctionLabel} title={correctionLabel} disabled={!!busy || editing || pending}
-              onclick={() => { player.stop(); correcting = true }}><SpellCheck size={14} color={entry.asrCorrectionId ? 'var(--good)' : 'currentColor'}/></button>
-          {/if}
           {#if entry.hasAudio}{@render retry()}{/if}
         </div>
       </div>
@@ -231,7 +223,7 @@
       {#if saved}<Saved path={saved} audio/>{/if}
       {#if busy === 'retry_record'}<div role="status">{l('common.processing')}</div>{/if}
       {#if error && !confirm}<div class="error" role="alert">{error}</div>{/if}
-      {#if audio && !correcting}
+      {#if audio}
         {#if player.error}<div class="error" role="alert">{player.error}</div>{/if}
         {#if player.ready}<Progress {player}/>{/if}
       {/if}
@@ -239,9 +231,6 @@
   {/if}
 </article>
 
-{#if correcting}
-  <Correction {entry} {player} close={() => correcting = false}/>
-{/if}
 {#if confirm}
   <dialog bind:this={dialog} aria-label={l(destructive ? 'record.deleteRecord' : 'record.reprocess')}
     oncancel={event => {if (busy) event.preventDefault()}} onclose={() => {confirm = ''; error = ''}}>
@@ -249,7 +238,6 @@
       <h2>{l(destructive ? 'record.deleteRecord' : 'record.reprocess')}</h2>
       {#if destructive}
         <p>{entry.hasAudio ? t('Delete this record and its recording? This cannot be undone.', '确认删除这条记录及其录音？此操作无法撤销。') : t('Delete this record? This cannot be undone.', '确认删除这条记录？此操作无法撤销。')}</p>
-        {#if entry.asrCorrectionId}<small class="warning">{t('Deleting the local record does not withdraw its correction. Withdraw it first if needed.', '删除本地记录不会撤回已提交的纠正。如需撤回，请先撤回再删除。')}</small>{/if}
       {:else}
         <p>{t('Transcribe again with the current voice engine? A successful result replaces this text, including any edits.', '使用当前语音引擎重新识别？成功后会替换这条记录的文字，包括手动修改的内容。')}</p>
         {#if app.prefs!.workMode !== 'local'}<small class="warning">{t('The recording will be sent to the current voice service.', '录音将发送至当前语音服务。')}</small>{/if}
