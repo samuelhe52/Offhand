@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     LazyLock,
@@ -6,7 +7,7 @@ use std::sync::{
 use silero_vad_crs::SAMPLE_RATE as HZ;
 use transcribe_cpp::{
     Backend, Device, DeviceType, Error, Feature, Itn, Model, ModelOptions, Pnc, RunOptions,
-    Session, TimestampKind,
+    Session, TimestampKind, Transcript,
 };
 
 use crate::{audio::Clip, Config};
@@ -63,14 +64,43 @@ fn target(config: &Config) -> ModelOptions {
     ModelOptions {
         backend,
         device,
+        no_mmap: detachable(&config.path),
         ..ModelOptions::default()
     }
 }
 
-fn cpu() -> ModelOptions {
+fn cpu(config: &Config) -> ModelOptions {
     ModelOptions {
         backend: Backend::Cpu,
+        no_mmap: detachable(&config.path),
         ..ModelOptions::default()
+    }
+}
+
+/// The engine reads weights from the model file for as long as it is loaded, and
+/// the system ends the app if that file vanishes. Copy the weights into memory
+/// when they are on another drive, which may be unplugged or go offline.
+fn detachable(model: &Path) -> bool {
+    volume(model).is_none_or(|v| Some(v) != volume(&std::env::temp_dir()))
+}
+
+#[cfg(unix)]
+fn volume(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| m.dev())
+}
+
+#[cfg(windows)]
+fn volume(path: &Path) -> Option<u8> {
+    use std::path::{Component, Prefix};
+    match path.components().next()? {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                Some(letter.to_ascii_uppercase())
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -142,7 +172,11 @@ impl Decoder {
             let mut gpu = !cpu_only;
             let attempt = (|| {
                 if cold {
-                    let options = if cpu_only { cpu() } else { target(config) };
+                    let options = if cpu_only {
+                        cpu(config)
+                    } else {
+                        target(config)
+                    };
                     *slot = Some(Self::open(config, &options)?);
                     mark_loaded(true);
                 }
@@ -200,10 +234,22 @@ impl Decoder {
             if input.len() < minimum {
                 input.resize(minimum, 0.0);
             }
-            let decoded = self.session.run(&input, &self.options)?;
+            let decoded = heard(self.session.run(&input, &self.options))?;
             append(&mut output, decoded.text);
         }
         Ok(output)
+    }
+}
+
+/// The engine stops when one phrase keeps repeating and reports an error with the
+/// words so far. A retry would stop at the same place, so keep those words.
+fn heard(result: transcribe_cpp::Result<Transcript>) -> transcribe_cpp::Result<Transcript> {
+    match result {
+        Err(Error::OutputRepetition {
+            partial: Some(partial),
+            ..
+        }) => Ok(*partial),
+        other => other,
     }
 }
 
@@ -286,6 +332,37 @@ mod tests {
         assert_eq!(language("zh", &locales).as_deref(), Some("zh-CN"));
         assert_eq!(language("ko", &locales), None);
         assert_eq!(language("auto", &locales), None);
+    }
+
+    #[test]
+    fn a_repeated_phrase_keeps_the_words_before_it() {
+        let words = Transcript {
+            text: "Testing, testing.".into(),
+            ..Transcript::default()
+        };
+        let stopped = Error::OutputRepetition {
+            message: String::new(),
+            partial: Some(Box::new(words)),
+        };
+        assert_eq!(heard(Err(stopped)).unwrap().text, "Testing, testing.");
+        let empty = Error::OutputRepetition {
+            message: String::new(),
+            partial: None,
+        };
+        assert!(heard(Err(empty)).is_err());
+        assert!(heard(Err(Error::Backend("lost".into()))).is_err());
+    }
+
+    #[test]
+    fn a_model_on_another_drive_is_copied_into_memory() {
+        let here = std::env::temp_dir();
+        assert!(!detachable(&here));
+        assert!(detachable(&here.join("missing.gguf")));
+        // The device file system stands in for an external drive.
+        #[cfg(unix)]
+        assert!(detachable(Path::new("/dev/null")));
+        #[cfg(windows)]
+        assert!(detachable(Path::new(r"\\server\models\a.gguf")));
     }
 
     #[test]

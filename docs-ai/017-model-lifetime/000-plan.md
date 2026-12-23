@@ -16,3 +16,7 @@ Use the end of the last preload or use as the idle start. Hold the selected mode
 ## Acceptance
 
 Use a controllable clock for one second, 90 seconds, 24 hours, Never and After each use. Exercise reuse just before expiry, concurrent work, a shorter or longer delay, suspend/resume and a model swap. Confirm memory release and offline reload with available weights.
+
+## Amendments
+
+- Updated 2026-12-24: a recording starts loading the model at once — see [002-load-at-recording.md](002-load-at-recording.md)
