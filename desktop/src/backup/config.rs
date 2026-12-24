@@ -10,72 +10,94 @@ use std::collections::{HashMap, HashSet};
 
 type Object = Map<String, Value>;
 
+/// What a restored value must look like.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// A field of `Preferences`, which checks its own type.
+    Field,
+    Flag,
+    Text,
+    Days,
+    Flags,
+    Texts,
+    WordLists,
+    /// Checked by `validate_rows`.
+    Rows,
+    /// Rebuilt by `read_profiles`.
+    Profiles,
+    Wave,
+}
+
 // An allowlist, not a denylist: new machine and WebDAV fields
 // must never become portable just because another subsystem starts saving them.
-fn portable(key: &str) -> bool {
-    matches!(
-        key,
-        "ui.language"
-            | "theme"
-            | "workMode"
-            | "micNoiseSuppression"
-            | "muteSystemAudioWhileRecording"
-            | "pasteMethod"
-            | "protectClipboard"
-            | "showTranscriptOnFailure"
-            | "readySoundEnabled"
-            | "historyEnabled"
-            | "audioRetentionEnabled"
-            | "audioRetentionDays"
-            | "logRetentionDays"
-            | "shortcutHandsFree"
-            | "shortcutPTT"
-            | "shortcutToggleAi"
-            | "shortcutTranslate"
-            | "shortcutAsk"
-            | "localAsr.modelId"
-            | "localAsr.language"
-            | "localAsr.accelerator"
-            | "localAsr.unloadIdleSeconds"
-            | "localAsr.downloadSource"
-            | "aiEnabled"
-            | "aiMinDurationSec"
-            | "contextAwareWritingEnabled"
-            | "launchAtLogin"
-            | "startHidden"
-            | "translate.targetLanguage"
-            | "translate.prompt"
-            | "translate.aiProfileId"
-            | "ask.prompt"
-            | "ask.aiProfileId"
-            | "ask.searchMode"
-            | "ask.searchApiKey"
-            | "ask.useSelection"
-            | "contextSelectionAiProfileId"
-            | "contextSelectionEditPrompt"
-            | "aiPromptAppend"
-            | "ai.builtinPromptLanguage"
-            | "cloudAi.profiles"
-            | "cloudAi.activeProfileId"
-            | "cloudAsr.profiles"
-            | "cloudAsr.activeProfileId"
-            | "cloudAsr.language"
-            | "overlayWaveTheme"
-            | "overlayWaveCustom"
-            | "overlayShowDuration"
-            | "overlayWidth"
-            | "streamingDisplayEnabled"
-            | "injectHotwordsToPrompt"
-            | "textPostProcess"
-            | "textReplacements"
-            | "activePresetId"
-            | "presetShortcuts"
-            | "customHotwordThemes"
-            | "customThemeActive"
-            | "builtinSetActive"
-            | "builtinSetWords"
-            | "builtinSetExtraWords"
-    )
+const PORTABLE: &[(&str, Kind)] = &[
+    ("ui.language", Kind::Field),
+    ("theme", Kind::Field),
+    ("workMode", Kind::Field),
+    ("micNoiseSuppression", Kind::Field),
+    ("muteSystemAudioWhileRecording", Kind::Field),
+    ("pasteMethod", Kind::Field),
+    ("protectClipboard", Kind::Field),
+    ("showTranscriptOnFailure", Kind::Field),
+    ("readySoundEnabled", Kind::Field),
+    ("historyEnabled", Kind::Field),
+    ("audioRetentionEnabled", Kind::Field),
+    ("audioRetentionDays", Kind::Field),
+    ("shortcutHandsFree", Kind::Field),
+    ("shortcutPTT", Kind::Field),
+    ("shortcutToggleAi", Kind::Field),
+    ("shortcutTranslate", Kind::Field),
+    ("shortcutAsk", Kind::Field),
+    ("localAsr.modelId", Kind::Field),
+    ("localAsr.language", Kind::Field),
+    ("localAsr.accelerator", Kind::Field),
+    ("localAsr.unloadIdleSeconds", Kind::Field),
+    ("localAsr.downloadSource", Kind::Field),
+    ("aiEnabled", Kind::Field),
+    ("aiMinDurationSec", Kind::Field),
+    ("contextAwareWritingEnabled", Kind::Field),
+    ("launchAtLogin", Kind::Field),
+    ("startHidden", Kind::Field),
+    ("logRetentionDays", Kind::Days),
+    ("translate.targetLanguage", Kind::Text),
+    ("translate.prompt", Kind::Text),
+    ("translate.aiProfileId", Kind::Text),
+    ("ask.prompt", Kind::Text),
+    ("ask.aiProfileId", Kind::Text),
+    ("ask.searchMode", Kind::Text),
+    ("ask.searchApiKey", Kind::Text),
+    ("ask.useSelection", Kind::Flag),
+    ("contextSelectionAiProfileId", Kind::Text),
+    ("contextSelectionEditPrompt", Kind::Text),
+    ("aiPromptAppend", Kind::Text),
+    ("ai.builtinPromptLanguage", Kind::Text),
+    ("cloudAi.profiles", Kind::Profiles),
+    ("cloudAi.activeProfileId", Kind::Text),
+    ("cloudAsr.profiles", Kind::Profiles),
+    ("cloudAsr.activeProfileId", Kind::Text),
+    ("cloudAsr.language", Kind::Text),
+    ("overlayWaveTheme", Kind::Text),
+    ("overlayWaveCustom", Kind::Wave),
+    ("overlayShowDuration", Kind::Flag),
+    ("overlayWidth", Kind::Text),
+    ("streamingDisplayEnabled", Kind::Flag),
+    ("injectHotwordsToPrompt", Kind::Flag),
+    ("textPostProcess", Kind::Flags),
+    ("textReplacements", Kind::Rows),
+    ("activePresetId", Kind::Text),
+    ("presetShortcuts", Kind::Texts),
+    ("customHotwordThemes", Kind::Rows),
+    ("customThemeActive", Kind::Flags),
+    ("builtinSetActive", Kind::Flags),
+    ("builtinSetWords", Kind::WordLists),
+    ("builtinSetExtraWords", Kind::WordLists),
+];
+
+fn portable(key: &str) -> Option<Kind> {
+    PORTABLE
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|&(_, kind)| kind)
 }
 
 pub(super) fn has_providers(data: &Value) -> bool {
@@ -274,55 +296,29 @@ fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
     }
     read_profiles(&mut s, "cloudAsr", cleared)?;
     read_profiles(&mut s, "cloudAi", cleared)?;
-    s.retain(|key, _| portable(key));
+    s.retain(|key, _| portable(key).is_some());
     for (key, value) in &mut s {
-        let valid = match key.as_str() {
-            "cloudAi.profiles" | "cloudAsr.profiles" => true,
-            "customHotwordThemes" | "textReplacements" => {
+        let every = |value: &Value, check: fn(&Value) -> bool| {
+            value.as_object().is_some_and(|m| m.values().all(check))
+        };
+        let valid = match portable(key).unwrap() {
+            Kind::Field | Kind::Profiles => true,
+            Kind::Flag => value.is_boolean(),
+            Kind::Text => value.is_string(),
+            Kind::Days => value.as_i64().is_some_and(|n| (-1..=36500).contains(&n)),
+            Kind::Flags => every(value, Value::is_boolean),
+            Kind::Texts => every(value, Value::is_string),
+            Kind::WordLists => every(value, |list| words(list).is_ok()),
+            Kind::Rows => {
                 validate_rows(key, value)?;
                 true
             }
-            "presetShortcuts" => value
-                .as_object()
-                .is_some_and(|m| m.values().all(Value::is_string)),
-            "builtinSetWords" | "builtinSetExtraWords" => value
-                .as_object()
-                .is_some_and(|m| m.values().all(|list| words(list).is_ok())),
-            "customThemeActive" | "builtinSetActive" | "textPostProcess" => value
-                .as_object()
-                .is_some_and(|m| m.values().all(Value::is_boolean)),
-            "overlayWaveCustom" => {
+            Kind::Wave => {
                 if let Some(m) = value.as_object_mut() {
                     m.retain(|k, _| matches!(k.as_str(), "mode" | "from" | "to"));
-                    m.values().all(Value::is_string)
-                } else {
-                    false
                 }
+                every(value, Value::is_string)
             }
-            "overlayShowDuration"
-            | "streamingDisplayEnabled"
-            | "injectHotwordsToPrompt"
-            | "ask.useSelection" => value.is_boolean(),
-            "logRetentionDays" => value.as_i64().is_some_and(|n| (-1..=36500).contains(&n)),
-            "localAsr.unloadIdleSeconds" => value.is_null() || value.is_u64(),
-            "translate.targetLanguage"
-            | "translate.prompt"
-            | "translate.aiProfileId"
-            | "ask.prompt"
-            | "ask.aiProfileId"
-            | "ask.searchMode"
-            | "ask.searchApiKey"
-            | "contextSelectionAiProfileId"
-            | "contextSelectionEditPrompt"
-            | "aiPromptAppend"
-            | "ai.builtinPromptLanguage"
-            | "cloudAi.activeProfileId"
-            | "cloudAsr.activeProfileId"
-            | "cloudAsr.language"
-            | "overlayWaveTheme"
-            | "overlayWidth"
-            | "activePresetId" => value.is_string(),
-            _ => !value.is_array() && !value.is_object(),
         };
         if !valid {
             return Err(INVALID.into());
@@ -454,8 +450,19 @@ pub(super) fn export(p: Preferences) -> Result<Value, String> {
     let s = settings.as_object_mut().unwrap();
     let presets = s.remove("promptPresets").unwrap_or_else(|| json!([]));
     let rules = s.remove("appPromptRules").unwrap_or_else(|| json!([]));
-    s.retain(|key, _| portable(key));
+    s.retain(|key, _| portable(key).is_some());
     s.entry("textReplacements")
         .or_insert_with(crate::text::default_replacements);
     Ok(json!({"appSettings":settings, "promptPresets":presets, "appPromptRules":rules}))
+}
+
+#[test]
+fn every_portable_setting_has_a_checked_type() {
+    let fields = serde_json::to_value(Preferences::default()).unwrap();
+    let mut seen = HashSet::new();
+    for &(name, kind) in PORTABLE {
+        assert!(seen.insert(name), "{name} is listed twice");
+        // Preferences keeps a name it does not know without checking the value.
+        assert_eq!(kind == Kind::Field, fields.get(name).is_some(), "{name}");
+    }
 }

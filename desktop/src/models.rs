@@ -344,6 +344,82 @@ impl Models {
         *self.verified.lock().unwrap() = None;
         Ok(())
     }
+    /// Copy every model file, save the new location, then delete the originals.
+    /// If anything fails before `save` succeeds, the old folder stays in use, untouched.
+    fn relocate(
+        &self,
+        weights: &[Weight],
+        dest: &Path,
+        release: impl FnOnce(),
+        save: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<PathBuf, String> {
+        let _files = self
+            .warming
+            .try_write()
+            .map_err(|_| "Wait until model loading finishes")?;
+        let transfer = self.transfer.lock().unwrap();
+        if transfer.is_some() {
+            return Err("Pause the download first".into());
+        }
+        if !dest.is_absolute() {
+            return Err("Use an absolute model path".into());
+        }
+        fs::create_dir_all(dest).map_err(message)?;
+        let dest = dest.canonicalize().map_err(message)?;
+        let mut dir = self.dir.lock().unwrap();
+        if dir.canonicalize().ok().as_ref() == Some(&dest) {
+            return Ok(dest);
+        }
+        release();
+        let mut staged = Vec::new();
+        for w in weights {
+            let from = dir.join(w.file);
+            for source in [w.partial(&from), from] {
+                if !source.try_exists().map_err(message)? {
+                    continue;
+                }
+                if !source.symlink_metadata().map_err(message)?.is_file() {
+                    return Err("Expected a regular model file".into());
+                }
+                let name = source.file_name().unwrap();
+                let target = dest.join(name);
+                if target.try_exists().map_err(message)? {
+                    return Err(format!(
+                        "A file named {} already exists in the destination",
+                        name.to_string_lossy()
+                    ));
+                }
+                let mut out = tempfile::NamedTempFile::new_in(&dest).map_err(message)?;
+                let mut input = File::open(&source).map_err(message)?;
+                io::copy(&mut input, &mut out).map_err(message)?;
+                out.as_file().sync_all().map_err(message)?;
+                if source.extension().is_some_and(|e| e == "gguf") {
+                    verify(out.path(), *w)?
+                }
+                staged.push((out, source, target));
+            }
+        }
+        let mut moved = Vec::new();
+        let apply = (|| {
+            for (file, source, target) in staged {
+                file.persist_noclobber(&target).map_err(message)?;
+                moved.push((source, target));
+            }
+            save(&dest)
+        })();
+        if let Err(e) = apply {
+            for (_, target) in moved {
+                let _ = fs::remove_file(target);
+            }
+            return Err(e);
+        }
+        dir.clone_from(&dest);
+        *self.verified.lock().unwrap() = None;
+        for (source, _) in moved {
+            let _ = fs::remove_file(source);
+        }
+        Ok(dest)
+    }
     pub fn cancel(&self) {
         if let Some(flag) = self.transfer.lock().unwrap().as_ref() {
             flag.store(true, Ordering::Release)
@@ -538,72 +614,12 @@ pub async fn model_folder(
             };
             tauri::async_runtime::spawn_blocking(move || {
                 let _guard = guard;
-                let _files = core
-                    .models
-                    .warming
-                    .try_write()
-                    .map_err(|_| "Wait until model loading finishes")?;
-                let transfer = core.models.transfer.lock().unwrap();
-                if transfer.is_some() {
-                    return Err("Pause the download first".to_string());
-                }
-                if !dest.is_absolute() {
-                    return Err("Use an absolute model path".to_string());
-                }
-                fs::create_dir_all(&dest).map_err(message)?;
-                let dest = dest.canonicalize().map_err(message)?;
-                let mut dir = core.models.dir.lock().unwrap();
-                if dir.canonicalize().ok().as_ref() == Some(&dest) {
-                    return Ok(dest);
-                }
-                core.engine.unload();
-                let mut staged = Vec::new();
-                for w in WEIGHTS {
-                    let from = dir.join(w.file);
-                    for source in [w.partial(&from), from] {
-                        if !source.try_exists().map_err(message)? {
-                            continue;
-                        }
-                        if !source.symlink_metadata().map_err(message)?.is_file() {
-                            return Err("Expected a regular model file".into());
-                        }
-                        let target = dest.join(source.file_name().unwrap());
-                        if target.try_exists().map_err(message)? {
-                            return Err(format!(
-                                "A file named {} already exists in the destination",
-                                source.file_name().unwrap().to_string_lossy()
-                            ));
-                        }
-                        let mut out = tempfile::NamedTempFile::new_in(&dest).map_err(message)?;
-                        let mut input = File::open(&source).map_err(message)?;
-                        io::copy(&mut input, &mut out).map_err(message)?;
-                        out.as_file().sync_all().map_err(message)?;
-                        if source.extension().is_some_and(|e| e == "gguf") {
-                            verify(out.path(), *w)?
-                        }
-                        staged.push((out, source, target));
-                    }
-                }
-                let mut moved = Vec::new();
-                let apply = (|| {
-                    for (file, source, target) in staged {
-                        file.persist_noclobber(&target).map_err(message)?;
-                        moved.push((source, target));
-                    }
-                    core.store.set("model_root", &dest)
-                })();
-                if let Err(e) = apply {
-                    for (_, target) in moved {
-                        let _ = fs::remove_file(target);
-                    }
-                    return Err(e);
-                }
-                *dir = dest.clone();
-                *core.models.verified.lock().unwrap() = None;
-                for (source, _) in moved {
-                    let _ = fs::remove_file(source);
-                }
-                Ok(dest)
+                core.models.relocate(
+                    WEIGHTS,
+                    &dest,
+                    || core.engine.unload(),
+                    |dir| core.store.set("model_root", &dir),
+                )
             })
             .await
             .map_err(message)??
@@ -756,6 +772,132 @@ mod tests {
         );
         assert_eq!(fs::read(path).unwrap(), b"abc");
         assert!(!part.exists());
+    }
+
+    /// A folder with one complete three-byte model and one unfinished download.
+    fn movable(root: &Path) -> (Models, [Weight; 2], PathBuf, PathBuf) {
+        let models = Models::new(root.join("old")).unwrap();
+        let old = models.dir.lock().unwrap().clone();
+        let weights = [
+            Weight {
+                bytes: 3,
+                hash: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                earlier: None,
+                ..WEIGHTS[0]
+            },
+            Weight {
+                earlier: None,
+                ..WEIGHTS[1]
+            },
+        ];
+        let (full, part) = (
+            weights[0].file.into(),
+            weights[1].partial(weights[1].file.as_ref()),
+        );
+        fs::write(old.join(&full), b"abc").unwrap();
+        fs::write(old.join(&part), b"unfinished").unwrap();
+        fs::write(old.join("notes.txt"), b"mine").unwrap();
+        (models, weights, full, part)
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn moving_the_folder_keeps_the_originals_until_the_new_location_is_saved() {
+        let root = tempfile::tempdir().unwrap();
+        let (models, weights, full, part) = movable(root.path());
+        let (old, new) = (root.path().join("old"), root.path().join("a/new"));
+        let mut released = false;
+        let dest = models
+            .relocate(
+                &weights,
+                &new,
+                || released = true,
+                |dir| {
+                    for folder in [&old, dir] {
+                        assert_eq!(fs::read(folder.join(&full)).unwrap(), b"abc");
+                        assert_eq!(fs::read(folder.join(&part)).unwrap(), b"unfinished");
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(released);
+        assert_eq!(dest, new.canonicalize().unwrap());
+        assert_eq!(*models.dir.lock().unwrap(), dest);
+        // Only the app's own files move.
+        assert_eq!(names(&old), ["notes.txt"]);
+        assert_eq!(names(&new).len(), 2);
+
+        let again = models.relocate(
+            &weights,
+            &new,
+            || panic!("nothing to unload"),
+            |_| panic!("nothing to save"),
+        );
+        assert_eq!(again.unwrap(), dest);
+        assert_eq!(names(&new).len(), 2);
+    }
+
+    #[test]
+    fn a_failed_move_leaves_the_old_folder_in_use_and_nothing_behind() {
+        let root = tempfile::tempdir().unwrap();
+        let (models, weights, full, part) = movable(root.path());
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        let before = names(&old);
+        let unchanged = |left: &[&str]| {
+            assert_eq!(names(&old), before);
+            assert_eq!(*models.dir.lock().unwrap(), old);
+            assert_eq!(names(&new), left);
+        };
+        let attempt = |save: Result<(), String>| {
+            models
+                .relocate(&weights, &new, || (), |_| save)
+                .unwrap_err()
+        };
+
+        assert_eq!(attempt(Err("disk full".into())), "disk full");
+        unchanged(&[]);
+
+        // The unfinished download is found after the complete model was copied.
+        let taken = part.to_str().unwrap();
+        fs::write(new.join(taken), b"someone else's").unwrap();
+        assert!(attempt(Ok(())).contains(taken));
+        unchanged(&[taken]);
+        assert_eq!(fs::read(new.join(taken)).unwrap(), b"someone else's");
+        fs::remove_file(new.join(taken)).unwrap();
+
+        fs::write(old.join(&full), b"abd").unwrap();
+        assert_eq!(attempt(Ok(())), verification_error(weights[0]));
+        unchanged(&[]);
+    }
+
+    #[test]
+    fn a_move_waits_for_loading_and_downloads() {
+        let root = tempfile::tempdir().unwrap();
+        let (models, weights, ..) = movable(root.path());
+        let new = root.path().join("new");
+        let refused = |dest: &Path| {
+            models
+                .relocate(&weights, dest, || panic!("unloaded"), |_| panic!("saved"))
+                .unwrap_err()
+        };
+        {
+            let _loading = models.warming.try_read().unwrap();
+            assert!(refused(&new).contains("loading"));
+        }
+        *models.transfer.lock().unwrap() = Some(Arc::default());
+        assert!(refused(&new).contains("download"));
+        *models.transfer.lock().unwrap() = None;
+        assert!(refused("relative".as_ref()).contains("absolute"));
+        assert!(!new.exists());
     }
 
     #[test]
