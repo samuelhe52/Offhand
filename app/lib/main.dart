@@ -24,6 +24,7 @@ import 'pages/providers.dart';
 import 'pages/speech.dart';
 import 'pages/usage.dart';
 import 'ui_strings.dart';
+import 'welcome.dart';
 import 'window.dart';
 
 Future<void> main() async {
@@ -200,6 +201,12 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
+    if (desktop.ready && !desktop.prefs.flag('onboardingComplete')) {
+      return ColoredBox(
+        color: SurfaceLevel.page.colorOf(context.colorScheme),
+        child: const Welcome(),
+      );
+    }
     return ValueListenableBuilder(
       valueListenable: desktop.page,
       builder: (context, page, _) {
