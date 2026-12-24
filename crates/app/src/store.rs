@@ -63,11 +63,9 @@ pub fn read_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Record {
     pub id: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub timestamp: i64,
     pub asr_text: String,
     pub llm_text: String,
@@ -78,7 +76,6 @@ pub struct Record {
     pub status: String,
     pub has_audio: bool,
     #[serde(flatten)]
-    #[cfg_attr(test, ts(skip))]
     pub meta: Map<String, Value>,
 }
 

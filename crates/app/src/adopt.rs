@@ -10,8 +10,8 @@ use std::{
 
 const SAYIT_LOCAL: &str = "io.github.samuelhe52.sayit";
 const OFFHAND: &str = "io.github.samuelhe52.offhand";
-/// The Flutter app, until it takes over Offhand's name and folder.
-const NEXT: &str = "io.github.samuelhe52.offhand.next";
+/// Debug builds of this app, which work on a copy of the real profile.
+const DEV: &str = "io.github.samuelhe52.offhand.dev";
 const PROFILE: &str = "profile.sqlite3";
 
 fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
@@ -53,14 +53,14 @@ fn read(db: &Connection, name: &str) -> Result<Value, String> {
 
 /// The bundle identifier of the app that the profile in `dir` starts from.
 pub fn previous(dir: &Path) -> &'static str {
-    if dir.ends_with(NEXT) {
+    if dir.ends_with(DEV) {
         OFFHAND
     } else {
         SAYIT_LOCAL
     }
 }
 
-/// Offhand stays in use beside the Flutter app. Backups from both would land in
+/// Offhand stays in use beside a debug build. Backups from both would land in
 /// one folder, where each deletes the other's once there are enough.
 fn pause_backups(profile: &Path) -> Result<(), String> {
     let db = Connection::open(profile).map_err(message)?;
@@ -135,7 +135,7 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
     let access = fs::metadata(&source).map_err(message)?.permissions();
     fs::set_permissions(&staged, access).map_err(message)?;
     rename_locations(&staged, &old)?;
-    if dir.ends_with(NEXT) {
+    if dir.ends_with(DEV) {
         pause_backups(&staged)?;
     }
     // Without these files the profile still works: a model can be downloaded again.
@@ -171,9 +171,9 @@ mod tests {
     }
 
     #[test]
-    fn the_flutter_app_starts_from_offhand_without_its_scheduled_backups() {
+    fn a_debug_build_starts_from_offhand_without_its_scheduled_backups() {
         let root = tempfile::tempdir().unwrap();
-        let (old, new) = (root.path().join(OFFHAND), root.path().join(NEXT));
+        let (old, new) = (root.path().join(OFFHAND), root.path().join(DEV));
         let running = Store::open(&old).unwrap();
         let folder = "https://dav.example/me/Offhand/";
         running

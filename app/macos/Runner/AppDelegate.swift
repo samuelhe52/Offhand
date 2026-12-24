@@ -25,6 +25,7 @@ class AppDelegate: FlutterAppDelegate {
         } else {
             window.reveal()
         }
+        DispatchQueue.global().async { LoginItem.replaceAgent() }
     }
 
     private var window: MainFlutterWindow { mainFlutterWindow as! MainFlutterWindow }
@@ -59,6 +60,8 @@ class AppDelegate: FlutterAppDelegate {
     }
 
     private var openedAtLogin: Bool {
+        // From the launch agent that `LoginItem` replaces.
+        if CommandLine.arguments.contains("--background") { return true }
         let event = NSAppleEventManager.shared().currentAppleEvent
         return event?.eventID == kAEOpenApplication
             && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem

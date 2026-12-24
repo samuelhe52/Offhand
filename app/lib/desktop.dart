@@ -65,7 +65,7 @@ class Desktop extends ChangeNotifier {
   bool chinese = false;
   Map<String, String> _strings = const {};
 
-  /// A text from `ui/strings`, with its `{placeholders}` filled in.
+  /// A text from `crates/bridge/strings`, with its `{placeholders}` filled in.
   String l(String key, [Map<String, Object> values = const {}]) {
     final text = _strings[key] ?? key;
     return values.isEmpty

@@ -184,9 +184,9 @@ pub extern "C" fn oh_open(folder: *const c_char, shell: Callbacks) -> *mut c_cha
 #[no_mangle]
 pub extern "C" fn oh_strings(chinese: bool) -> *mut c_char {
     owned(if chinese {
-        include_str!("../../../ui/strings/zh-CN.json")
+        include_str!("../strings/zh-CN.json")
     } else {
-        include_str!("../../../ui/strings/en.json")
+        include_str!("../strings/en.json")
     })
 }
 

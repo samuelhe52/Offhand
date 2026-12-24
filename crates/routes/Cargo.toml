@@ -19,7 +19,6 @@ bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
-ts-rs = "11"
 regex = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 

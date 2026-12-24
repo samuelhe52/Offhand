@@ -436,38 +436,11 @@ void si_will_terminate(void (*stop)(void)) {
         object:NSApp queue:nil usingBlock:^(__unused NSNotification *event) { stop(); }];
 }
 
-bool si_window_pointer(uintptr_t native_window, double *x, double *y) {
-    @autoreleasepool {
-        __block bool found = false;
-        onMain(^{
-            for (NSWindow *window in NSApp.windows) {
-                if ((uintptr_t)(__bridge void *)window != native_window) continue;
-                NSView *view = window.contentView;
-                if (!view) return;
-                // This works even while the overlay ignores mouse events. No
-                // global pixel coordinates or display scale enter the conversion.
-                NSPoint p = [view convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
-                NSRect bounds = view.bounds;
-                *x = p.x - NSMinX(bounds);
-                *y = view.isFlipped ? p.y - NSMinY(bounds) : NSMaxY(bounds) - p.y;
-                found = true;
-                return;
-            }
-        });
-        return found;
-    }
-}
-
 void si_set_frame(uintptr_t native_window, SIArea frame) {
     @autoreleasepool {
         if (!NSThread.isMainThread) return;
         for (NSWindow *window in NSApp.windows) {
             if ((uintptr_t)(__bridge void *)window != native_window) continue;
-            // NSWindow uses Tauri's non-focusable creation setting. The native
-            // nonactivation mask is valid only for NSPanel subclasses.
-            if ([window isKindOfClass:[NSPanel class]]) {
-                window.styleMask |= NSWindowStyleMaskNonactivatingPanel;
-            }
             window.level = NSStatusWindowLevel;
             window.hidesOnDeactivate = NO;
             window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |

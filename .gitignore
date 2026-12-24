@@ -14,10 +14,5 @@
 *.sqlite3*
 *.gguf
 target/
-desktop/gen/schemas/
-desktop/transcribe-libs/
-dist/
-node_modules/
-.svelte-kit/
 __pycache__/
 .DS_Store

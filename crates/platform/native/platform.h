@@ -59,7 +59,6 @@ bool si_mute(void **changed);
 void si_unmute(void *changed);
 bool si_area(SIArea *area);
 #ifdef __APPLE__
-bool si_window_pointer(uintptr_t native_window, double *x, double *y);
 void si_set_frame(uintptr_t native_window, SIArea frame);
 bool si_running(const char *bundle);
 void si_will_terminate(void (*stop)(void));

@@ -193,9 +193,9 @@ pub fn palette(theme: &str, count: usize, custom: &Custom) -> Palette {
 mod tests {
     use super::*;
 
-    // Expected values come from running ui/wave/colors.ts on the same input.
+    // Expected values come from the TypeScript that drew these waves before.
     #[test]
-    fn matches_the_typescript_palette() {
+    fn keeps_the_colors_of_the_svelte_app() {
         let expected: Vec<Vec<String>> =
             serde_json::from_str(include_str!("../assets/palette.json")).unwrap();
         let custom = |mode: &str, from: &str, to: &str| Custom {

@@ -1,5 +1,8 @@
-// The app has its own name and identifier until it replaces the Tauri one:
-// macOS ties permissions to the identifier, and two apps must not share a profile.
-PRODUCT_NAME = Offhand Next
-PRODUCT_BUNDLE_IDENTIFIER = io.github.samuelhe52.offhand.next
+PRODUCT_NAME = Offhand
+PRODUCT_BUNDLE_IDENTIFIER = io.github.samuelhe52.offhand
 PRODUCT_COPYRIGHT = Copyright © 2026 Samuel He
+
+// macOS ties permissions to the identifier and the signature. An unsigned build
+// under Offhand's own identifier could cost the installed app its permissions.
+PRODUCT_NAME[config=Debug] = Offhand Dev
+PRODUCT_BUNDLE_IDENTIFIER[config=Debug] = io.github.samuelhe52.offhand.dev

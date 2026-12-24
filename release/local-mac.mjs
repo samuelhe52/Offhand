@@ -1,14 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { verifyMacDistribution } from './packaging.mjs';
 
 const action = process.argv[2];
-const { productName, identifier } = JSON.parse(readFileSync('desktop/tauri.conf.json'));
-const name = productName + '.app';
+const identifier = 'io.github.samuelhe52.offhand';
+const name = 'Offhand.app';
 const installed = join('/Applications', name);
-const target = resolve('target');
-const bundle = join(target, 'release/bundle/macos', name);
+const bundle = join('app/build/macos/Build/Products/Release', name);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !/^APPLE_/i.test(key)));
 const read = (command, ...args) => execFileSync(command, args, { env, encoding: 'utf8' }).trim();
@@ -26,9 +25,9 @@ function identity() {
   return matches[0][1];
 }
 
-function verify(app, id = identifier) {
+function verify(app) {
   verifyMacDistribution(app, env);
-  run('codesign', '--verify', '-R=identifier "' + id + '"', app);
+  run('codesign', '--verify', '-R=identifier "' + identifier + '"', app);
   console.log('Verified Developer ID, bundle identity, audio input and Apple Events for', app);
 }
 
@@ -67,32 +66,26 @@ function install() {
   }
 }
 
-// The Flutter app. macOS ties its permissions to the certificate, so an ad hoc
-// signature would lose them with every build.
-function signNext() {
-  const app = 'app/build/macos/Build/Products/Release/Offhand Next.app';
+// macOS ties permissions to the certificate, so an ad hoc signature would lose
+// them with every build.
+function release() {
   const signer = identity();
+  rmSync(bundle, { recursive: true, force: true });
+  run('make', 'app');
   const sign = (path, ...options) => run('codesign', '--force', '--sign', signer,
     '--options', 'runtime', '--timestamp=none', ...options, path);
-  const frameworks = join(app, 'Contents/Frameworks');
-  for (const name of readdirSync(frameworks)) sign(join(frameworks, name));
-  sign(app, '--entitlements', 'app/macos/Runner/Release.entitlements');
-  verify(app, identifier + '.next');
+  const frameworks = join(bundle, 'Contents/Frameworks');
+  for (const framework of readdirSync(frameworks)) sign(join(frameworks, framework));
+  sign(bundle, '--entitlements', 'app/macos/Runner/Release.entitlements');
+  verify(bundle);
 }
 
 function main() {
   if (process.platform !== 'darwin') throw new Error('This target requires macOS');
-  if (action === 'sign-next') return signNext();
   if (action === 'verify') return verify(installed);
   if (action === 'install') return install();
-  if (action !== 'release') throw new Error('Expected release, install or verify');
-  const signer = identity();
-  env.CARGO_TARGET_DIR = target;
-  rmSync(bundle, { recursive: true, force: true });
-  run('npm', 'run', 'bundle', '--', '--bundles', 'app', '--no-sign', '--', '--locked');
-  run('codesign', '--force', '--sign', signer, '--options', 'runtime', '--timestamp=none',
-    '--entitlements', 'desktop/Entitlements.plist', bundle);
-  verify(bundle);
+  if (action === 'release') return release();
+  throw new Error('Expected release, install or verify');
 }
 
 try { main(); } catch (error) {

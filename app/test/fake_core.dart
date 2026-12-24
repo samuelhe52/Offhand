@@ -111,7 +111,7 @@ class FakeCore implements Core {
 
   @override
   Map<String, String> strings({required bool chinese}) => (jsonDecode(
-    File('../ui/strings/${chinese ? 'zh-CN' : 'en'}.json').readAsStringSync(),
+    File('../crates/bridge/strings/${chinese ? 'zh-CN' : 'en'}.json').readAsStringSync(),
   ) as Json).cast<String, String>();
 
   /// The problem reports written so far, by path.
