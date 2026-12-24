@@ -10,6 +10,7 @@
   "nav.aiService": "AI 供应商",
   "nav.settings": "设置",
   "nav.about": "关于",
+  "nav.backup": "备份与迁移",
   "mode.cloudApi": "云 API 模式",
   "mode.local": "本地模式",
   "mode.tooltipDetail": "{mode} · {detail}",

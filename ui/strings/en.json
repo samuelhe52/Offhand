@@ -10,6 +10,7 @@
   "nav.aiService": "AI providers",
   "nav.settings": "Settings",
   "nav.about": "About",
+  "nav.backup": "Backup",
   "mode.cloudApi": "Cloud API mode",
   "mode.local": "Local mode",
   "mode.tooltipDetail": "{mode} · {detail}",

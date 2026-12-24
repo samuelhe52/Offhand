@@ -229,7 +229,10 @@ class _ShellState extends State<Shell> {
               for (final page in _pages)
                 SidebarDestination(
                   glyph: page.glyph,
-                  label: desktop.l(page.title),
+                  // The page's own title is longer than the sidebar is wide.
+                  label: desktop.l(
+                    page.id == 'backup' ? 'nav.backup' : page.title,
+                  ),
                 ),
             ],
             selectedIndex: selected,
