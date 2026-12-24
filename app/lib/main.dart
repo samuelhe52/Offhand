@@ -62,6 +62,10 @@ Widget _contents(AppPage page) => switch (page) {
   AppPage.about => const AboutPage(),
 };
 
+/// `prism_ui` has the text sizes of a phone, where body text is 17 points. On a
+/// Mac it is 13.
+const _textScale = 0.8;
+
 class OffhandApp extends StatelessWidget {
   const OffhandApp({super.key, required this.desktop});
 
@@ -90,11 +94,18 @@ class OffhandApp extends StatelessWidget {
             GlobalWidgetsLocalizations.delegate,
           ],
           builder: (context, child) {
-            final size = MediaQuery.sizeOf(context);
-            return ViewScope(
-              size: size,
-              isMobile: size.width < 600,
-              child: ResultCard(child: child!),
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: TextScaler.linear(
+                  media.textScaler.scale(_textScale),
+                ),
+              ),
+              child: ViewScope(
+                size: media.size,
+                isMobile: media.size.width < 600,
+                child: ResultCard(child: child!),
+              ),
             );
           },
           home: const Shell(),
