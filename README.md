@@ -88,11 +88,28 @@ Rust does the recording, recognition and typing. The interface is Svelte, in a [
 | `npm start` | Run the app with live reload |
 | `make check` | Type-check and build the interface |
 | `make test` | Run the tests that need no speech model |
+| `make bench` | Compare the cleanup prompts on your AI service |
 | `make types` | Rewrite the TypeScript types after changing the Rust ones |
 | `make release` | Build and sign without installing |
 | `./release/icons.sh` | Rebuild the icons from `desktop/icons/source` |
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
+
+### Testing the cleanup prompts
+
+`make bench` sends each built-in prompt through the app's own request code and checks the results with fixed rules, for example that nothing was translated, lost or added. The texts are invented cases from `crates/routes/examples/cleanup/cases.json` and a sample of your History. Your dictations go only to the AI service being tested, and the output shows an ID instead of their text.
+
+```sh
+make bench ARGS="--help"
+make bench ARGS="--services deepseek,openrouter --styles clean --prompt new.txt --dry-run"
+```
+
+The second line compares Clean with an edited prompt in `new.txt` on two services. It only counts the requests until you remove `--dry-run`.
+
+- Look at **Texts failed** first. One text that fails in every repeat is one problem, not five.
+- Improve a prompt with the tuning texts only. About half of the dictations and some cases are held out, and only their totals are shown. They tell you whether an improvement also works on texts you did not look at.
+- `--save` keeps the full results, including your dictations, in `target/cleanup-bench`, which Git ignores. On a Mac only you can read them. Delete them when you are done.
+- Add a case for every new kind of failure, but invent the text. Never copy a dictation.
 
 [Design records](docs-ai/README.md) explain why things work the way they do.
 

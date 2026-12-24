@@ -28,3 +28,7 @@ Six of the seven model files are byte-identical at the new source. Fun-ASR Nano 
 ## Acceptance
 
 Open a 0.3.0 profile that used server mode, and one that did not. Restore a 0.3.0 backup, and refuse a 0.2.7 one without changing any data. Install each model from its new source. Nothing in the app contacts the original project's hosts.
+
+## Amendments
+
+- Updated 2026-12-24: a repeatable test of the cleanup prompts, with its first results — see [002-cleanup-benchmark.md](002-cleanup-benchmark.md)

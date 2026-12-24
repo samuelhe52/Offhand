@@ -20,3 +20,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 ts-rs = "11"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+# The cleanup prompt benchmark. Its tests run with all the others.
+[[example]]
+name = "cleanup"
+test = true
