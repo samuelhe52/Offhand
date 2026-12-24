@@ -188,7 +188,7 @@ def run():
     other = subprocess.Popen(["charmap.exe"])
     started.append(other)
     seen = lambda: [w for w in windows_of(other) if user32.IsWindowVisible(w)]
-    until("another app is open", seen, other)
+    until("another app is open", seen, app)
     time.sleep(2)
     user32.SetForegroundWindow(seen()[0])
     time.sleep(1)
