@@ -477,7 +477,7 @@ impl Models {
             .await
             .map_err(message)??;
         if cancel.load(Ordering::Acquire) {
-            return Err("Download paused".into());
+            return Err("download_paused".into());
         }
         if !valid {
             fs::remove_file(part).map_err(message)?;
@@ -548,7 +548,7 @@ impl Models {
         let mut last = std::time::Instant::now();
         while let Some(bytes) = stream.next().await {
             if cancel.load(Ordering::Acquire) {
-                return Err("Download paused".into());
+                return Err("download_paused".into());
             }
             let bytes = bytes.map_err(|e| message(e.without_url()))?;
             offset += bytes.len() as u64;

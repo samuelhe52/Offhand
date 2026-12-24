@@ -52,6 +52,32 @@ void main() {
     });
   });
 
+  testApp('Home leaves out what the person cleared', (tester) async {
+    final core = FakeCore();
+    core.replies['query_history'] = (_) => [
+      {'id': 'a', 'timestamp': 0, 'asrText': 'Cleared', 'isEmpty': true},
+      {'id': 'b', 'timestamp': 0, 'asrText': 'Kept', 'llmText': ''},
+    ];
+    await openApp(tester, core);
+    expect(find.text('Kept'), findsOneWidget);
+    expect(find.text('Cleared'), findsNothing);
+  });
+
+  testApp('Home names the app that answers the same shortcut', (tester) async {
+    await openApp(tester, FakeCore(health: {'previousApp': 'SayIt Local'}));
+    expect(find.textContaining('SayIt Local is still open'), findsOneWidget);
+  });
+
+  testApp('a page that breaks is noted once, without what it said', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final desktop = await openApp(tester, core);
+    desktop.broke();
+    desktop.broke();
+    expect(core.argsOf('interface_error').single, isEmpty);
+  });
+
   testApp('a refused setting keeps its old value and says why', (tester) async {
     final core = FakeCore();
     final desktop = await openApp(tester, core);
@@ -183,27 +209,14 @@ void main() {
 
     testApp('a menu that changes the page ends it too', (tester) async {
       final core = await begin(tester, 'Right ⌘ Command');
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'offhand/window',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('page', 'about'),
-        ),
-        null,
-      );
+      await fromWindow(tester, 'page', 'about');
       await tester.pump(const Duration(seconds: 1));
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
     });
 
     testApp('Fn that is only there to reach F5 is left out', (tester) async {
       final core = await begin(tester, 'Right ⌘ Command');
-      Future<void> fn(bool down) =>
-          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-            'offhand/window',
-            const StandardMethodCodec().encodeMethodCall(
-              MethodCall('fn', down),
-            ),
-            null,
-          );
+      Future<void> fn(bool down) => fromWindow(tester, 'fn', down);
       await fn(true);
       await tester.sendKeyEvent(LogicalKeyboardKey.f5);
       await fn(false);
@@ -218,13 +231,7 @@ void main() {
     ) async {
       final core = await begin(tester, 'Right ⌘ Command');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'offhand/window',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('focus', false),
-        ),
-        null,
-      );
+      await fromWindow(tester, 'focus', false);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.pump();
       expect(core.argsOf('configure'), isEmpty);
@@ -298,14 +305,7 @@ void main() {
     // The field beside it must not save its old text again on losing focus.
     await tester.tap(find.widgetWithText(TextField, '#112233'));
     await tester.pump(const Duration(seconds: 1));
-    Future<void> choose(String color) =>
-        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-          'offhand/window',
-          const StandardMethodCodec().encodeMethodCall(
-            MethodCall('color', color),
-          ),
-          null,
-        );
+    Future<void> choose(String color) => fromWindow(tester, 'color', color);
     await choose('#aa0000');
     await choose('#bb0000');
     await choose('#cc0000');

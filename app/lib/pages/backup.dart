@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../backup/dav.dart';
 import '../backup/dav_browse.dart';
 import '../backup/dav_settings.dart';
@@ -140,7 +141,7 @@ class _LocalBackupState extends State<_LocalBackup> {
     if (backup == null) return;
     // Reading a large file takes a while. Nobody expects the question on
     // another page.
-    if (!mounted || desktop.page.value != 'backup') {
+    if (!mounted || desktop.page.value != AppPage.backup) {
       return cancelBackup(desktop, backup);
     }
     await reviewBackup(context, desktop, backup);
@@ -410,7 +411,7 @@ class _DavBackupState extends State<_DavBackup> {
       if (settings.enabled && interval != null)
         l('webdav.interval.${interval.$2}'),
       if (last != null)
-        DateFormat.MMMd(t('en', 'zh_CN'))
+        DateFormat.MMMd(desktop.locale)
             .add_jm()
             .format(DateTime.fromMillisecondsSinceEpoch(last['at']! as int)),
       if (last?['ok'] == true) readableBytes(last!['bytes']! as int),

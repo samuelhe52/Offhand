@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../desktop.dart';
 import '../engines/languages.dart';
 import '../engines/local_models.dart';
@@ -64,7 +65,7 @@ class _SpeechPageState extends State<SpeechPage> {
     super.dispose();
   }
 
-  bool get _shown => _desktop.page.value == 'speech';
+  bool get _shown => _desktop.page.value == AppPage.speech;
 
   /// Model files can be put in place by hand, so look again each time.
   void _turned() {

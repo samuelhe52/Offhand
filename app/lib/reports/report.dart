@@ -172,11 +172,8 @@ class _ReportSectionState extends State<ReportSection> {
       }
     } catch (failure) {
       _problem = switch ('$failure') {
-        'Invalid screenshot' => l('diagnosticsReport.imageValidationFailed'),
-        'ZIP extension required' => t(
-          'Choose a file ending in .zip.',
-          '请使用 .zip 文件扩展名。',
-        ),
+        'invalid_screenshot' => l('diagnosticsReport.imageValidationFailed'),
+        'zip_required' => t('Choose a file ending in .zip.', '请使用 .zip 文件扩展名。'),
         _ => t(
           'Could not save diagnostics. Check the destination and try again.',
           '保存诊断包失败，请检查目标位置后重试。',

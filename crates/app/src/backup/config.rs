@@ -20,6 +20,8 @@ enum Kind {
     Days,
     Flags,
     Texts,
+    /// `#rrggbb`, which the interface reads without another check.
+    Color,
     WordLists,
     /// Checked by `validate_rows`.
     Rows,
@@ -33,6 +35,8 @@ enum Kind {
 const PORTABLE: &[(&str, Kind)] = &[
     ("ui.language", Kind::Field),
     ("theme", Kind::Field),
+    ("accentColor", Kind::Color),
+    ("colorStyle", Kind::Text),
     ("workMode", Kind::Field),
     ("micNoiseSuppression", Kind::Field),
     ("muteSystemAudioWhileRecording", Kind::Field),
@@ -305,6 +309,11 @@ fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
             Kind::Field | Kind::Profiles => true,
             Kind::Flag => value.is_boolean(),
             Kind::Text => value.is_string(),
+            Kind::Color => value.as_str().is_some_and(|text| {
+                text.strip_prefix('#').is_some_and(|hex| {
+                    hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            }),
             Kind::Days => value.as_i64().is_some_and(|n| (-1..=36500).contains(&n)),
             Kind::Flags => every(value, Value::is_boolean),
             Kind::Texts => every(value, Value::is_string),
@@ -464,5 +473,47 @@ fn every_portable_setting_has_a_checked_type() {
         assert!(seen.insert(name), "{name} is listed twice");
         // Preferences keeps a name it does not know without checking the value.
         assert_eq!(kind == Kind::Field, fields.get(name).is_some(), "{name}");
+    }
+}
+
+/// The settings that belong to one computer, or that only say whether a secret
+/// is saved.
+#[cfg(test)]
+const LEFT_OUT: &[&str] = &[
+    "ask.hasSearchApiKey",
+    "localAsr.gpuDevice",
+    "onboardingComplete",
+    "selectedMic",
+    "webdav.hasPassword",
+];
+
+#[test]
+fn every_setting_is_backed_up_or_left_out_on_purpose() {
+    fn sources(dir: &std::path::Path, text: &mut String) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, text);
+            } else {
+                text.push_str(&std::fs::read_to_string(path).unwrap());
+            }
+        }
+    }
+    let mut pages = String::new();
+    let lib = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/lib");
+    sources(lib.as_ref(), &mut pages);
+    let saved = regex::Regex::new(r"(?:save\(\{|PrefToggle\(\s*)'([^'$]+)'").unwrap();
+    let mut names: HashSet<String> = saved
+        .captures_iter(&pages)
+        .map(|found| found[1].to_owned())
+        .collect();
+    assert!(names.len() > 20, "the pages save settings another way now");
+    let known = serde_json::to_value(Preferences::default()).unwrap();
+    names.extend(known.as_object().unwrap().keys().cloned());
+    for name in names {
+        assert!(
+            portable(&name).is_some() != LEFT_OUT.contains(&name.as_str()),
+            "{name} is missing from PORTABLE and LEFT_OUT, or is in both"
+        );
     }
 }

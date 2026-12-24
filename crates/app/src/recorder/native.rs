@@ -42,7 +42,7 @@ impl Host for Desktop {
     fn history(&self, change: History) {
         let shell = &self.app.shell;
         match change {
-            History::Changed | History::Removed => shell.emit("history-changed", Value::Null),
+            History::Changed => shell.emit("history-changed", Value::Null),
             History::RecordingFailed => {
                 self.log("error", "storage_error");
                 shell.emit("storage-error", "Could not save this recording".into());

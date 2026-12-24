@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
 import '../desktop.dart';
+import '../engines/services.dart';
 import '../rows.dart';
 import 'editor.dart';
 import 'parts.dart';
@@ -69,11 +70,11 @@ class _ContextSectionState extends State<ContextSection> {
                 (chosen, c('modelMissingOption')),
               for (final row in services)
                 if (complete(row))
-                  ('${row['id']}', _serviceName(desktop, row))
+                  ('${row['id']}', desktop.nameOf(ServiceKind.ai, row))
                 else if (row['id'] == chosen)
                   (
                     chosen,
-                    '${_serviceName(desktop, row)} · '
+                    '${desktop.nameOf(ServiceKind.ai, row)} · '
                         '${desktop.l('ai.status.incomplete')}',
                   ),
             ],
@@ -90,27 +91,6 @@ class _ContextSectionState extends State<ContextSection> {
       ],
     );
   }
-}
-
-/// A saved AI service as "model · provider · its own address".
-String _serviceName(Desktop desktop, Json row) {
-  final model = '${row['model'] ?? ''}';
-  final provider = '${row['provider']}';
-  final usual = (desktop.catalog['ai']! as List)
-      .cast<Json>()
-      .where((service) => service['id'] == provider)
-      .firstOrNull?['url'];
-  final uri = Uri.tryParse('${row['apiUrl'] ?? ''}');
-  final base = Uri.tryParse('${usual ?? ''}');
-  final name = provider == 'openai_compat' ? 'openaiCompat' : provider;
-  return [
-    model.isEmpty ? desktop.l('aiProvider.noModel') : model,
-    provider == 'groq' ? 'Groq' : desktop.l('aiProvider.$name'),
-    if (uri != null &&
-        uri.host.isNotEmpty &&
-        (uri.scheme != base?.scheme || uri.authority != base?.authority))
-      uri.host + (uri.hasPort ? ':${uri.port}' : ''),
-  ].join(' · ');
 }
 
 /// The prompt for changing selected text. Ours is saved as nothing, so that it

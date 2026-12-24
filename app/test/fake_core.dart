@@ -34,6 +34,8 @@ class FakeCore implements Core {
   static final Json samples =
       jsonDecode(File('test/samples.json').readAsStringSync()) as Json;
 
+  static final _commands = (samples['commands']! as List).toSet();
+
   final Json prefs = {
     ...samples['preferences']! as Json,
     'theme': 'light',
@@ -53,7 +55,7 @@ class FakeCore implements Core {
     'keyError': '',
     'secureInput': false,
     'translocated': false,
-    'previousApp': false,
+    'previousApp': null,
     'controlSettings': 'accessibility',
   };
 
@@ -68,6 +70,7 @@ class FakeCore implements Core {
 
   @override
   Future<Object?> call(String name, [Json args = const {}]) async {
+    if (!_commands.contains(name)) throw ArgumentError('No command is $name');
     calls.add((name: name, args: args));
     if (failures.remove(name) case final failure?) throw CoreError(failure);
     if (replies[name] case final reply?) return reply(args);

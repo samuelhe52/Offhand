@@ -50,12 +50,12 @@ class _ServiceSectionState extends State<ServiceSection> {
     setState(() => _notice = (text: text, details: details, warning: warning));
   }
 
-  Future<bool> _write(Json Function() patch) async {
+  Future<bool> _write(Json Function(Prefs prefs) patch) async {
     setState(() {
       _writing = true;
       _notice = null;
     });
-    final saved = await _desktop.change(patch);
+    final saved = await _desktop.edit(patch);
     if (mounted) setState(() => _writing = false);
     return saved;
   }
@@ -71,7 +71,7 @@ class _ServiceSectionState extends State<ServiceSection> {
     );
     if (!agreed || !mounted) return;
     final id = service['id'];
-    await _write(() {
+    await _write((_) {
       final rest = [
         for (final row in _desktop.services(_kind))
           if (row['id'] != id) row,
@@ -87,7 +87,7 @@ class _ServiceSectionState extends State<ServiceSection> {
 
   Future<bool> _submit(List<Json> rows, {bool test = false}) async {
     final first = rows.first;
-    final saved = await _write(() {
+    final saved = await _write((_) {
       final services = [..._desktop.services(_kind)];
       final index = services.indexWhere((row) => row['id'] == first['id']);
       final before = index < 0 ? null : services[index];
@@ -165,7 +165,7 @@ class _ServiceSectionState extends State<ServiceSection> {
       _testing.addAll([for (final service in ready) service['id']]);
     });
     final results = (await Future.wait(ready.map(_try))).toList();
-    await desktop.change(() {
+    await desktop.edit((_) {
       // A result says nothing about a service that has changed since.
       results.removeWhere((each) => !desktop.unchanged(_kind, each.service));
       return {
@@ -422,7 +422,7 @@ class _ServiceSectionState extends State<ServiceSection> {
       onTap: _busy
           ? null
           : () {
-              if (!active) _write(() => {_kind.active: id});
+              if (!active) _write((_) => {_kind.active: id});
             },
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

@@ -19,7 +19,7 @@ fn value(result: Result<impl Serialize, String>) -> Reply {
 /// so it may only control the turn on screen.
 pub fn panel_may(name: &str, args: &Value) -> bool {
     match name {
-        "session" | "copy_result" | "open_link" => true,
+        "copy_result" | "open_link" => true,
         "command" => {
             matches!(args["action"].as_str(), Some("cancel" | "dismiss" | "stop"))
                 && args["turn"].is_u64()
@@ -36,50 +36,51 @@ impl App {
             Some(result) => reply(result),
             None => {
                 let (app, name) = (self.clone(), name.to_owned());
-                tasks::spawn(async move { reply(app.slow(&name, args).await) });
+                let work = tasks::spawn(async move { app.slow(&name, args).await });
+                tasks::spawn(async move { reply(outcome(work).await) });
             }
         }
     }
 
     fn quick(&self, name: &str, args: &Value) -> Option<Reply> {
-        let run = || -> Option<Reply> {
-            Some(match name {
-                "preferences" => value(self.preferences()),
-                "configure" => value(arg(args, "patch").and_then(|patch| self.configure(patch))),
-                "session" => value(Ok(self.session())),
-                "command" => value(
-                    arg::<String>(args, "action")
-                        .and_then(|action| self.command(&action, arg(args, "turn")?)),
-                ),
-                "copy_result" => value(arg(args, "turn").and_then(|turn| self.copy_result(turn))),
-                "copy_text" => value(arg(args, "text").and_then(|text| self.shell.copy(text))),
-                "shortcut_edit" => value(arg(args, "paused").map(|on| self.pause_shortcuts(on))),
-                "health" => value(
-                    arg(args, "prompt")
-                        .and_then(|prompt| self.health(prompt, arg(args, "reconnect")?)),
-                ),
-                "weights" => value(Ok(self.core.models.list())),
-                "remove_record" => value(arg::<String>(args, "id").and_then(|id| self.remove(&id))),
-                "open_link" => {
-                    value(arg::<String>(args, "url").and_then(|url| system::open_link(self, &url)))
-                }
-                "reveal_file_in_folder" => value(
-                    arg::<std::path::PathBuf>(args, "filePath")
-                        .and_then(|path| self.shell.reveal(&path)),
-                ),
-                "read_words" => value(arg(args, "path").and_then(system::read_words)),
-                "write_words" => value(
-                    arg(args, "path")
-                        .and_then(|path| system::write_words(path, arg(args, "text")?)),
-                ),
-                "library" => Ok(system::content().clone()),
-                "catalog" => Ok(system::catalog()),
-                "active_model" => value(services::active_model(self)),
-                "webdav_progress" => value(Ok(webdav::current(self))),
-                _ => return None,
-            })
-        };
-        run()
+        Some(match name {
+            "preferences" => value(self.preferences()),
+            "configure" => value(arg(args, "patch").and_then(|patch| self.configure(patch))),
+            "session" => value(Ok(self.session())),
+            "command" => value(
+                arg::<String>(args, "action")
+                    .and_then(|action| self.command(&action, arg(args, "turn")?)),
+            ),
+            "copy_result" => value(arg(args, "turn").and_then(|turn| self.copy_result(turn))),
+            "copy_text" => value(arg(args, "text").and_then(|text| self.shell.copy(text))),
+            "shortcut_edit" => value(arg(args, "paused").map(|on| self.pause_shortcuts(on))),
+            "health" => value(self.health()),
+            "interface_error" => {
+                reports::log(self, "error", "interface_error");
+                Ok(Value::Null)
+            }
+            "weights" => value(Ok(self.core.models.list())),
+            "remove_record" => value(arg::<String>(args, "id").and_then(|id| self.remove(&id))),
+            "open_link" => {
+                value(arg::<String>(args, "url").and_then(|url| system::open_link(self, &url)))
+            }
+            "reveal_file_in_folder" => value(
+                arg::<std::path::PathBuf>(args, "filePath")
+                    .and_then(|path| self.shell.reveal(&path)),
+            ),
+            "read_words" => value(arg(args, "path").and_then(system::read_words)),
+            "write_words" => value(
+                arg(args, "path").and_then(|path| system::write_words(path, arg(args, "text")?)),
+            ),
+            "library" => Ok(system::content().clone()),
+            "catalog" => Ok(system::catalog()),
+            "active_model" => value(services::active_model(self)),
+            "search_options" => {
+                value(arg(args, "profileId").and_then(|id| services::search_options(self, id)))
+            }
+            "webdav_progress" => value(Ok(webdav::current(self))),
+            _ => return None,
+        })
     }
 
     async fn slow(&self, name: &str, args: Value) -> Reply {
@@ -101,15 +102,9 @@ impl App {
                 )
                 .await,
             ),
-            "test_search" => value(
-                services::test_search(
-                    self,
-                    arg(a, "key")?,
-                    arg(a, "profileId")?,
-                    arg(a, "preview")?,
-                )
-                .await,
-            ),
+            "test_search" => {
+                value(services::test_search(self, arg(a, "key")?, arg(a, "profileId")?).await)
+            }
             "query_history" => value(
                 records::query_history(
                     self,
@@ -157,12 +152,26 @@ impl App {
     }
 }
 
+/// Without an answer to a crashed request, the page would wait forever. What
+/// the crash says can hold dictated words, so it stays out.
+async fn outcome(work: tokio::task::JoinHandle<Reply>) -> Reply {
+    work.await
+        .unwrap_or_else(|_| Err("Offhand could not finish this. Please try again.".into()))
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     tasks::spawn_blocking(work)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_crashed_request_is_answered() {
+    let work = tasks::spawn(async { panic!("dictated words") });
+    let reply = tasks::runtime().block_on(outcome(work));
+    assert!(!reply.unwrap_err().contains("dictated"));
 }
 
 #[test]

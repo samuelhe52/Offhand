@@ -14,14 +14,6 @@ import 'forms.dart';
 import 'languages.dart';
 import 'services.dart';
 
-String _serviceLabel(Desktop desktop, Json service) {
-  final offer = desktop
-      .offers(ServiceKind.ai)
-      .where((row) => row['id'] == service['provider'])
-      .firstOrNull;
-  return '${offer?['name'] ?? service['provider']} · ${service['model']}';
-}
-
 /// The service chosen for `translate` or `ask`, if it still exists.
 Json? _chosen(Desktop desktop, String action) => desktop
     .services(ServiceKind.ai)
@@ -55,7 +47,7 @@ class VoiceActionRow extends StatelessWidget {
         if (action == 'translate') languageName(desktop, _target(desktop)),
         service == null
             ? _usualService(desktop, action)
-            : _serviceLabel(desktop, service),
+            : desktop.nameOf(ServiceKind.ai, service),
       ].join(' · '),
       trailing: const GlyphIcon(Glyphs.chevronForward),
       onTap: () => showFormSheet<void>(
@@ -101,7 +93,7 @@ class _VoiceAction extends StatelessWidget {
               options: [
                 ('', _usualService(desktop, action)),
                 for (final row in desktop.services(ServiceKind.ai))
-                  (row['id']! as String, _serviceLabel(desktop, row)),
+                  (row['id']! as String, desktop.nameOf(ServiceKind.ai, row)),
               ],
               value: service?['id'] as String? ?? '',
               onChanged: (id) => desktop.save({name: id}),
@@ -230,17 +222,12 @@ class _WebSearchState extends State<_WebSearch> {
     super.dispose();
   }
 
-  Future<Object?> _ask({required String key, required bool preview}) =>
-      _desktop.core.call('test_search', {
-        'key': key,
-        'profileId': _service,
-        'preview': preview,
-      });
-
   Future<void> _look(List<Object?> basis) async {
     _preview = null;
     try {
-      final preview = await _ask(key: '', preview: true) as Json?;
+      final preview = await _desktop.core.call('search_options', {
+        'profileId': _service,
+      }) as Json?;
       if (mounted && basis == _basis) setState(() => _preview = preview);
     } catch (failure) {
       if (mounted && basis == _basis) _desktop.error(failure);
@@ -269,7 +256,10 @@ class _WebSearchState extends State<_WebSearch> {
     var result = '';
     var failed = false;
     try {
-      final ms = await _ask(key: _key.text.trim(), preview: false);
+      final ms = await _desktop.core.call('test_search', {
+        'key': _key.text.trim(),
+        'profileId': _service,
+      });
       result = _desktop.t('Search works · $ms ms', '搜索正常 · $ms 毫秒');
     } catch (failure) {
       result = '$failure';

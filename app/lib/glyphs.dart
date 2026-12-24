@@ -362,15 +362,6 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
-  static const lock = Glyph([
-    GlyphBox(5, 10.5, 19, 20.8, 2.5),
-    GlyphPath('M8.5 10.5V7A3.5 3.5 0 0 1 15.5 7V10.5', role: GlyphRole.line),
-    GlyphPolyline([
-      GlyphVertex(12, 14.4),
-      GlyphVertex(12, 17),
-    ], role: GlyphRole.detail),
-  ]);
-
   static const power = Glyph([
     GlyphArc(
       12,

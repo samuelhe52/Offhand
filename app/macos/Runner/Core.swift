@@ -45,9 +45,17 @@ enum Core {
     // What the core asks of the Mac. These can be called from any thread.
     private static let shell = OhShell(
         present: { json in
-            guard let json, let state = try? JSONDecoder().decode(
-                PanelState.self, from: Data(bytes: json, count: strlen(json))) else { return }
-            DispatchQueue.main.async { PanelController.shared.present(state) }
+            guard let json else { return }
+            do {
+                let state = try JSONDecoder().decode(
+                    PanelState.self, from: Data(bytes: json, count: strlen(json)))
+                DispatchQueue.main.async { PanelController.shared.present(state) }
+            } catch let error as DecodingError {
+                // The panel would silently stop. The names of the fields say
+                // enough, and the values can be dictated words.
+                NSLog("The recording panel got a state it cannot read: %@", error.fields)
+                assertionFailure(error.fields)
+            } catch {}
         },
         localize: { chinese in
             DispatchQueue.main.async {
@@ -133,4 +141,15 @@ enum Strings {
     }
 
     static func t(_ english: String, _ chinese: String) -> String { self.chinese ? chinese : english }
+}
+
+private extension DecodingError {
+    var fields: String {
+        switch self {
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            context.codingPath.map(\.stringValue).joined(separator: ".")
+        case .keyNotFound(let key, _): key.stringValue
+        @unknown default: "?"
+        }
+    }
 }

@@ -7,6 +7,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import 'app_page.dart';
 import 'core.dart';
 import 'desktop.dart';
 import 'glyphs.dart';
@@ -31,75 +32,34 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting();
   final desktop = Desktop(NativeCore());
+  final show = FlutterError.onError;
+  FlutterError.onError = (details) {
+    show?.call(details);
+    desktop.broke();
+  };
+  PlatformDispatcher.instance.onError = (_, _) {
+    desktop.broke();
+    // The system prints it.
+    return false;
+  };
   await desktop.load();
   runApp(OffhandApp(desktop: desktop));
 }
 
-/// The pages, in the order of the sidebar.
-const _pages = [
-  (id: 'home', title: 'nav.home', glyph: AppGlyphs.dashboard, page: HomePage()),
-  (
-    id: 'history',
-    title: 'nav.history',
-    glyph: AppGlyphs.clock,
-    page: HistoryPage(),
-  ),
-  (
-    id: 'speech',
-    title: 'nav.voiceEngine',
-    glyph: AppGlyphs.mic,
-    page: SpeechPage(),
-  ),
-  (
-    id: 'hotwords',
-    title: 'nav.hotwords',
-    glyph: AppGlyphs.book,
-    page: HotwordsPage(),
-  ),
-  (
-    id: 'cleanup',
-    title: 'nav.aiInstructions',
-    glyph: AppGlyphs.sparkle,
-    page: CleanupPage(),
-  ),
-  (
-    id: 'providers',
-    title: 'nav.aiService',
-    glyph: AppGlyphs.bolt,
-    page: ProvidersPage(),
-  ),
-  (
-    id: 'general',
-    title: 'settingsNav.general',
-    glyph: AppGlyphs.settings,
-    page: GeneralPage(),
-  ),
-  (
-    id: 'appearance',
-    title: 'settingsNav.appearance',
-    glyph: AppGlyphs.appearance,
-    page: AppearancePage(),
-  ),
-  (
-    id: 'backup',
-    title: 'backup.title',
-    glyph: AppGlyphs.backupRestore,
-    page: BackupPage(),
-  ),
-  (
-    id: 'usage',
-    title: 'settingsNav.personalization',
-    glyph: AppGlyphs.chart,
-    page: UsagePage(),
-  ),
-  (
-    id: 'diagnostics',
-    title: 'settingsNav.diagnostics',
-    glyph: AppGlyphs.logs,
-    page: DiagnosticsPage(),
-  ),
-  (id: 'about', title: 'nav.about', glyph: AppGlyphs.info, page: AboutPage()),
-];
+Widget _contents(AppPage page) => switch (page) {
+  AppPage.home => const HomePage(),
+  AppPage.history => const HistoryPage(),
+  AppPage.speech => const SpeechPage(),
+  AppPage.hotwords => const HotwordsPage(),
+  AppPage.cleanup => const CleanupPage(),
+  AppPage.providers => const ProvidersPage(),
+  AppPage.general => const GeneralPage(),
+  AppPage.appearance => const AppearancePage(),
+  AppPage.backup => const BackupPage(),
+  AppPage.usage => const UsagePage(),
+  AppPage.diagnostics => const DiagnosticsPage(),
+  AppPage.about => const AboutPage(),
+};
 
 class OffhandApp extends StatelessWidget {
   const OffhandApp({super.key, required this.desktop});
@@ -154,19 +114,19 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   final _scrolled = ValueNotifier(false);
   late final AppLifecycleListener _lifecycle;
-  late final StreamSubscription<String> _menus;
+  late final StreamSubscription<AppPage> _menus;
   StreamSubscription<Notice>? _notices;
   late Desktop _desktop;
   ThemeMode? _mode;
   bool _expanded = true;
 
   /// Pages load what they show when first opened, and then keep their place.
-  final _opened = {'home'};
+  final _opened = {AppPage.home};
 
   @override
   void initState() {
     super.initState();
-    _menus = AppWindow.pages.listen((id) => _desktop.page.value = id);
+    _menus = AppWindow.pages.listen((page) => _desktop.page.value = page);
     unawaited(AppWindow.connect());
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_desktop.returned()),
@@ -215,9 +175,8 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  Widget _build(BuildContext context, Desktop desktop, String current) {
+  Widget _build(BuildContext context, Desktop desktop, AppPage current) {
     final colors = context.colorScheme;
-    final selected = _pages.indexWhere((page) => page.id == current);
     return Row(
       children: [
         // Half-transparent, so the system's blurred material shows through.
@@ -226,20 +185,20 @@ class _ShellState extends State<Shell> {
           shape: BorderDirectional(end: Divider.createBorderSide(context)),
           child: NavigationSidebar(
             destinations: [
-              for (final page in _pages)
+              for (final page in AppPage.values)
                 SidebarDestination(
                   glyph: page.glyph,
                   // The page's own title is longer than the sidebar is wide.
                   label: desktop.l(
-                    page.id == 'backup' ? 'nav.backup' : page.title,
+                    page == AppPage.backup ? 'nav.backup' : page.title,
                   ),
                 ),
             ],
-            selectedIndex: selected,
+            selectedIndex: current.index,
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
             windowControls: const Size(78, 28),
-            onSelected: (index) => desktop.page.value = _pages[index].id,
+            onSelected: (index) => desktop.page.value = AppPage.values[index],
           ),
         ),
         Expanded(
@@ -249,22 +208,22 @@ class _ShellState extends State<Shell> {
               listenable: _scrolled,
               loading: const _Never(),
               builder: (_) => AppBar(
-                title: Text(desktop.l(_pages[selected].title)),
+                title: Text(desktop.l(current.title)),
                 actions: [_CleanupToggle(desktop: desktop)],
               ),
             ),
             body: desktop.ready
                 ? IndexedStack(
-                    index: selected,
+                    index: current.index,
                     children: [
-                      for (final page in _pages)
+                      for (final page in AppPage.values)
                         // A hidden page must not animate or hold the focus.
                         TickerMode(
-                          enabled: page.id == current,
+                          enabled: page == current,
                           child: ExcludeFocus(
-                            excluding: page.id != current,
-                            child: _opened.contains(page.id)
-                                ? page.page
+                            excluding: page != current,
+                            child: _opened.contains(page)
+                                ? _contents(page)
                                 : const SizedBox.shrink(),
                           ),
                         ),

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
+import '../fields.dart';
 import 'dictation.dart';
 
 Future<void> editDictation(BuildContext context, Dictation dictation) =>
@@ -36,8 +37,10 @@ class _EditSheetState extends State<_EditSheet> {
 
   void _close() => Navigator.of(context).pop();
 
-  void _cancel() {
-    if (!_saving) _close();
+  Future<void> _cancel() async {
+    if (_saving) return;
+    if (_text.text != _before && !await confirmDiscard(context)) return;
+    if (mounted) _close();
   }
 
   Future<void> _save(Desktop desktop) async {

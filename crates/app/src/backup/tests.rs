@@ -473,6 +473,22 @@ fn one_shot_tickets_reject_changed_inputs_and_rollback_interruption() {
 }
 
 #[test]
+fn a_settings_backup_carries_the_colors_of_the_window() {
+    let f = Fixture::new();
+    let mut data: Value = serde_json::from_str(SETTINGS).unwrap();
+    data["appSettings"]["accentColor"] = json!("#e0457b");
+    data["appSettings"]["colorStyle"] = json!("soft");
+    f.apply(&f.preview(&f.json(&data.to_string())));
+    let prefs = f.db.prefs().unwrap();
+    assert_eq!(prefs.text("accentColor", ""), "#e0457b");
+    assert_eq!(prefs.text("colorStyle", ""), "soft");
+    // The window could not open with a color it cannot read.
+    data["appSettings"]["accentColor"] = json!("pink");
+    let path = f.json(&data.to_string());
+    assert!(stage(&f.vault, &f.db, &path, None).is_err());
+}
+
+#[test]
 fn a_refused_login_item_does_not_stop_the_restore() {
     let f = Fixture::new();
     let mut data: Value = serde_json::from_str(SETTINGS).unwrap();

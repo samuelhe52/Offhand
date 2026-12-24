@@ -119,7 +119,7 @@ impl Report {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
         {
-            return Err("ZIP extension required".into());
+            return Err("zip_required".into());
         }
         let p = self.app.core.store.prefs()?;
         let view = journal::snapshot(
