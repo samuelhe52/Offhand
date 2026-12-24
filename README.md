@@ -97,7 +97,7 @@ Rust does the recording, recognition and typing. The interface is Svelte, in a [
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 
-GitHub runs the tests on macOS and Windows for every pull request and builds the Windows installer.
+GitHub runs the tests on macOS and Windows for every pull request, and builds the Windows installer after each merge.
 
 [Design records](docs-ai/README.md) explain why things work the way they do.
 

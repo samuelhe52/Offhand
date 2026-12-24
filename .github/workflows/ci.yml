@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore: ['**.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -11,7 +12,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Runs on main save the build cache that pull requests use, so let them finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -45,6 +47,8 @@ jobs:
 
   installer:
     name: Build the Windows installer
+    # The release build is slow, and the tests already compile the app on Windows.
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
