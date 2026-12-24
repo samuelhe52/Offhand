@@ -475,7 +475,8 @@ class _Choice<T> extends StatelessWidget {
       onTap: onTap,
       padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
       child: SwapText(
-        text,
+        // What is missing is written for the end of a line.
+        problem ? toBeginningOfSentenceCase(text) : text,
         maxLines: 1,
         style: AppTextStyle.subheadline
             .of(context, emphasized: true)

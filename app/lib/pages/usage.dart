@@ -115,12 +115,13 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
             padding: const EdgeInsets.only(bottom: 12),
             child: FigureCard(child: _Words(shown.range, shown.figures, all)),
           ),
-          FigureCard(
-            key: const ValueKey('saved'),
-            // The menu brings its own space.
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: _Saved(all),
-          ),
+          if (all.words > 0)
+            FigureCard(
+              key: const ValueKey('saved'),
+              // The menu brings its own space.
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: _Saved(all),
+            ),
           for (final (title, kind) in const [
             ('appUsage', 'apps'),
             ('promptPreset', 'presets'),
