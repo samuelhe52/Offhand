@@ -30,7 +30,7 @@ class FakeCore implements Core {
   /// The next request with this name fails with this text.
   final failures = <String, String>{};
 
-  /// What a new profile answers, written by `make types`.
+  /// What a new profile answers, written by `make samples`.
   static final Json samples =
       jsonDecode(File('test/samples.json').readAsStringSync()) as Json;
 
