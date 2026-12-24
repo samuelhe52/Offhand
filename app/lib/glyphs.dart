@@ -519,4 +519,70 @@ abstract final class AppGlyphs {
       GlyphVertex(6.5, 19),
     ], role: GlyphRole.line),
   ]);
+
+  // From here on these are Offhand's own again.
+
+  static const star = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12.0, 3.4, 1.2),
+      GlyphVertex(14.65, 9.16, 0.8),
+      GlyphVertex(20.94, 9.9, 1.2),
+      GlyphVertex(16.28, 14.19, 0.8),
+      GlyphVertex(17.53, 20.4, 1.2),
+      GlyphVertex(12.0, 17.3, 0.8),
+      GlyphVertex(6.47, 20.4, 1.2),
+      GlyphVertex(7.72, 14.19, 0.8),
+      GlyphVertex(3.06, 9.9, 1.2),
+      GlyphVertex(9.35, 9.16, 0.8),
+    ], closed: true),
+  ]);
+
+  static const play = Glyph([
+    GlyphPolyline([
+      GlyphVertex(7.5, 4.4, 1.6),
+      GlyphVertex(20, 12, 1.6),
+      GlyphVertex(7.5, 19.6, 1.6),
+    ], closed: true),
+  ]);
+
+  static const pause = Glyph([
+    GlyphBox(6, 4.8, 9.8, 19.2, 1.4),
+    GlyphBox(14.2, 4.8, 18, 19.2, 1.4),
+  ]);
+
+  static const pencil = Glyph([
+    GlyphPolyline([
+      GlyphVertex(4, 20, 0.6),
+      GlyphVertex(5, 15.4, 0.8),
+      GlyphVertex(16, 4.4, 1.4),
+      GlyphVertex(19.6, 8, 1.4),
+      GlyphVertex(8.6, 19, 0.8),
+    ], closed: true),
+    GlyphPolyline([
+      GlyphVertex(13.2, 7.2),
+      GlyphVertex(16.8, 10.8),
+    ], role: GlyphRole.detail),
+  ]);
+
+  static const trash = Glyph([
+    GlyphPolyline([
+      GlyphVertex(5.8, 7),
+      GlyphVertex(18.2, 7),
+      GlyphVertex(17.2, 20.5, 2.2),
+      GlyphVertex(6.8, 20.5, 2.2),
+    ], closed: true),
+    GlyphPath(
+      'M3.8 7 H20.2 M9 7 V5 A1.5 1.5 0 0 1 10.5 3.5 H13.5 A1.5 1.5 0 0 1 15 5 '
+      'V7',
+      role: GlyphRole.line,
+    ),
+    GlyphPath('M10 11 V16.5 M14 11 V16.5', role: GlyphRole.detail),
+  ]);
+
+  static const download = Glyph([
+    GlyphPath(
+      'M12 4 V15 M7.4 10.6 L12 15.2 L16.6 10.6 M4.5 19.8 H19.5',
+      role: GlyphRole.line,
+    ),
+  ]);
 }
