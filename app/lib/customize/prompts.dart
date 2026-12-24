@@ -33,7 +33,7 @@ class Style {
 /// The language of our own prompts, `en` or `zh-CN`. Each language keeps its
 /// own changes.
 String promptLanguage(Prefs prefs) =>
-    _language(prefs.json['ai.builtinPromptLanguage']);
+    _language(prefs.text('ai.builtinPromptLanguage'));
 
 /// Before there were two languages, every saved prompt was Chinese.
 String _language(Object? saved) => saved == 'en' ? 'en' : 'zh-CN';
@@ -179,7 +179,6 @@ extension Prompts on Desktop {
   /// since the list was saved come last.
   List<Json> get appRules {
     final missing = {for (final rule in _ourRules) rule['id']: rule};
-    if (prefs.json['appPromptRules'] == null) return _ourRules;
     final seen = <Object?>{null, ''};
     return [
       for (final rule in prefs.list('appPromptRules'))
@@ -259,5 +258,4 @@ Json _completed(Json rule, Json? ours) => {
 
 /// The shortcut that chooses each style.
 Map<String, String> styleShortcuts(Prefs prefs) =>
-    (prefs.json['presetShortcuts'] as Json?)?.cast<String, String>() ??
-    const {};
+    prefs.map('presetShortcuts').cast<String, String>();

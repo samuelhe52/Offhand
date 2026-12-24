@@ -199,7 +199,7 @@ fn a_0_3_0_backup_brings_its_edited_styles_and_the_rules_that_use_them() {
     ]);
     f.apply(&f.preview(&f.json(&data.to_string())));
     let p = f.db.prefs().unwrap();
-    assert_eq!(p.text("activePresetId", ""), "casual-en");
+    assert_eq!(p.text("activePresetId"), "casual-en");
     assert_eq!(p.extra["promptPresets"][0]["systemPrompt"], "my words");
     assert_eq!(p.extra["promptPresets"][1]["id"], "casual-zh");
     assert_eq!(p.extra["appPromptRules"][0]["presetId"], "light");
@@ -252,7 +252,7 @@ fn selection_edit_prompt_round_trips_through_settings_and_archive() {
     let mut settings_file: Value = serde_json::from_str(SETTINGS).unwrap();
     settings_file["appSettings"][key] = json!(prompt);
     source.apply(&source.preview(&source.json(&settings_file.to_string())));
-    assert_eq!(source.db.prefs().unwrap().text(key, ""), prompt);
+    assert_eq!(source.db.prefs().unwrap().text(key), prompt);
 
     let settings = source.path("out.json");
     export::local(
@@ -268,12 +268,12 @@ fn selection_edit_prompt_round_trips_through_settings_and_archive() {
     for path in [settings, zip] {
         let destination = Fixture::new();
         destination.apply(&destination.preview(&path));
-        assert_eq!(destination.db.prefs().unwrap().text(key, ""), prompt);
+        assert_eq!(destination.db.prefs().unwrap().text(key), prompt);
     }
     settings_file["appSettings"][key] = json!(false);
     let invalid = source.json(&settings_file.to_string());
     assert!(stage(&source.vault, &source.db, &invalid, None).is_err());
-    assert_eq!(source.db.prefs().unwrap().text(key, ""), prompt);
+    assert_eq!(source.db.prefs().unwrap().text(key), prompt);
 }
 
 #[test]
@@ -480,8 +480,8 @@ fn a_settings_backup_carries_the_colors_of_the_window() {
     data["appSettings"]["colorStyle"] = json!("soft");
     f.apply(&f.preview(&f.json(&data.to_string())));
     let prefs = f.db.prefs().unwrap();
-    assert_eq!(prefs.text("accentColor", ""), "#e0457b");
-    assert_eq!(prefs.text("colorStyle", ""), "soft");
+    assert_eq!(prefs.text("accentColor"), "#e0457b");
+    assert_eq!(prefs.text("colorStyle"), "soft");
     // The window could not open with a color it cannot read.
     data["appSettings"]["accentColor"] = json!("pink");
     let path = f.json(&data.to_string());

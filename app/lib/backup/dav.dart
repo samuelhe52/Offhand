@@ -14,8 +14,8 @@ class DavSettings {
       username = prefs.text('webdav.username'),
       history = prefs.flag('webdav.includeHistory'),
       audio = prefs.flag('webdav.includeAudio'),
-      hours = prefs.number('webdav.intervalHours', 24),
-      keep = prefs.number('webdav.keepCount', 5) {
+      hours = prefs.number('webdav.intervalHours'),
+      keep = prefs.number('webdav.keepCount') {
     final folder = prefs.text('webdav.confirmedFolder');
     if (hasPassword(prefs) &&
         folder == destination &&

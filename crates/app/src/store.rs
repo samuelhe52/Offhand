@@ -435,7 +435,7 @@ mod tests {
             "the server did the cleanup, not a provider"
         );
         assert_eq!(prefs.theme, "dark");
-        assert_eq!(prefs.text("activePresetId", ""), "light");
+        assert_eq!(prefs.text("activePresetId"), "light");
         assert!(!prefs.extra.keys().any(|key| key.starts_with("server.")));
         assert!(db.get::<Value>("device").unwrap().is_null());
         assert!(db.recording(&item.id).is_ok());

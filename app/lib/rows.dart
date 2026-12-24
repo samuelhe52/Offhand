@@ -124,7 +124,6 @@ class PrefToggle extends StatelessWidget {
     this.glyph,
     required this.title,
     this.subtitle,
-    this.or = false,
     this.enabled = true,
   });
 
@@ -133,8 +132,6 @@ class PrefToggle extends StatelessWidget {
   final String title;
   final String? subtitle;
 
-  /// What an unset setting means.
-  final bool or;
   final bool enabled;
 
   @override
@@ -144,7 +141,7 @@ class PrefToggle extends StatelessWidget {
       glyph: glyph,
       title: title,
       subtitle: subtitle,
-      value: desktop.prefs.flag(name, or: or),
+      value: desktop.prefs.flag(name),
       onChanged: enabled ? (on) => desktop.save({name: on}) : null,
     );
   }

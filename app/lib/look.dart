@@ -9,15 +9,18 @@ class Look {
   const Look(this.mode, this.accent, this.style);
 
   factory Look.of(Prefs prefs) {
-    final theme = prefs.text('theme', 'system');
+    // Before the settings have arrived, or if they never do.
+    if (prefs.json.isEmpty) {
+      return Look(ThemeMode.system, parseHex(blue), ColorStyle.vivid);
+    }
+    final theme = prefs.text('theme');
     return Look(
       switch (theme) {
         'light' || 'claude' => ThemeMode.light,
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       },
-      // The old interface had a warm theme instead of accent colors.
-      parseHex(prefs.text('accentColor', theme == 'claude' ? warm : blue)),
+      parseHex(prefs.text('accentColor')),
       ColorStyle.values.asNameMap()[prefs.text('colorStyle')] ??
           ColorStyle.vivid,
     );

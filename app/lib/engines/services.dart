@@ -85,7 +85,7 @@ extension Services on Desktop {
       (catalog[kind.name] as List?)?.cast<Json>() ?? const [];
 
   /// How the last test of each service went, by its id.
-  Json get checks => prefs.json['serviceChecks'] as Json? ?? const {};
+  Json get checks => prefs.map('serviceChecks');
 
   String providerName(ServiceKind kind, String id) => switch (kind) {
     ServiceKind.asr => l('asrProvider.${_providerKeys[id] ?? id}'),
@@ -155,7 +155,7 @@ extension Services on Desktop {
   };
 
   String titleOf(ServiceKind kind, Json service) {
-    final Prefs row = Prefs(service);
+    final row = Fields(service);
     if (kind == ServiceKind.ai) {
       return row.text('model', l('aiProvider.noModel'));
     }
@@ -171,7 +171,7 @@ extension Services on Desktop {
       '${titleOf(kind, service)} · ${subtitleOf(kind, service)}';
 
   String subtitleOf(ServiceKind kind, Json service) {
-    final row = Prefs(service);
+    final row = Fields(service);
     final String label;
     var address = origin(row.text('apiUrl'));
     if (kind == ServiceKind.asr) {

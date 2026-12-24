@@ -158,7 +158,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
   bool get _sameDestination {
     final source = _source;
     if (source == null || source['provider'] != _provider) return false;
-    final row = Prefs(source);
+    final row = Fields(source);
     if (!_asr) {
       return origin(row.text('apiUrl', _usualAddress)) == origin(_address);
     }
@@ -187,7 +187,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
           ? null
           : _desktop
                 .services(_kind)
-                .where((row) => row['id'] == _desktop.prefs.json[_kind.active])
+                .where((row) => row['id'] == _desktop.prefs.text(_kind.active))
                 .firstOrNull?['provider'];
       _fill(_defaults(provider as String? ?? _providers.first, newId()));
       _reused = _draft['apiKeyRef'] != null;
@@ -246,7 +246,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
               row['id'] != id &&
               (!_asr ||
                   provider != 'openai_compat' &&
-                      Prefs(row).text('apiUrl').isEmpty),
+                      Fields(row).text('apiUrl').isEmpty),
         )
         .lastOrNull;
     final offer = _asr

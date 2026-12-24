@@ -78,7 +78,7 @@ class _ServiceSectionState extends State<ServiceSection> {
       ];
       return {
         _kind.list: rest,
-        if (_desktop.prefs.json[_kind.active] == id)
+        if (_desktop.prefs.text(_kind.active) == id)
           _kind.active: rest.firstOrNull?['id'] ?? '',
         'serviceChecks': _without(id),
       };
@@ -215,7 +215,7 @@ class _ServiceSectionState extends State<ServiceSection> {
     final at = DateTime.now().millisecondsSinceEpoch;
     _Result result;
     try {
-      final reply = Prefs(
+      final reply = Fields(
         await desktop.core.call('test_service', {
           'kind': _kind.name,
           'profileId': service['id'],
@@ -225,7 +225,7 @@ class _ServiceSectionState extends State<ServiceSection> {
       if (!_ai && reply.text('text').trim().isEmpty) {
         throw CoreError(_l('msg.emptyText'));
       }
-      final ms = reply.number('elapsedMs', 0);
+      final ms = reply.number('elapsedMs');
       final grade = desktop.grade(ms, audio);
       final time = {'latency': latency(ms), 'grade': grade.label};
       final tested = '${reply.text('model')} · ${reply.text('route')}';
@@ -309,9 +309,9 @@ class _ServiceSectionState extends State<ServiceSection> {
         tone: Tone.plain,
       );
     }
-    final check = Prefs(json);
+    final check = Fields(json);
     final ok = check.flag('ok');
-    final at = check.number('at', 0);
+    final at = check.number('at');
     final when = _desktop.dateAndTime(at);
     final reason = check.text('reason', l('common.unknownReason'));
     final ms = json['latencyMs'] as num?;
@@ -405,7 +405,7 @@ class _ServiceSectionState extends State<ServiceSection> {
     final Desktop(:l) = _desktop;
     final id = service['id'];
     final title = _desktop.titleOf(_kind, service);
-    final active = _desktop.prefs.json[_kind.active] == id;
+    final active = _desktop.prefs.text(_kind.active) == id;
     final status = _status(service);
     final colors = context.colorScheme;
     final (color, ink) = switch (status.tone) {

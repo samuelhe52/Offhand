@@ -3,6 +3,7 @@ use super::{
     selected::{string, words},
     Preferences, INVALID,
 };
+use crate::preferences::DEFAULTS;
 use crate::styles::{self, BUILTIN};
 use offhand_routes::{catalog, writing, AiProfile, Profile};
 use serde_json::{json, Map, Value};
@@ -96,6 +97,9 @@ const PORTABLE: &[(&str, Kind)] = &[
     ("builtinSetWords", Kind::WordLists),
     ("builtinSetExtraWords", Kind::WordLists),
 ];
+
+/// The file keeps styles and app rules beside the settings that refer to them.
+const BESIDE: [&str; 2] = ["promptPresets", "appPromptRules"];
 
 fn portable(key: &str) -> Option<Kind> {
     PORTABLE
@@ -412,16 +416,14 @@ pub(super) fn restore(
 ) -> Result<Preferences, String> {
     let mut merged = serde_json::to_value(old).map_err(message)?;
     let destination = merged.as_object_mut().unwrap();
-    // The file keeps styles and app rules beside the settings that refer to them.
-    let beside = ["promptPresets", "appPromptRules"];
     if let Some(Value::Object(mut settings)) = data.get_mut("appSettings").map(Value::take) {
-        for key in beside {
+        for key in BESIDE {
             if let Some(rows) = data.get_mut(key) {
                 settings.insert(key.into(), rows.take());
             }
         }
         styles::upgrade(&mut settings);
-        for key in beside {
+        for key in BESIDE {
             if let Some(rows) = settings.remove(key) {
                 data[key] = rows;
             }
@@ -444,7 +446,7 @@ pub(super) fn restore(
         }
         destination.extend(changes);
     }
-    for key in beside {
+    for key in BESIDE {
         if let Some(array) = data.get_mut(key) {
             validate_rows(key, array)?;
             sections.push(json!({"kind":key,"total":array.as_array().unwrap().len()}));
@@ -461,7 +463,7 @@ pub(super) fn export(p: Preferences) -> Result<Value, String> {
     let rules = s.remove("appPromptRules").unwrap_or_else(|| json!([]));
     s.retain(|key, _| portable(key).is_some());
     s.entry("textReplacements")
-        .or_insert_with(crate::text::default_replacements);
+        .or_insert_with(|| DEFAULTS["textReplacements"].clone());
     Ok(json!({"appSettings":settings, "promptPresets":presets, "appPromptRules":rules}))
 }
 
@@ -476,44 +478,28 @@ fn every_portable_setting_has_a_checked_type() {
     }
 }
 
-/// The settings that belong to one computer, or that only say whether a secret
-/// is saved.
+/// The settings that belong to one computer. All of WebDAV does, too.
 #[cfg(test)]
 const LEFT_OUT: &[&str] = &[
-    "ask.hasSearchApiKey",
     "localAsr.gpuDevice",
     "onboardingComplete",
     "selectedMic",
-    "webdav.hasPassword",
+    "serviceChecks",
 ];
 
 #[test]
 fn every_setting_is_backed_up_or_left_out_on_purpose() {
-    fn sources(dir: &std::path::Path, text: &mut String) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                sources(&path, text);
-            } else {
-                text.push_str(&std::fs::read_to_string(path).unwrap());
-            }
-        }
-    }
-    let mut pages = String::new();
-    let lib = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/lib");
-    sources(lib.as_ref(), &mut pages);
-    let saved = regex::Regex::new(r"(?:save\(\{|PrefToggle\(\s*)'([^'$]+)'").unwrap();
-    let mut names: HashSet<String> = saved
-        .captures_iter(&pages)
-        .map(|found| found[1].to_owned())
-        .collect();
-    assert!(names.len() > 20, "the pages save settings another way now");
-    let known = serde_json::to_value(Preferences::default()).unwrap();
-    names.extend(known.as_object().unwrap().keys().cloned());
-    for name in names {
+    let fields = serde_json::to_value(Preferences::default()).unwrap();
+    for name in DEFAULTS.keys().chain(fields.as_object().unwrap().keys()) {
+        let kept = portable(name).is_some() || BESIDE.contains(&name.as_str());
+        let left_out = LEFT_OUT.contains(&name.as_str()) || name.starts_with("webdav.");
         assert!(
-            portable(&name).is_some() != LEFT_OUT.contains(&name.as_str()),
+            kept != left_out,
             "{name} is missing from PORTABLE and LEFT_OUT, or is in both"
         );
+    }
+    for (name, _) in PORTABLE {
+        let known = DEFAULTS.contains_key(*name) || fields.get(name).is_some();
+        assert!(known, "{name} is not a setting");
     }
 }

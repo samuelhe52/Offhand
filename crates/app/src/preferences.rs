@@ -1,8 +1,87 @@
+use std::{mem::discriminant, sync::LazyLock};
+
 use offhand_keys::Binding;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
-use crate::models::weight;
+use crate::{credentials, models::weight, store::message, styles, text::default_replacements};
+
+/// Every setting that is not a field of `Preferences`, with its value until the
+/// person changes it. The interface gets these with the settings, so no other
+/// code names a default.
+pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+    let Value::Object(settings) = json!({
+        "accentColor": "#0a84ff",
+        "colorStyle": "vivid",
+        "logRetentionDays": 30,
+
+        "overlayWaveTheme": "black-rainbow",
+        "overlayWaveCustom": {"mode": "gradient", "from": "#a78bfa", "to": "#f472b6"},
+        "overlayWidth": "short",
+        "overlayShowDuration": true,
+        "streamingDisplayEnabled": false,
+
+        "cloudAsr.profiles": [],
+        "cloudAsr.activeProfileId": "",
+        "cloudAsr.language": "auto",
+        "cloudAi.profiles": [],
+        "cloudAi.activeProfileId": "",
+        // How the last test of each service went.
+        "serviceChecks": {},
+
+        // An empty prompt means the built-in one, and an empty service the one
+        // in use for AI cleanup.
+        "translate.targetLanguage": "en",
+        "translate.prompt": "",
+        "translate.aiProfileId": "",
+        "ask.prompt": "",
+        "ask.aiProfileId": "",
+        "ask.searchMode": "auto",
+        "ask.searchApiKey": "",
+        "ask.useSelection": false,
+        "contextSelectionEditPrompt": "",
+        "contextSelectionAiProfileId": "",
+
+        "ai.builtinPromptLanguage": "zh-CN",
+        "aiPromptAppend": "",
+        "injectHotwordsToPrompt": false,
+        "activePresetId": styles::DEFAULT,
+        "promptPresets": [],
+        "presetShortcuts": {},
+        // The built-in rules are off until the person saves them.
+        "appPromptRules": [],
+
+        "textPostProcess": {
+            "autoSegment": true,
+            "normalizeNumbers": true,
+            "stripTrailingPunctuation": false,
+            "punctuationToSpace": false,
+        },
+        "textReplacements": default_replacements(),
+        "customHotwordThemes": [],
+        "customThemeActive": {},
+        "builtinSetActive": {},
+        "builtinSetWords": {},
+        "builtinSetExtraWords": {},
+
+        "webdav.url": "",
+        "webdav.username": "",
+        "webdav.password": "",
+        "webdav.confirmedFolder": "",
+        "webdav.confirmedUser": "",
+        "webdav.enabled": false,
+        "webdav.includeHistory": false,
+        "webdav.includeAudio": false,
+        "webdav.intervalHours": 24,
+        "webdav.keepCount": 5,
+        "webdav.lastAttemptAt": 0,
+        "webdav.lastBackupAt": 0,
+        "webdav.lastResult": null,
+    }) else {
+        unreachable!()
+    };
+    settings
+});
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -97,26 +176,78 @@ fn effective_settings_expose_existing_replacements_but_respect_an_empty_list() {
     let prefs: Preferences = serde_json::from_str("{}").unwrap();
     assert_eq!(
         prefs.visible().extra["textReplacements"],
-        crate::text::default_replacements()
+        default_replacements()
     );
     let opted_out: Preferences = serde_json::from_str(r#"{"textReplacements":[]}"#).unwrap();
+    assert_eq!(opted_out.visible().extra["textReplacements"], json!([]));
+}
+
+#[test]
+fn a_setting_has_its_default_until_it_is_saved() {
+    let saved = |settings: Value| serde_json::from_value::<Preferences>(settings).unwrap();
+    let shown = |settings: Value| serde_json::to_value(saved(settings).visible()).unwrap();
+    let new = shown(json!({}));
+    for (key, default) in DEFAULTS.iter() {
+        let secret = matches!(key.as_str(), "webdav.password" | "ask.searchApiKey");
+        assert_eq!(new.get(key), (!secret).then_some(default), "{key}");
+    }
+    // Neither an empty text nor a value of another type is a choice.
+    let odd = saved(json!({"overlayWidth":"","logRetentionDays":"7","overlayShowDuration":null}));
+    assert_eq!(odd.text("overlayWidth"), "short");
+    assert_eq!(odd.number("logRetentionDays"), 30);
+    assert!(odd.flag("overlayShowDuration"));
+    let part = shown(json!({"textPostProcess":{"autoSegment":false}}));
+    assert_eq!(part["textPostProcess"]["autoSegment"], false);
+    assert_eq!(part["textPostProcess"]["normalizeNumbers"], true);
+    let warm = shown(json!({"theme":"claude"}));
+    assert_eq!(warm["accentColor"], "#bd4c0a");
+    let chosen = shown(json!({"theme":"claude","accentColor":"#e0457b"}));
+    assert_eq!(chosen["accentColor"], "#e0457b");
+}
+
+#[test]
+fn only_known_settings_can_be_saved() {
+    let change = |patch: Value| Preferences::default().with(patch.as_object().unwrap().clone());
+    let next = change(json!({"theme":"dark","overlayWidth":"long"})).unwrap();
     assert_eq!(
-        opted_out.visible().extra["textReplacements"],
-        serde_json::json!([])
+        (next.theme.as_str(), next.text("overlayWidth")),
+        ("dark", "long")
     );
+    assert!(change(json!({"overlayWith":"long"})).is_err());
 }
 
 impl Preferences {
+    /// These settings with the ones in `patch` changed. Kept without a check, a
+    /// misspelled one would never be read again.
+    pub fn with(&self, patch: Map<String, Value>) -> Result<Self, String> {
+        let mut all = serde_json::to_value(self).map_err(message)?;
+        let settings = all.as_object_mut().unwrap();
+        let known = |key: &String| DEFAULTS.contains_key(key) || settings.contains_key(key);
+        if let Some(key) = patch.keys().find(|key| !known(key)) {
+            return Err(format!("Unknown setting: {key}"));
+        }
+        settings.extend(patch);
+        serde_json::from_value(all).map_err(message)
+    }
+
+    /// What the interface sees: every setting, and no secret.
     pub fn visible(mut self) -> Self {
-        crate::credentials::redact(&mut self);
-        self.extra
-            .entry("textReplacements")
-            .or_insert_with(crate::text::default_replacements);
-        self.extra
-            .entry("overlayShowDuration")
-            .or_insert(Value::Bool(true));
+        // The old interface had a warm theme instead of accent colors.
+        if self.theme == "claude" {
+            self.extra.entry("accentColor").or_insert("#bd4c0a".into());
+        }
+        for (key, default) in DEFAULTS.iter() {
+            let value = if default.is_object() {
+                Value::Object(self.parts(key))
+            } else {
+                self.value(key).clone()
+            };
+            self.extra.insert(key.clone(), value);
+        }
+        credentials::redact(&mut self);
         self
     }
+
     pub fn bindings(&self) -> Vec<Binding> {
         let base = [
             ("toggle", &self.shortcut_hands_free),
@@ -147,23 +278,40 @@ impl Preferences {
         base.chain(presets).collect()
     }
 
-    pub fn text<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
-        self.extra
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or(default)
+    /// One of `DEFAULTS`, unless the person saved another value of that type.
+    /// An empty text also means the default.
+    pub fn value(&self, key: &str) -> &Value {
+        let default = DEFAULTS.get(key);
+        debug_assert!(default.is_some(), "{key} is missing from DEFAULTS");
+        let default = default.unwrap_or(&Value::Null);
+        match self.extra.get(key) {
+            Some(saved)
+                if default.is_null()
+                    || discriminant(saved) == discriminant(default) && saved != "" =>
+            {
+                saved
+            }
+            _ => default,
+        }
+    }
+    /// A setting with named parts, each saved or by default.
+    pub fn parts(&self, key: &str) -> Map<String, Value> {
+        let defaults = DEFAULTS.get(key).and_then(Value::as_object);
+        let mut parts = defaults.cloned().unwrap_or_default();
+        parts.extend(self.value(key).as_object().cloned().unwrap_or_default());
+        parts
+    }
+    pub fn text(&self, key: &str) -> &str {
+        self.value(key).as_str().unwrap_or_default()
     }
     pub fn list(&self, key: &str) -> &[Value] {
-        self.extra
-            .get(key)
-            .and_then(Value::as_array)
-            .map_or(&[], Vec::as_slice)
+        self.value(key).as_array().map_or(&[], Vec::as_slice)
     }
-    pub fn flag(&self, key: &str, default: bool) -> bool {
-        self.extra
-            .get(key)
-            .and_then(Value::as_bool)
-            .unwrap_or(default)
+    pub fn flag(&self, key: &str) -> bool {
+        self.value(key).as_bool().unwrap_or_default()
+    }
+    pub fn number(&self, key: &str) -> i64 {
+        self.value(key).as_i64().unwrap_or_default()
     }
 
     pub fn validated_paste_method(&self) -> Option<&str> {

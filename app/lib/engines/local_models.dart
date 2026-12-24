@@ -123,7 +123,7 @@ class _LocalModelsState extends State<LocalModels> {
     _desktop = Desktop.of(context);
   }
 
-  String get _source => _desktop.prefs.text('localAsr.downloadSource', _mirror);
+  String get _source => _desktop.prefs.text('localAsr.downloadSource');
   String get _otherSource => _sources.firstWhere((source) => source != _source);
 
   Future<void> _download(Json model, String source) async {
@@ -154,7 +154,7 @@ class _LocalModelsState extends State<LocalModels> {
           'localAsr.language': 'auto',
         })) {
       if (action == 'unload' ||
-          desktop.prefs.json['localAsr.unloadIdleSeconds'] != 0) {
+          desktop.prefs['localAsr.unloadIdleSeconds'] != 0) {
         await desktop.model(action == 'unload' ? 'unload' : 'load', id);
       } else {
         await desktop.refreshHealth().catchError(desktop.error);
@@ -274,7 +274,7 @@ class _LocalModelsState extends State<LocalModels> {
         ? (l('local.select'), locked ? null : () => _load(model, 'select'))
         : loaded
         ? (t('Unload', '卸载内存'), locked ? null : () => _load(model, 'unload'))
-        : prefs.json['localAsr.unloadIdleSeconds'] != 0
+        : prefs['localAsr.unloadIdleSeconds'] != 0
         ? (t('Preload', '预加载'), locked ? null : () => _load(model, 'load'))
         : ('', null);
     return [

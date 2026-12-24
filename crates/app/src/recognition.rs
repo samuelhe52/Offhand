@@ -42,7 +42,7 @@ impl Session {
             cloud,
             events,
             live: None,
-            captions: p.flag("streamingDisplayEnabled", false),
+            captions: p.flag("streamingDisplayEnabled"),
         })
     }
     // Selection edits, Ask, translation and integrated speech models have

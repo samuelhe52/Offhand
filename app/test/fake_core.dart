@@ -68,6 +68,13 @@ class FakeCore implements Core {
   Iterable<Json> argsOf(String name) =>
       calls.where((call) => call.name == name).map((call) => call.args);
 
+  Json _configure(Json patch) {
+    for (final name in patch.keys) {
+      if (!prefs.containsKey(name)) throw ArgumentError('No setting is $name');
+    }
+    return {...prefs..addAll(patch)};
+  }
+
   @override
   Future<Object?> call(String name, [Json args = const {}]) async {
     if (!_commands.contains(name)) throw ArgumentError('No command is $name');
@@ -77,7 +84,7 @@ class FakeCore implements Core {
     return switch (name) {
       'library' || 'catalog' || 'weights' => samples[name],
       'preferences' => {...prefs},
-      'configure' => {...prefs..addAll(args['patch']! as Json)},
+      'configure' => _configure(args['patch']! as Json),
       'health' => {...health},
       'session' => <String, Object?>{'phase': 'idle', 'turn': 0},
       'devices' => [

@@ -215,7 +215,7 @@ class _ShellState extends State<Shell> {
               loading: const _Never(),
               builder: (_) => AppBar(
                 title: Text(desktop.l(current.title)),
-                actions: [_CleanupToggle(desktop: desktop)],
+                actions: [if (desktop.ready) _CleanupToggle(desktop: desktop)],
               ),
             ),
             body: desktop.ready

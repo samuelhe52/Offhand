@@ -50,7 +50,7 @@ class WavePreview extends StatelessWidget {
                 size: Size(palette.bars.length * 4.5 - 2, 20),
                 painter: _BarsPainter(palette.bars),
               ),
-              if (desktop.prefs.flag('overlayShowDuration', or: true)) ...[
+              if (desktop.prefs.flag('overlayShowDuration')) ...[
                 const SizedBox(width: 6),
                 Text(
                   '3s',

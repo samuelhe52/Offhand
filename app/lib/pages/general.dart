@@ -16,7 +16,7 @@ class GeneralPage extends StatelessWidget {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :health, :l, :t) = desktop;
     final mac = health.mac;
-    final paste = prefs.text('pasteMethod', 'standard');
+    final paste = prefs.text('pasteMethod');
     return SectionsView(
       children: [
         SettingSection(
@@ -31,7 +31,7 @@ class GeneralPage extends StatelessWidget {
                 ('zh-CN', l('language.zhCN')),
                 ('en', l('language.en')),
               ],
-              value: prefs.text('ui.language', 'system'),
+              value: prefs.text('ui.language'),
               onChanged: (language) => desktop.save({'ui.language': language}),
             ),
             PrefToggle(
@@ -298,7 +298,7 @@ class _Kept extends StatelessWidget {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :l, :t) = desktop;
     final history = prefs.flag('historyEnabled');
-    final days = prefs.number('audioRetentionDays', 30);
+    final days = prefs.number('audioRetentionDays');
     List<(int, String)> lengths(List<(int, String)> known, int current) => [
       for (final (days, label) in known) (days, l('settings.retention.$label')),
       if (!known.any((choice) => choice.$1 == current))
@@ -344,8 +344,8 @@ class _Kept extends StatelessWidget {
             (15, '15d'),
             (30, '1m'),
             (90, '3m'),
-          ], prefs.number('logRetentionDays', 30)),
-          value: prefs.number('logRetentionDays', 30),
+          ], prefs.number('logRetentionDays')),
+          value: prefs.number('logRetentionDays'),
           onChanged: (days) => desktop.save({'logRetentionDays': days}),
         ),
       ],

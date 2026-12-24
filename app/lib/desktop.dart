@@ -161,9 +161,9 @@ class Desktop extends ChangeNotifier {
       _adopt(await core.call('preferences') as Json);
 
   void _adopt(Json next) {
-    final language = prefs.text('ui.language');
+    final language = prefs.json['ui.language'];
     prefs = Prefs(next);
-    if (prefs.text('ui.language') != language) _translate();
+    if (next['ui.language'] != language) _translate();
     notifyListeners();
   }
 
@@ -263,7 +263,7 @@ class Desktop extends ChangeNotifier {
 
   Json? _active(String list, String chosen) => prefs
       .list(list)
-      .where((row) => row['id'] == prefs.json[chosen])
+      .where((row) => row['id'] == prefs.text(chosen))
       .firstOrNull;
 
   Future<void> devices() async {
@@ -325,16 +325,33 @@ class Notice {
 
 /// The saved settings, by the names in `crates/app/src/preferences.rs`.
 extension type const Prefs(Json json) {
-  bool flag(String key, {bool or = false}) => json[key] as bool? ?? or;
+  bool flag(String name) => this[name] as bool? ?? false;
+  String text(String name) => this[name] as String? ?? '';
+  int number(String name) => (this[name] as num?)?.toInt() ?? 0;
+  List<Json> list(String name) =>
+      (this[name] as List?)?.cast<Json>() ?? const [];
 
-  String text(String key, [String or = '']) {
-    final value = json[key];
+  /// A setting with named parts.
+  Json map(String name) => this[name] as Json? ?? const {};
+
+  /// The core sends every setting, with its default from `preferences.rs`
+  /// until it is saved. So one that is missing here is misspelled.
+  Object? operator [](String name) {
+    assert(json.containsKey(name), 'No setting is called $name');
+    return json[name];
+  }
+}
+
+/// Another record from the core, such as a service or a reply. It may leave
+/// fields out, which then count as [or].
+extension type const Fields(Json json) {
+  bool flag(String name) => json[name] as bool? ?? false;
+  int number(String name) => (json[name] as num?)?.toInt() ?? 0;
+
+  String text(String name, [String or = '']) {
+    final value = json[name];
     return value is String && value.isNotEmpty ? value : or;
   }
-
-  List<Json> list(String key) => (json[key] as List?)?.cast<Json>() ?? const [];
-
-  int number(String key, int or) => (json[key] as num?)?.toInt() ?? or;
 }
 
 /// What the system allows the app to do right now.
