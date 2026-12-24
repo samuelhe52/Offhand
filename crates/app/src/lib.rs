@@ -1,5 +1,9 @@
 //! Offhand without its interface: dictation, History, settings and backups.
 //! The app around it implements [`Shell`] and passes on requests to [`App::call`].
+
+// For the table of all settings in `preferences.rs`.
+#![recursion_limit = "512"]
+
 mod adopt;
 mod app;
 mod backup;

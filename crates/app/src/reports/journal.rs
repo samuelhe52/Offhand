@@ -18,11 +18,10 @@ const VIEW_LIMIT: usize = 200 * 1024;
 static FILES: Mutex<()> = Mutex::new(());
 
 pub(super) fn retention(p: &Preferences) -> u64 {
-    p.extra
-        .get("logRetentionDays")
-        .and_then(Value::as_u64)
-        .filter(|days| matches!(*days, 7 | 15 | 30 | 90))
-        .unwrap_or(30)
+    match p.number("logRetentionDays") {
+        days @ (7 | 15 | 30 | 90) => days as u64,
+        _ => 30,
+    }
 }
 
 #[derive(Serialize)]

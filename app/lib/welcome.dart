@@ -462,7 +462,7 @@ class _Try extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :prefs, :health, :localModel) = desktop;
-    final local = prefs.text('workMode', 'local') == 'local';
+    final local = prefs.text('workMode') == 'local';
     final saved = prefs.text('shortcutHandsFree');
     final installed = localModel?['installed'] == true;
     final ready =

@@ -318,7 +318,7 @@ class _DavBackupState extends State<_DavBackup> {
     final settings = DavSettings.of(prefs);
     final allowed = settings.confirmed != null;
     final known = settings.url.isNotEmpty;
-    final last = prefs.json['webdav.lastResult'] as Json?;
+    final last = prefs['webdav.lastResult'] as Json?;
     final running = _progress != null || _action == 'backup';
     final failure = last?['error'] as String? ?? '';
     return SettingSection(

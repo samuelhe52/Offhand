@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use crate::styles::BUILTIN;
+use crate::{preferences::DEFAULTS, styles::BUILTIN};
 
 fn builtin_name(folded: &str) -> bool {
     // The bundled prompt definitions use English names in both languages.
@@ -57,11 +57,7 @@ pub(super) fn export(
         result.insert("hotwordGroups".into(), Value::Array(list));
     }
     if replacements {
-        let mut rules = prefs
-            .extra
-            .get("textReplacements")
-            .cloned()
-            .unwrap_or_else(crate::text::default_replacements);
+        let mut rules = prefs.value("textReplacements").clone();
         for rule in rules.as_array_mut().ok_or(INVALID)? {
             rule.as_object_mut()
                 .ok_or(INVALID)?
@@ -168,13 +164,7 @@ pub(super) fn merge(
         let rows = next
             .extra
             .entry(key)
-            .or_insert_with(|| {
-                if key == "textReplacements" {
-                    crate::text::default_replacements()
-                } else {
-                    json!([])
-                }
-            })
+            .or_insert_with(|| DEFAULTS[key].clone())
             .as_array_mut()
             .ok_or(INVALID)?;
         let mut index = HashMap::new();

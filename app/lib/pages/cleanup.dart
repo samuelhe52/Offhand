@@ -90,7 +90,7 @@ class _ShortSpeech extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :l, :t) = desktop;
-    final saved = prefs.json['aiMinDurationSec'] as num? ?? 0;
+    final saved = prefs['aiMinDurationSec']! as num;
     final seconds = saved == saved.roundToDouble() ? saved.toInt() : saved;
     return SettingRow(
       title: l('aiProofread.minDurationLabel'),

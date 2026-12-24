@@ -44,14 +44,9 @@ class _AppearancePageState extends State<AppearancePage> {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :l, :t, :core) = desktop;
     final look = Look.of(prefs);
-    final wave = prefs.text('overlayWaveTheme', 'black-rainbow');
-    final width = prefs.text('overlayWidth', 'short');
-    final custom = <String, Object?>{
-      'mode': 'gradient',
-      'from': _gradients.first.$1,
-      'to': _gradients.first.$2,
-      ...?prefs.json['overlayWaveCustom'] as Json?,
-    };
+    final wave = prefs.text('overlayWaveTheme');
+    final width = prefs.text('overlayWidth');
+    final custom = prefs.map('overlayWaveCustom');
     WavePalette palette(String wave) =>
         core.palette(wave: wave, width: width, custom: custom);
     return SectionsView(
@@ -73,7 +68,7 @@ class _AppearancePageState extends State<AppearancePage> {
                 'theme': mode.name,
                 // The old warm theme was also a color, which would be lost.
                 if (prefs.text('theme') == 'claude')
-                  'accentColor': prefs.text('accentColor', Look.warm),
+                  'accentColor': prefs.text('accentColor'),
               }),
             ),
             SettingRow(
@@ -138,7 +133,6 @@ class _AppearancePageState extends State<AppearancePage> {
             ),
             PrefToggle(
               'overlayShowDuration',
-              or: true,
               glyph: AppGlyphs.clock,
               title: l('appearance.showDuration'),
               subtitle: l('appearance.showDurationDesc'),

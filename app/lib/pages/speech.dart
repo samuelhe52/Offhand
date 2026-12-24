@@ -99,7 +99,7 @@ class _SpeechPageState extends State<SpeechPage> {
   void _watchMemory() {
     final desktop = _desktop;
     if (!_shown || !_windowShown || !_local) return;
-    final idle = desktop.prefs.json['localAsr.unloadIdleSeconds'];
+    final idle = desktop.prefs['localAsr.unloadIdleSeconds'];
     final loaded = desktop.health.json['loaded'];
     final chosen = desktop.prefs.text('localAsr.modelId');
     final changes = loaded == null
@@ -110,9 +110,9 @@ class _SpeechPageState extends State<SpeechPage> {
     }
   }
 
-  bool get _local => _desktop.prefs.text('workMode', 'local') == 'local';
+  bool get _local => _desktop.prefs.text('workMode') == 'local';
   bool get _installed =>
-      Prefs(_desktop.localModel ?? const {}).flag('installed');
+      Fields(_desktop.localModel ?? const {}).flag('installed');
 
   Future<void> _hold(Future<void> Function() work) async {
     setState(() => _held = true);
@@ -212,7 +212,7 @@ class _CloudLanguage extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :prefs, speechService: service) = desktop;
-    final language = prefs.text('cloudAsr.language', 'auto');
+    final language = prefs.text('cloudAsr.language');
     return SettingSection(
       footer: l('cloudAsrLanguage.help'),
       rows: [

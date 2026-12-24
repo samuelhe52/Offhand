@@ -29,5 +29,5 @@ The maintainer used the Mac app of stage 3 with a copy of their own profile and 
 
 - Replacing the installed app, and opening at login with the new login item, were not tried before the merge.
 - Many places are hard to read or badly laid out, and text cannot be scaled. The maintainer wants these fixed in pull requests of their own, with one dialog design in place of the present four.
-- About 34 settings have their default only in the Dart code. They move to one place in the pull request after this one.
+- Resolved in [007](007-setting-defaults.md): about 34 settings had their default only in the Dart code.
 - What [006](006-windows.md) lists for Windows.

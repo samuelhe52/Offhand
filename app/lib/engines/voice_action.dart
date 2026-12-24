@@ -17,7 +17,7 @@ import 'services.dart';
 /// The service chosen for `translate` or `ask`, if it still exists.
 Json? _chosen(Desktop desktop, String action) => desktop
     .services(ServiceKind.ai)
-    .where((row) => row['id'] == desktop.prefs.json['$action.aiProfileId'])
+    .where((row) => row['id'] == desktop.prefs.text('$action.aiProfileId'))
     .firstOrNull;
 
 String _usualService(Desktop desktop, String action) => desktop.l(
@@ -27,7 +27,7 @@ String _usualService(Desktop desktop, String action) => desktop.l(
 );
 
 String _target(Desktop desktop) =>
-    desktop.prefs.text('translate.targetLanguage', 'en');
+    desktop.prefs.text('translate.targetLanguage');
 
 /// What Voice translate and Ask anything do, in a line under their shortcut.
 class VoiceActionRow extends StatelessWidget {
@@ -206,7 +206,7 @@ class _WebSearchState extends State<_WebSearch> {
     _desktop = Desktop.of(context);
     final basis = [
       _service,
-      _desktop.prefs.json['cloudAi.activeProfileId'],
+      _desktop.prefs.text('cloudAi.activeProfileId'),
       for (final row in _desktop.services(ServiceKind.ai)) ...row.values,
     ];
     if (listEquals(basis, _basis)) return;
@@ -277,9 +277,9 @@ class _WebSearchState extends State<_WebSearch> {
   @override
   Widget build(BuildContext context) {
     final Desktop(:l, :prefs) = _desktop;
-    final mode = prefs.text('ask.searchMode', 'auto');
+    final mode = prefs.text('ask.searchMode');
     final saved = prefs.flag('ask.hasSearchApiKey');
-    final preview = Prefs(_preview ?? const {});
+    final preview = Fields(_preview ?? const {});
     final hasKey =
         saved || preview.flag('reuseKey') || _key.text.trim().isNotEmpty;
     final outcome = switch (mode) {

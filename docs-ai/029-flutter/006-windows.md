@@ -22,5 +22,14 @@ The Tauri app ran on Windows, with the same floating panel as on the Mac. Nobody
 
 ## Open issues
 
+The last review of the switch found these by reading the code. The maintainer chose to fix them in a pull request of their own. The first three come from showing results in the large main window; a small window that never takes the keyboard, like the Mac's, would remove their cause.
+
+- A source link in an answer opens the browser behind Offhand, because the window stays on top while a card is open.
+- After a click in the card, the next dictation takes Offhand for the app to type into, and ends in another card.
+- If the window was open before, closing the card with the mouse leaves it in front, with the keyboard.
+- Dictating while Offhand is in front, with no text field selected, types into nothing and shows no card. Flutter gives its view a caret whenever it has the focus, and `editable.rs` accepts any control with a caret.
+
+Also open:
+
 - Nobody has used the app on a real PC: no microphone, no dictation, no second display with another scaling.
 - The program is not signed, so Windows warns before it starts.

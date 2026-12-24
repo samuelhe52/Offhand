@@ -123,8 +123,8 @@ impl Job {
                         &plan.prompt,
                         &text,
                         selection,
-                        p.text("ask.searchMode", "auto"),
-                        p.text("ask.searchApiKey", ""),
+                        p.text("ask.searchMode"),
+                        p.text("ask.searchApiKey"),
                     )
                     .await
                     .map(|answer| {

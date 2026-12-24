@@ -70,8 +70,8 @@ class _LocalOptionsState extends State<LocalOptions> {
         : devices.isEmpty
         ? ('CpuOnly', 'Cpu')
         : ('GpuReady', 'Gpu');
-    final accelerator = prefs.text('localAsr.accelerator', 'auto');
-    final idle = prefs.json['localAsr.unloadIdleSeconds'] as int?;
+    final accelerator = prefs.text('localAsr.accelerator');
+    final idle = prefs['localAsr.unloadIdleSeconds'] as int?;
     final languages =
         (desktop.localModel?['languages'] as List?)?.cast<String>() ?? const [];
     return SettingSection(
@@ -84,7 +84,7 @@ class _LocalOptionsState extends State<LocalOptions> {
             ('auto', l('common.auto')),
             for (final code in languages) (code, languageName(desktop, code)),
           ],
-          value: prefs.text('localAsr.language', 'auto'),
+          value: prefs.text('localAsr.language'),
           onChanged: (code) => desktop.save({'localAsr.language': code}),
         ),
         OptionsRow(

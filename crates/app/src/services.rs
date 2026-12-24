@@ -36,7 +36,7 @@ pub async fn test_search(app: &App, key: String, profile_id: String) -> Result<u
     let key = if key.trim().is_empty() {
         let p = app.core.store.prefs()?;
         let profile = policy::ask_profile(&p, &profile_id);
-        let saved = p.text("ask.searchApiKey", "").trim();
+        let saved = p.text("ask.searchApiKey").trim();
         if !saved.is_empty() {
             saved.to_owned()
         } else {
@@ -79,7 +79,7 @@ async fn recognize_sample(
 ) -> Result<offhand_routes::Transcript, String> {
     // The sample picker selects audio, never an override of the recognition language.
     let client = policy::cloud_profile(p, profile, Vec::new())?;
-    if policy::live_eligible(&client) && p.flag("streamingDisplayEnabled", false) {
+    if policy::live_eligible(&client) && p.flag("streamingDisplayEnabled") {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(pcm.to_vec());
         drop(tx);

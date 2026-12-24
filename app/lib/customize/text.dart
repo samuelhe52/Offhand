@@ -19,13 +19,6 @@ class FormattingSection extends StatefulWidget {
 }
 
 class _FormattingSectionState extends State<FormattingSection> {
-  static const _defaults = {
-    'autoSegment': true,
-    'normalizeNumbers': true,
-    'stripTrailingPunctuation': false,
-    'punctuationToSpace': false,
-  };
-
   String _help = '';
 
   @override
@@ -33,10 +26,6 @@ class _FormattingSectionState extends State<FormattingSection> {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :l) = desktop;
     final ai = prefs.flag('aiEnabled');
-    Json options(Prefs prefs) => {
-      ..._defaults,
-      ...?prefs.json['textPostProcess'] as Json?,
-    };
     return SettingSection(
       title: l('textFormat.title'),
       footer: l('textFormat.desc${ai ? 'AiOn' : ''}'),
@@ -52,12 +41,15 @@ class _FormattingSectionState extends State<FormattingSection> {
             subtitle: l(ai ? 'textFormat.inertByAi' : 'textFormat.$text.hint'),
             help:
                 l('textFormat.$text.help') + (ai ? '' : l('textFormat.aiNote')),
-            value: options(prefs)[key] == true,
+            value: prefs.map('textPostProcess')[key] == true,
             onChanged: ai
                 ? null
                 : (on) => desktop.edit(
                     (prefs) => {
-                      'textPostProcess': {...options(prefs), key: on},
+                      'textPostProcess': {
+                        ...prefs.map('textPostProcess'),
+                        key: on,
+                      },
                     },
                   ),
           ).rows(

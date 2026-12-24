@@ -185,7 +185,7 @@ mod tests {
         assert!(previous_profile(&new).unwrap());
         let copied = Store::open(&new).unwrap().prefs().unwrap();
         assert_eq!(copied.theme, "dark");
-        assert_eq!(copied.text("webdav.confirmedFolder", ""), folder);
+        assert_eq!(copied.text("webdav.confirmedFolder"), folder);
         assert_eq!(copied.extra["webdav.enabled"], false);
         assert_eq!(running.prefs().unwrap().extra["webdav.enabled"], true);
     }
@@ -236,9 +236,9 @@ mod tests {
         assert!(!new.join("models/.copying").exists() && !new.join("profile.copying").exists());
         let moved = Store::open(&new).unwrap();
         assert_eq!(moved.prefs().unwrap().theme, "dark");
-        assert_eq!(moved.prefs().unwrap().text("activePresetId", ""), "clean");
+        assert_eq!(moved.prefs().unwrap().text("activePresetId"), "clean");
         assert_eq!(
-            moved.prefs().unwrap().text("webdav.confirmedFolder", ""),
+            moved.prefs().unwrap().text("webdav.confirmedFolder"),
             "https://dav.example/me/Offhand/"
         );
         assert_eq!(moved.get::<Option<PathBuf>>("model_root").unwrap(), None);
@@ -253,10 +253,7 @@ mod tests {
             .unwrap()
             .is_some());
         // The old profile is untouched, and later launches never copy again.
-        assert_eq!(
-            running.prefs().unwrap().text("activePresetId", ""),
-            "intent"
-        );
+        assert_eq!(running.prefs().unwrap().text("activePresetId"), "intent");
         moved.set("settings", &json!({"theme":"light"})).unwrap();
         assert!(!previous_profile(&new).unwrap());
         assert_eq!(moved.prefs().unwrap().theme, "light");

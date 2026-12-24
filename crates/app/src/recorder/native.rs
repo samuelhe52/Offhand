@@ -75,97 +75,94 @@ impl Host for Desktop {
 
 // Return true only when the overlay should receive a new frame.
 fn apply(view: &mut View, update: Update<'_>) -> bool {
-    view.phase =
-        match update {
-            Update::Turn { id, action, prefs } => {
-                *view = View {
+    view.phase = match update {
+        Update::Turn { id, action, prefs } => {
+            *view = View {
                 turn: id,
                 action,
                 locale: prefs.locale.clone(),
                 detail: if action == "translate" {
-                    prefs.text("translate.targetLanguage", "en").into()
+                    prefs.text("translate.targetLanguage").into()
                 } else {
                     String::new()
                 },
-                wave: prefs.text("overlayWaveTheme", "black-rainbow").into(),
-                width: prefs.text("overlayWidth", "short").into(),
-                custom: prefs.extra.get("overlayWaveCustom").cloned().unwrap_or_else(|| {
-                    serde_json::json!({"mode":"gradient","from":"#a78bfa","to":"#f472b6"})
-                }),
-                show_time: prefs.flag("overlayShowDuration", true),
+                wave: prefs.text("overlayWaveTheme").into(),
+                width: prefs.text("overlayWidth").into(),
+                custom: prefs.parts("overlayWaveCustom").into(),
+                show_time: prefs.flag("overlayShowDuration"),
                 ..View::default()
             };
-                return false;
-            }
-            Update::Idle => {
-                view.text.clear();
-                view.detail.clear();
-                view.caption.clear();
-                view.sources.clear();
-                view.remaining = 0;
-                view.level = 0.;
-                view.elapsed_ms = 0;
-                Phase::Idle
-            }
-            Update::Preparing => Phase::Preparing,
-            Update::Recording {
-                elapsed_ms,
-                level,
-                cleanup,
-            } => {
-                view.cleanup = cleanup;
-                view.elapsed_ms = elapsed_ms;
-                view.seconds_left = u64::from(MAX_SECONDS).saturating_sub(elapsed_ms / 1000);
-                view.level = level;
-                Phase::Recording
-            }
-            Update::Caption(text) => {
-                view.caption = text;
-                // While recording the next meter tick will publish the caption.
-                return view.phase == Phase::Processing;
-            }
-            Update::Processing => {
-                view.remaining = 0;
-                Phase::Processing
-            }
-            Update::Writing => {
-                view.detail = "ai".into();
-                Phase::Processing
-            }
-            Update::Grace(remaining) => {
-                view.remaining = remaining;
-                Phase::Grace
-            }
-            Update::Inserting => Phase::Inserting,
-            Update::CopyFailed(detail) => {
-                view.detail = detail;
-                Phase::Paste
-            }
-            Update::Feedback(feedback) => {
-                let (phase, text, detail) = match feedback {
-                    Feedback::Interrupted => (Phase::Interrupted, String::new(), String::new()),
-                    Feedback::Muted => (Phase::Muted, String::new(), String::new()),
-                    Feedback::Timeout => (Phase::Timeout, String::new(), String::new()),
-                    Feedback::Empty => (Phase::Empty, String::new(), String::new()),
-                    Feedback::Error(detail) => (Phase::Error, String::new(), detail),
-                    Feedback::Paste { text, detail } => (Phase::Paste, text, detail),
-                    Feedback::TranslationError { text, detail } => {
-                        (Phase::TranslationError, text, detail)
-                    }
-                    Feedback::Answer {
-                        text,
-                        question,
-                        sources,
-                    } => {
-                        view.sources = sources;
-                        (Phase::Answer, text, question)
-                    }
-                };
-                view.text = text;
-                view.detail = detail;
-                phase
-            }
-        };
+            return false;
+        }
+        Update::Idle => {
+            view.text.clear();
+            view.detail.clear();
+            view.caption.clear();
+            view.sources.clear();
+            view.remaining = 0;
+            view.level = 0.;
+            view.elapsed_ms = 0;
+            Phase::Idle
+        }
+        Update::Preparing => Phase::Preparing,
+        Update::Recording {
+            elapsed_ms,
+            level,
+            cleanup,
+        } => {
+            view.cleanup = cleanup;
+            view.elapsed_ms = elapsed_ms;
+            view.seconds_left = u64::from(MAX_SECONDS).saturating_sub(elapsed_ms / 1000);
+            view.level = level;
+            Phase::Recording
+        }
+        Update::Caption(text) => {
+            view.caption = text;
+            // While recording the next meter tick will publish the caption.
+            return view.phase == Phase::Processing;
+        }
+        Update::Processing => {
+            view.remaining = 0;
+            Phase::Processing
+        }
+        Update::Writing => {
+            view.detail = "ai".into();
+            Phase::Processing
+        }
+        Update::Grace(remaining) => {
+            view.remaining = remaining;
+            Phase::Grace
+        }
+        Update::Inserting => Phase::Inserting,
+        Update::CopyFailed(detail) => {
+            view.detail = detail;
+            Phase::Paste
+        }
+        Update::Feedback(feedback) => {
+            let (phase, text, detail) = match feedback {
+                Feedback::Interrupted => (Phase::Interrupted, String::new(), String::new()),
+                Feedback::Muted => (Phase::Muted, String::new(), String::new()),
+                Feedback::Timeout => (Phase::Timeout, String::new(), String::new()),
+                Feedback::Empty => (Phase::Empty, String::new(), String::new()),
+                Feedback::Error(detail) => (Phase::Error, String::new(), detail),
+                Feedback::Paste { text, detail } => (Phase::Paste, text, detail),
+                Feedback::TranslationError { text, detail } => {
+                    (Phase::TranslationError, text, detail)
+                }
+                Feedback::Answer {
+                    text,
+                    question,
+                    sources,
+                } => {
+                    view.sources = sources;
+                    (Phase::Answer, text, question)
+                }
+            };
+            view.text = text;
+            view.detail = detail;
+            phase
+        }
+    };
     if view.phase != Phase::Recording {
         view.cleanup = None;
     }

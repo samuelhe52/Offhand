@@ -46,13 +46,11 @@ List<String> parseWords(String text) =>
 List<Object?> _list(Json? map, String id) => map?[id] as List? ?? const [];
 
 extension Words on Desktop {
-  Json? _map(String name) => prefs.json[name] as Json?;
-
   List<Json> get _saved =>
       identified(prefs.list('customHotwordThemes'), 'theme');
 
   List<WordGroup> get ownGroups {
-    final active = _map('customThemeActive');
+    final active = prefs.map('customThemeActive');
     return [
       for (final group in _saved)
         () {
@@ -61,14 +59,14 @@ extension Words on Desktop {
             id: '${group['id']}',
             name: '${group['name'] ?? ''}',
             words: words,
-            active: words.isNotEmpty && active?[group['id']] == true,
+            active: words.isNotEmpty && active[group['id']] == true,
           );
         }(),
     ];
   }
 
   List<WordGroup> get builtInGroups {
-    final active = _map('builtinSetActive');
+    final active = prefs.map('builtinSetActive');
     return [
       for (final group in (library['groups']! as List).cast<Json>())
         () {
@@ -79,7 +77,7 @@ extension Words on Desktop {
             id: id,
             name: id == 'ai' ? l('dict.aiSet') : '${group['name']}',
             words: words,
-            active: words.isNotEmpty && active?[id] == true,
+            active: words.isNotEmpty && active[id] == true,
             defaults: defaults,
           );
         }(),
@@ -89,11 +87,11 @@ extension Words on Desktop {
   /// The saved list also holds words that have left our group since. Only the
   /// list of extra words tells which ones the person added.
   List<String> _builtInWords(String id, List<String> defaults) {
-    final saved = _map('builtinSetWords')?[id];
+    final saved = prefs.map('builtinSetWords')[id];
     final known = defaults.toSet();
     return [
       ...saved is List ? uniqueWords(saved).where(known.contains) : defaults,
-      ...uniqueWords(_list(_map('builtinSetExtraWords'), id))
+      ...uniqueWords(_list(prefs.map('builtinSetExtraWords'), id))
           .where((word) => !known.contains(word)),
     ];
   }
@@ -122,7 +120,7 @@ extension Words on Desktop {
           {'id': id, 'name': name.trim(), 'words': words},
           ..._saved,
         ],
-        'customThemeActive': {...?_map('customThemeActive'), id: false},
+        'customThemeActive': {...prefs.map('customThemeActive'), id: false},
       },
     );
     return saved ? 'custom:$id' : null;
@@ -138,7 +136,7 @@ extension Words on Desktop {
   Json _activity(WordGroup group, bool on) {
     final name = group.builtIn ? 'builtinSetActive' : 'customThemeActive';
     return {
-      name: {...?_map(name), group.id: on},
+      name: {...prefs.map(name), group.id: on},
     };
   }
 
@@ -159,9 +157,9 @@ extension Words on Desktop {
             row['id'] == id ? {...row, 'words': words} : row,
         ]
       else ...{
-        'builtinSetWords': {...?_map('builtinSetWords'), id: words},
+        'builtinSetWords': {...prefs.map('builtinSetWords'), id: words},
         'builtinSetExtraWords': {
-          ...?_map('builtinSetExtraWords'),
+          ...prefs.map('builtinSetExtraWords'),
           id: [
             for (final word in words)
               if (!defaults.contains(word)) word,
@@ -177,7 +175,7 @@ extension Words on Desktop {
         for (final row in _saved)
           if (row['id'] != id) row,
       ],
-      'customThemeActive': {...?_map('customThemeActive')}..remove(id),
+      'customThemeActive': {...prefs.map('customThemeActive')}..remove(id),
     },
   );
 

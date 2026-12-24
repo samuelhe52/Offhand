@@ -39,7 +39,7 @@ class _SpeechTestState extends State<SpeechTest> {
   String? _chosen;
   bool _playing = false;
   bool _testing = false;
-  Prefs? _result;
+  Fields? _result;
   String _problem = '';
 
   String get _clip {
@@ -107,10 +107,10 @@ class _SpeechTestState extends State<SpeechTest> {
     setState(() => _testing = true);
     final desktop = _desktop;
     final service = widget.local ? null : desktop.speechService;
-    Prefs? result;
+    Fields? result;
     String problem = '';
     try {
-      result = Prefs(
+      result = Fields(
         await desktop.core.call('test_service', {
           'kind': widget.local ? 'local' : 'asr',
           'profileId': ?service?['id'],
@@ -192,7 +192,7 @@ class _SpeechTestState extends State<SpeechTest> {
                 l('asrTest.audioLen', {
                   'sec': clipSeconds[clip]!.toStringAsFixed(1),
                 }),
-                l('asrTest.elapsed', {'ms': result.number('elapsedMs', 0)}),
+                l('asrTest.elapsed', {'ms': result.number('elapsedMs')}),
               ].join(' · '),
             ),
           ),

@@ -21,7 +21,7 @@ fn words(p: &Preferences) -> Vec<String> {
             result.push(w.to_owned())
         }
     };
-    let map = |k: &str| p.extra.get(k).unwrap_or(&Value::Null);
+    let map = |k: &str| p.value(k);
     for group in content()["groups"].as_array().unwrap() {
         let id = group["id"].as_str().unwrap();
         if map("builtinSetActive")[id] != true {
@@ -102,7 +102,7 @@ pub fn ai(p: &Preferences, override_id: &str) -> Option<AiProfile> {
     // A deleted override follows the default. An incomplete but still selected
     // profile must not silently send the user's text to another service.
     saved_ai(p, override_id)
-        .or_else(|| saved_ai(p, p.text("cloudAi.activeProfileId", "")))
+        .or_else(|| saved_ai(p, p.text("cloudAi.activeProfileId")))
         .and_then(configured)
 }
 
@@ -146,7 +146,7 @@ pub fn ask_profile(p: &Preferences, override_id: &str) -> Option<AiProfile> {
     if let Some(row) = saved_ai(p, override_id) {
         return configured(row);
     }
-    let active = saved_ai(p, p.text("cloudAi.activeProfileId", ""));
+    let active = saved_ai(p, p.text("cloudAi.activeProfileId"));
     let searchable = |row: &Value| {
         if row["model"].as_str()?.trim() != "deepseek-flash" {
             return None;
@@ -165,14 +165,14 @@ pub fn ask_profile(p: &Preferences, override_id: &str) -> Option<AiProfile> {
 
 pub fn text_read(p: &Preferences, action: &str) -> TextRead {
     match action {
-        "ask" if p.flag("ask.useSelection", false) => TextRead::Selection,
+        "ask" if p.flag("ask.useSelection") => TextRead::Selection,
         "dictate" if p.ai_enabled && p.context_aware_writing_enabled => TextRead::Context,
         _ => TextRead::None,
     }
 }
 
 pub fn cloud(p: &Preferences, words: Vec<String>) -> Result<Cloud, String> {
-    let id = p.text("cloudAsr.activeProfileId", "");
+    let id = p.text("cloudAsr.activeProfileId");
     let row = service(p, "cloudAsr.profiles", id)?;
     let profile = speech_profile(row)
         .map_err(|_| "Complete the speech service settings first. / 请先补全语音识别服务设置。")?;
@@ -189,7 +189,7 @@ pub fn cloud_profile(
         model,
         profile,
         words,
-        language: p.text("cloudAsr.language", "auto").into(),
+        language: p.text("cloudAsr.language").into(),
     })
 }
 
@@ -271,7 +271,7 @@ impl Plan {
             } else {
                 action
             };
-        let lang = if p.text("ai.builtinPromptLanguage", "zh-CN") == "en" {
+        let lang = if p.text("ai.builtinPromptLanguage") == "en" {
             "en"
         } else {
             "zh-CN"
@@ -285,14 +285,14 @@ impl Plan {
                     "ask" => ("ask.prompt", "ask.aiProfileId"),
                     _ => ("contextSelectionEditPrompt", "contextSelectionAiProfileId"),
                 };
-                let custom = p.text(prompt_key, "").trim();
+                let custom = p.text(prompt_key).trim();
                 let instruction = if custom.is_empty() {
                     lib[action][lang].as_str().unwrap()
                 } else {
                     custom
                 };
                 let prompt = if action == "translate" {
-                    let tag = p.text("translate.targetLanguage", "en");
+                    let tag = p.text("translate.targetLanguage");
                     let name = lib["languages"][tag].as_str().unwrap_or("English");
                     if instruction.contains("{{language}}") {
                         instruction.replace("{{language}}", name)
@@ -302,7 +302,7 @@ impl Plan {
                 } else {
                     instruction.into()
                 };
-                (prompt, p.text(profile_key, ""))
+                (prompt, p.text(profile_key))
             }
             _ => {
                 let rule = safe.and_then(|t| {
@@ -317,7 +317,7 @@ impl Plan {
                         .iter()
                         .find(|r| matches_app(r, &app))
                 });
-                let active = p.text("activePresetId", styles::DEFAULT);
+                let active = p.text("activePresetId");
                 let chosen = rule.and_then(|r| r["presetId"].as_str()).unwrap_or(active);
                 let builtins = lib["presets"][lang].as_array().unwrap();
                 let prompt = [chosen, active, styles::DEFAULT]
@@ -343,14 +343,14 @@ impl Plan {
                 for part in [
                     rule.and_then(|r| r["promptAppend"].as_str())
                         .unwrap_or_default(),
-                    p.text("aiPromptAppend", ""),
+                    p.text("aiPromptAppend"),
                 ] {
                     if !part.trim().is_empty() {
                         instruction.push_str("\n\n");
                         instruction.push_str(part.trim())
                     }
                 }
-                if !words.is_empty() && p.flag("injectHotwordsToPrompt", false) {
+                if !words.is_empty() && p.flag("injectHotwordsToPrompt") {
                     instruction
                         .push_str("\n\nPreserve these terms and correct obvious misrecognitions: ");
                     instruction.push_str(&words.join(", "));

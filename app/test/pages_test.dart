@@ -68,6 +68,17 @@ void main() {
     expect(find.textContaining('SayIt Local is still open'), findsOneWidget);
   });
 
+  testApp('settings that do not load leave a reason and another try', (
+    tester,
+  ) async {
+    final core = FakeCore()..failures['preferences'] = 'The disk is full';
+    await openApp(tester, core);
+    expect(find.text('The disk is full'), findsOneWidget);
+    await tap(tester, find.text('Try again'));
+    expect(find.text('The disk is full'), findsNothing);
+    expect(find.text('Home'), findsWidgets);
+  });
+
   testApp('a page that breaks is noted once, without what it said', (
     tester,
   ) async {
@@ -263,7 +274,8 @@ void main() {
   });
 
   testApp('leaving the old warm theme keeps its color', (tester) async {
-    final core = FakeCore(prefs: {'theme': 'claude'});
+    // The core sends this color with the old theme.
+    final core = FakeCore(prefs: {'theme': 'claude', 'accentColor': Look.warm});
     await openApp(tester, core);
     await openPage(tester, 'Appearance');
     await tester.tap(find.text('Dark'));

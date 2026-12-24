@@ -382,27 +382,20 @@ fn spaces(text: &str) -> String {
 }
 
 pub fn finish(text: &str, prefs: &Preferences, fast: bool) -> String {
-    let options = prefs.extra.get("textPostProcess");
-    let enabled = |key: &str, default| {
-        fast && options
-            .and_then(|o| o.get(key))
-            .and_then(Value::as_bool)
-            .unwrap_or(default)
-    };
+    let options = prefs.parts("textPostProcess");
+    let enabled = |key: &str| fast && options[key] == true;
     let mut output = if fast {
-        normalize(
-            text,
-            enabled("autoSegment", true),
-            enabled("normalizeNumbers", true),
-        )
+        normalize(text, enabled("autoSegment"), enabled("normalizeNumbers"))
     } else {
         text.to_owned()
     };
+    // Not `value`: our own replacements are matched with more care until the
+    // person saves the list.
     replace(&mut output, prefs.extra.get("textReplacements"));
-    if enabled("stripTrailingPunctuation", false) {
+    if enabled("stripTrailingPunctuation") {
         output = strip(&output);
     }
-    if enabled("punctuationToSpace", false) {
+    if enabled("punctuationToSpace") {
         return spaces(&output);
     }
     output

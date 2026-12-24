@@ -52,12 +52,12 @@ impl Login {
     // the original inputs, not normalized URLs or the confirmed upload folder.
     fn resolve_password(&mut self, prefs: &Preferences) -> Result<(), String> {
         if self.password.is_empty() {
-            if self.url != prefs.text("webdav.url", "")
-                || self.username != prefs.text("webdav.username", "")
+            if self.url != prefs.text("webdav.url")
+                || self.username != prefs.text("webdav.username")
             {
                 return Err("credentialsEmpty".into());
             }
-            self.password = prefs.text("webdav.password", "").into();
+            self.password = prefs.text("webdav.password").into();
         }
         Ok(())
     }
@@ -113,20 +113,20 @@ pub struct Settings {
 impl Settings {
     fn from_prefs(p: &Preferences) -> Self {
         let login = Login {
-            url: p.text("webdav.url", "").into(),
-            username: p.text("webdav.username", "").into(),
-            password: p.text("webdav.password", "").into(),
+            url: p.text("webdav.url").into(),
+            username: p.text("webdav.username").into(),
+            password: p.text("webdav.password").into(),
         };
-        let confirmed = (p.text("webdav.confirmedUser", "") == login.username)
-            .then(|| p.text("webdav.confirmedFolder", "").to_owned());
+        let confirmed = (p.text("webdav.confirmedUser") == login.username)
+            .then(|| p.text("webdav.confirmedFolder").to_owned());
         Self {
             login,
             confirmed,
-            enabled: p.flag("webdav.enabled", false),
-            history: p.flag("webdav.includeHistory", false),
-            audio: p.flag("webdav.includeAudio", false),
-            hours: number(p, "webdav.intervalHours", 24),
-            keep: number(p, "webdav.keepCount", 5) as usize,
+            enabled: p.flag("webdav.enabled"),
+            history: p.flag("webdav.includeHistory"),
+            audio: p.flag("webdav.includeAudio"),
+            hours: p.number("webdav.intervalHours"),
+            keep: p.number("webdav.keepCount") as usize,
         }
     }
 
@@ -148,7 +148,7 @@ impl Settings {
         self.validate(false)?;
         let user = self.login.username.trim();
         let url = self.login.url.trim();
-        if prefs.text("webdav.url", "") != url || prefs.text("webdav.username", "") != user {
+        if prefs.text("webdav.url") != url || prefs.text("webdav.username") != user {
             for key in [
                 "webdav.lastResult",
                 "webdav.lastAttemptAt",
@@ -178,18 +178,14 @@ impl Settings {
     }
 }
 
-fn number(p: &Preferences, key: &str, default: i64) -> i64 {
-    p.extra.get(key).and_then(Value::as_i64).unwrap_or(default)
-}
-
 fn due(p: &Preferences, time: i64) -> bool {
     const HOUR: i64 = 3_600_000;
-    if !p.flag("webdav.enabled", false) {
+    if !p.flag("webdav.enabled") {
         return false;
     }
-    let attempt = number(p, "webdav.lastAttemptAt", 0);
-    let success = number(p, "webdav.lastBackupAt", 0);
-    let hours = number(p, "webdav.intervalHours", 24).clamp(1, 168);
+    let attempt = p.number("webdav.lastAttemptAt");
+    let success = p.number("webdav.lastBackupAt");
+    let hours = p.number("webdav.intervalHours").clamp(1, 168);
     (attempt <= success || time.saturating_sub(attempt) >= HOUR)
         && (success == 0 || time.saturating_sub(success) >= hours * HOUR)
 }
@@ -450,9 +446,9 @@ mod tests {
                 Err("credentialsEmpty".into())
             );
             assert_eq!(config.apply(&mut p), Err("credentialsEmpty".into()));
-            assert_eq!(p.text("webdav.url", ""), "https://example.org/dav");
-            assert_eq!(p.text("webdav.username", ""), "Alice");
-            assert_eq!(p.text("webdav.password", ""), "saved");
+            assert_eq!(p.text("webdav.url"), "https://example.org/dav");
+            assert_eq!(p.text("webdav.username"), "Alice");
+            assert_eq!(p.text("webdav.password"), "saved");
         }
     }
 
@@ -466,9 +462,9 @@ mod tests {
         config.login.password = " replacement ".into();
         config.login.resolve_password(&p).unwrap();
         assert_eq!(config.login.password, " replacement ");
-        assert_eq!(p.text("webdav.password", ""), "saved");
+        assert_eq!(p.text("webdav.password"), "saved");
         config.apply(&mut p).unwrap();
-        assert_eq!(p.text("webdav.password", ""), " replacement ");
+        assert_eq!(p.text("webdav.password"), " replacement ");
         assert_eq!(
             Settings::from_prefs(&p).validate(true),
             Err("unconfirmed".into())
@@ -478,7 +474,7 @@ mod tests {
         config.login.password.clear();
         config.enabled = true;
         assert_eq!(config.apply(&mut p), Err("unconfirmed".into()));
-        assert!(!p.flag("webdav.enabled", false));
+        assert!(!p.flag("webdav.enabled"));
     }
 
     #[test]

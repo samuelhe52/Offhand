@@ -179,7 +179,7 @@ VoidCallback? _recognizeAgain(
   return () async {
     if (dictation.busy.isNotEmpty) return;
     final Desktop(:l, :t) = desktop;
-    final local = desktop.prefs.text('workMode', 'local') == 'local';
+    final local = desktop.prefs.text('workMode') == 'local';
     // Nothing leaves the Mac and nothing the person wrote is lost.
     final harmless = local && !entry.edited;
     if (!harmless &&
