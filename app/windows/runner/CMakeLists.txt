@@ -26,6 +26,8 @@ add_executable(${BINARY_NAME} WIN32 "main.cpp" ${RUNNER_SOURCES})
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 target_compile_features(${BINARY_NAME} PRIVATE cxx_std_20)
+# Otherwise the language of the building PC decides how the sources are read.
+target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
@@ -56,6 +58,7 @@ get_target_property(FOLDERS ${BINARY_NAME} INCLUDE_DIRECTORIES)
 get_target_property(LIBRARIES ${BINARY_NAME} LINK_LIBRARIES)
 apply_standard_settings(runner_test)
 target_compile_features(runner_test PRIVATE cxx_std_20)
+target_compile_options(runner_test PRIVATE /utf-8)
 target_compile_definitions(runner_test PRIVATE ${DEFINITIONS})
 target_include_directories(runner_test PRIVATE
   ${FOLDERS} "${CMAKE_CURRENT_SOURCE_DIR}")
