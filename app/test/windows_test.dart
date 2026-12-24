@@ -97,6 +97,24 @@ void main() {
     expect(find.text('Hello there'), findsNothing);
   });
 
+  _onWindows('only a click beside the card keeps the window', (tester) async {
+    final core = _windows();
+    await openApp(tester, core);
+    var kept = 0;
+    answer(tester, 'offhand/window', (call) {
+      if (call.method == 'keep') kept++;
+      return null;
+    });
+    await tester.tapAt(const Offset(400, 20));
+    await _send(tester, core, _result('paste', {'text': 'Hello there'}));
+    await tap(tester, find.text('Hello there'));
+    await tap(tester, find.byTooltip('Copy text'));
+    await tap(tester, find.byTooltip('Close'));
+    expect(kept, 0);
+    await openPage(tester, 'Appearance');
+    expect(kept, greaterThan(0));
+  });
+
   _onWindows('only secure sources of an answer open', (tester) async {
     final core = _windows();
     await openApp(tester, core);

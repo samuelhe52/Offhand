@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "files.h"
 #include "flutter/generated_plugin_registrant.h"
@@ -74,6 +75,7 @@ MainWindow::MainWindow(const std::wstring& folder, bool background) {
 }
 
 void MainWindow::Reveal(bool activate) {
+  if (activate) put_away_.reset();
   if (flutter_) return Show(activate);
   StartFlutter();
   // Showing it earlier would show an empty window first.
@@ -91,11 +93,14 @@ void MainWindow::Show(bool activate) {
     return;
   }
   ShowWindow(window_, IsIconic(window_) ? SW_SHOWNOACTIVATE : SW_SHOWNA);
-  // Only this order puts a window above the one in use.
-  for (const HWND place : {HWND_TOPMOST, HWND_NOTOPMOST}) {
-    SetWindowPos(window_, place, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-  }
+  SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// An open result has Esc, and often Ctrl+C, in every app. It must not keep them
+// once nobody can see it.
+void MainWindow::Dismiss() {
+  if (card_) SendFromPill("dismiss", turn_, [](const std::wstring&) {});
 }
 
 void MainWindow::StartFlutter() {
@@ -125,6 +130,9 @@ void MainWindow::StartFlutter() {
     } else if (call.method_name() == "page") {
       // No menu here opens a page of its own.
       result->Success();
+    } else if (call.method_name() == "keep") {
+      put_away_.reset();
+      result->Success();
     } else {
       result->NotImplemented();
     }
@@ -139,7 +147,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     // Flutter would ask Dart first and then quit, so it does not see this.
     case WM_CLOSE:
+      put_away_.reset();
       ShowWindow(window_, SW_HIDE);
+      Dismiss();
       return 0;
     case WM_ENDSESSION:
       if (wparam) Quit();
@@ -187,9 +197,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         oh_pause_shortcuts(false);
       } else if (flutter_) {
         SetFocus(flutter_->view()->GetNativeWindow());
-        // Flutter also takes the focus for a field while another app has the
-        // keyboard. Only the person can make this the window in use.
-        if (GetForegroundWindow() == window_) borrowed_ = false;
       }
       if (channel_) {
         channel_->InvokeMethod(
@@ -198,6 +205,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     }
     case WM_SIZE:
+      if (wparam == SIZE_MINIMIZED) Dismiss();
       if (flutter_) {
         MoveWindow(flutter_->view()->GetNativeWindow(), 0, 0, LOWORD(lparam),
                    HIWORD(lparam), TRUE);
@@ -221,7 +229,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 }
 
 // The pill and the tooltip show what is going on. A result opens the window,
-// and takes it away again if the person did not touch it.
+// and puts it back as it was unless the person clicked beside the card.
 void MainWindow::Present(const PillState& state) {
   using enum PillState::Kind;
   pill_->Present(state);
@@ -235,15 +243,20 @@ void MainWindow::Present(const PillState& state) {
 
   // app/lib/result_card.dart shows it.
   const bool card = state.kind == kResult;
+  turn_ = state.turn;
   if (card == card_) return;
   card_ = card;
-  if (card && GetForegroundWindow() != window_) {
-    borrowed_ = !IsWindowVisible(window_);
-    Reveal(false);
-  } else if (!card && borrowed_) {
-    borrowed_ = false;
-    if (GetForegroundWindow() != window_) ShowWindow(window_, SW_HIDE);
+  if (card) {
+    if (!IsWindowVisible(window_)) {
+      put_away_ = SW_HIDE;
+    } else if (IsIconic(window_)) {
+      put_away_ = SW_MINIMIZE;
+    }
+    return Reveal(false);
   }
+  if (put_away_) ShowWindow(window_, *std::exchange(put_away_, std::nullopt));
+  SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void MainWindow::Run(UINT command) {

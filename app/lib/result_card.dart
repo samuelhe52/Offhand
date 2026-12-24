@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import 'core.dart';
 import 'desktop.dart';
+import 'window.dart';
 
 /// Shows results in a card above the pages on Windows: an answer, or text that
 /// could not be typed or translated. On a Mac this is only [child], and the
@@ -28,7 +29,15 @@ class _ResultCardState extends State<ResultCard> {
     return Overlay.wrap(
       child: Stack(
         children: [
-          Positioned.fill(child: widget.child),
+          Positioned.fill(
+            // Hears no click on the card, which lies above it.
+            child: Listener(
+              onPointerDown: (_) {
+                if (_View(desktop.session.value).card) AppWindow.keep();
+              },
+              child: widget.child,
+            ),
+          ),
           ValueListenableBuilder(
             valueListenable: desktop.session,
             builder: (context, json, _) {
