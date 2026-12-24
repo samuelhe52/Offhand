@@ -77,7 +77,9 @@ Your settings, API keys, history and recordings are in `~/Library/Application Su
 
 ## Windows
 
-The code also builds for Windows, but nobody has tested it there. Expect bugs. You need the MSVC toolchain and the Vulkan SDK, then `npm ci` and `npm run bundle`. Reports are welcome.
+Offhand builds for Windows and its automatic tests pass there, but nobody has used it on a real PC yet. Expect bugs; reports are welcome.
+
+To try it, sign in to GitHub, open the latest successful [CI run](https://github.com/samuelhe52/Offhand/actions/workflows/ci.yml?query=branch%3Amain) and download the installer under **Artifacts**. It isn't signed, so Windows will warn you. To build it yourself, install the MSVC toolchain and the Vulkan SDK, then run `npm ci` and `npm run bundle`.
 
 ## Working on Offhand
 
@@ -95,6 +97,10 @@ Rust does the recording, recognition and typing. The interface is Svelte, in a [
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 
+GitHub runs the tests on macOS and Windows for every pull request and builds the Windows installer.
+
+[Design records](docs-ai/README.md) explain why things work the way they do.
+
 ### Testing the cleanup prompts
 
 `make bench` sends each built-in prompt through the app's own request code and checks the results with fixed rules, for example that nothing was translated, lost or added. The texts are invented cases from `crates/routes/examples/cleanup/cases.json` and a sample of your History. Your dictations go only to the AI service being tested, and the output shows an ID instead of their text.
@@ -110,8 +116,6 @@ The second line compares Clean with an edited prompt in `new.txt` on two service
 - Improve a prompt with the tuning texts only. About half of the dictations and some cases are held out, and only their totals are shown. They tell you whether an improvement also works on texts you did not look at.
 - `--save` keeps the full results, including your dictations, in `target/cleanup-bench`, which Git ignores. On a Mac only you can read them. Delete them when you are done.
 - Add a case for every new kind of failure, but invent the text. Never copy a dictation.
-
-[Design records](docs-ai/README.md) explain why things work the way they do.
 
 ## Where it came from
 

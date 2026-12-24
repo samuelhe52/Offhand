@@ -53,5 +53,5 @@ Anyone who used the "Chinese to English" preset now gets Clean, which never tran
 ## Open issues
 
 - Organized often writes several points as prose instead of a list, on every service tested ([002](002-cleanup-benchmark.md)).
-- The rename has not been tried on Windows.
+- The app compiles, passes its tests and packages an installer on Windows in CI. Nobody has used it on a real PC, including the first launch after the rename.
 - If the first launch cannot copy the profile, for example with a full disk, the app quits without a message. Nothing is lost, and the next launch tries again.
