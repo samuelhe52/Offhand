@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
+import 'package:offhand/records/statistics.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/records/dictation.dart';
 import 'package:offhand/records/dictation_row.dart';
@@ -55,25 +56,7 @@ class _History extends FakeCore {
       send('history-changed', replaced ? {'replaced': true} : null);
 }
 
-final Json _figures = {
-  'characters': 48213,
-  'seconds': 14520.0,
-  'count': 1284,
-  'transcripts': 1201,
-  'activeDays': 63,
-  'longest': 312.4,
-  'first': DateTime(2026, 3, 9).millisecondsSinceEpoch,
-  'hours': [
-    2, 0, 0, 0, 0, 1, 4, 18, 64, 120, 142, 96, //
-    40, 88, 131, 150, 122, 90, 44, 30, 52, 47, 28, 15,
-  ],
-  'modes': {'local': 900, 'cloud_api': 380, 'server': 4},
-  'presets': {
-    'Faithful': 700,
-    'A style with an unusually long name that a person gave it': 120,
-  },
-  'apps': {'Slack': 420, 'Mail': 310, '微信': 88, 'com.example.editor': 3},
-};
+final _figures = usage(90);
 
 const _long =
     'Could you move our call to Thursday and send me the notes before then? '
@@ -652,17 +635,62 @@ void main() {
     final answers = <int, Completer<Json>>{};
     core.replies['statistics'] = (args) =>
         (answers[args['since']! as int] = Completer()).future;
-    await tap(tester, find.text('7 days'));
-    await tap(tester, find.text('Today'));
+    Finder range(String name) => find.bySemanticsLabel(name);
+    await tap(tester, range('30 days'));
+    await tap(tester, range('Today'));
     final DateTime(:year, :month, :day) = DateTime.now();
-    final [week, today] = answers.keys.toList();
+    final [month30, today] = answers.keys.toList();
     expect(today, DateTime(year, month, day).millisecondsSinceEpoch);
-    expect(week, DateTime(year, month, day - 6).millisecondsSinceEpoch);
-    answers[today]!.complete({..._figures, 'characters': 11});
+    expect(month30, DateTime(year, month, day - 29).millisecondsSinceEpoch);
+    Json words(int words) => {
+      'days': {
+        '${DateTime(year, month, day)}'.substring(0, 10): {
+          'count': 1,
+          'words': words,
+          'typed': words,
+          'talking': 1.0,
+          'waiting': 0,
+        },
+      },
+    };
+    answers[today]!.complete(words(11));
     await settle(tester);
-    answers[week]!.complete({..._figures, 'characters': 77});
+    answers[month30]!.complete(words(77));
     await settle(tester);
     expect(find.text('11'), findsOneWidget);
     expect(find.text('77'), findsNothing);
+  });
+
+  testApp('time saved leaves out talking and waiting, at the own speed', (
+    tester,
+  ) async {
+    final core = _History([]);
+    final today = '${lastDays(1).single}'.substring(0, 10);
+    core.replies['statistics'] = (_) => {
+      'days': {
+        today: {
+          'count': 3,
+          'words': 700,
+          'typed': 600.0,
+          'talking': 220.0,
+          'waiting': 20.0,
+        },
+      },
+    };
+    final desktop = await openApp(tester, core);
+    // 600 words at 50 a minute are 12 minutes, less the 4 of dictating.
+    expect(find.text('8 min saved'), findsOneWidget);
+    await openPage(tester, AppPage.usage);
+    expect(inPanel(find.text('8 min')), findsOneWidget);
+    expect(inPanel(find.text('4 min')), findsOneWidget);
+    expect(inPanel(find.text('12 min')), findsOneWidget);
+    await tap(tester, find.text('50 words/min'));
+    await tap(tester, find.text('100 words/min'));
+    expect(desktop.prefs.number('typingSpeed'), 100);
+    expect(inPanel(find.text('2 min')), findsOneWidget);
+    // Someone who types faster than they speak saves nothing.
+    await desktop.save({'typingSpeed': 300});
+    await settle(tester);
+    expect(inPanel(find.text('0s')), findsOneWidget);
   });
 }

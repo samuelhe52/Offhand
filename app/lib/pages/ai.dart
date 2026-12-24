@@ -19,7 +19,6 @@ class AiPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :l, :t, :appRules) = desktop;
-    final on = prefs.flag('aiEnabled');
     final rules = appRules.where((rule) => rule['enabled'] == true).length;
     return AppPageView(
       AppPage.ai,
@@ -28,7 +27,7 @@ class AiPage extends StatelessWidget {
         // Also while cleanup is off: its shortcut and the title bar can turn it
         // on for the next dictation.
         stylesSection(context),
-        if (!on) const FormattingSection(key: ValueKey('formatting')),
+        const FormattingSection(key: ValueKey('formatting')),
         SettingSection(
           key: const ValueKey('more'),
           rows: [

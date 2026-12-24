@@ -3,8 +3,8 @@ import 'package:prism_ui/icons/icons.dart';
 import 'glyphs.dart';
 
 /// Everything the menus can ask for by its name. A page without a [parent] is
-/// a place in the sidebar, in this order. Any other opens as a panel over its
-/// parent.
+/// a place in the sidebar, in this order. Any other is a tab of Settings, or
+/// opens as a panel over its parent.
 enum AppPage {
   home('nav.home', AppGlyphs.dashboard),
   history('nav.history', AppGlyphs.clock),
@@ -21,10 +21,8 @@ enum AppPage {
   ask('voiceActions.ask.title', AppGlyphs.send, parent: ai),
 
   appearance('nav.appearance', AppGlyphs.appearance, parent: general),
-  storage('nav.storage', AppGlyphs.folder, parent: general),
-  backup('nav.backup', AppGlyphs.backupRestore, parent: general),
-  diagnostics('nav.diagnostics', AppGlyphs.logs, parent: general),
-  about('nav.about', AppGlyphs.info, parent: general);
+  data('nav.data', AppGlyphs.folder, parent: general),
+  help('nav.help', AppGlyphs.info, parent: general);
 
   const AppPage(this.title, this.glyph, {this.parent});
 
@@ -35,6 +33,17 @@ enum AppPage {
 
   /// The place in the sidebar that holds this page.
   AppPage get place => parent ?? this;
+
+  /// Whether it shares the screen with the other pages of Settings, which are
+  /// one click apart.
+  bool get isTab => place == general;
+
+  bool get isPanel => parent != null && !isTab;
+
+  static final tabs = [
+    for (final page in values)
+      if (page.isTab) page,
+  ];
 
   static final places = [
     for (final page in values)

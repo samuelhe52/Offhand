@@ -1,16 +1,41 @@
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
 import '../rows.dart';
 
+/// The microphones to choose from, and whether the chosen one is missing.
+({List<(String, String)> options, bool gone}) microphones(Desktop desktop) {
+  final Desktop(:prefs, :mics, :l) = desktop;
+  final chosen = prefs.text('selectedMic');
+  final system = mics.where((mic) => mic['default'] == true).firstOrNull;
+  final gone = chosen.isNotEmpty && !mics.any((mic) => mic['id'] == chosen);
+  return (
+    gone: gone,
+    options: [
+      (
+        '',
+        system == null
+            ? l('mic.systemDefault')
+            : l('mic.systemDefaultWith', {'device': system['name']!}),
+      ),
+      if (gone) (chosen, l('mic.unavailable')),
+      for (final mic in mics)
+        (
+          mic['id']! as String,
+          mic['name'] == ''
+              ? l('mic.unnamed', {
+                  'id': '${mic['id']}'.padRight(8).substring(0, 8),
+                })
+              : '${mic['name']}',
+        ),
+    ],
+  );
+}
+
 /// Chooses the microphone, and shows how loud it hears the person.
 class MicrophoneRow extends StatefulWidget {
-  const MicrophoneRow({super.key, this.glyph, this.testable = true});
-
-  final Glyph? glyph;
-  final bool testable;
+  const MicrophoneRow({super.key});
 
   @override
   State<MicrophoneRow> createState() => _MicrophoneRowState();
@@ -42,13 +67,11 @@ class _MicrophoneRowState extends State<MicrophoneRow> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :mics, :l, :t) = desktop;
+    final Desktop(:prefs, :l, :t) = desktop;
     final chosen = prefs.text('selectedMic');
-    final system = mics.where((mic) => mic['default'] == true).firstOrNull;
-    final gone = chosen.isNotEmpty && !mics.any((mic) => mic['id'] == chosen);
+    final (:options, :gone) = microphones(desktop);
     final peak = _peak;
     return OptionsRow(
-      glyph: widget.glyph,
       title: l('mic.select'),
       problem: _problem.isNotEmpty || gone || peak != null && peak < 0.02,
       subtitle: _problem.isNotEmpty
@@ -62,35 +85,16 @@ class _MicrophoneRowState extends State<MicrophoneRow> {
           : gone
           ? l('mic.unavailable')
           : null,
-      before: !widget.testable
-          ? null
-          : TextButton(
-              // A new button when it turns off, because a press may not turn
-              // off its own.
-              key: ValueKey(_testing),
-              onPressed: _testing || desktop.busy ? null : () => _test(desktop),
-              child: _testing
-                  ? const ActivityIndicator(size: 16)
-                  : Text(l('common.test')),
-            ),
-      options: [
-        (
-          '',
-          system == null
-              ? l('mic.systemDefault')
-              : l('mic.systemDefaultWith', {'device': system['name']!}),
-        ),
-        if (gone) (chosen, l('mic.unavailable')),
-        for (final mic in mics)
-          (
-            mic['id']! as String,
-            mic['name'] == ''
-                ? l('mic.unnamed', {
-                    'id': '${mic['id']}'.padRight(8).substring(0, 8),
-                  })
-                : '${mic['name']}',
-          ),
-      ],
+      before: TextButton(
+        // A new button when it turns off, because a press may not turn
+        // off its own.
+        key: ValueKey(_testing),
+        onPressed: _testing || desktop.busy ? null : () => _test(desktop),
+        child: _testing
+            ? const ActivityIndicator(size: 16)
+            : Text(l('common.test')),
+      ),
+      options: options,
       value: chosen,
       onChanged: _testing
           ? null

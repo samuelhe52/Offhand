@@ -11,16 +11,11 @@ import '../customize/rules.dart';
 import '../desktop.dart';
 import '../engines/voice_action.dart';
 import '../look.dart';
-import '../pages/about.dart';
 import '../pages/ai.dart';
-import '../pages/appearance.dart';
-import '../pages/backup.dart';
-import '../pages/diagnostics.dart';
-import '../pages/general.dart';
 import '../pages/history.dart';
 import '../pages/home.dart';
+import '../pages/settings.dart';
 import '../pages/speech.dart';
-import '../pages/storage.dart';
 import '../pages/usage.dart';
 import '../pages/words.dart';
 import '../scale.dart';
@@ -36,17 +31,15 @@ Widget _contents(AppPage page) => switch (page) {
   AppPage.words => const WordsPage(),
   AppPage.speech => const SpeechPage(),
   AppPage.ai => const AiPage(),
-  AppPage.general => const GeneralPage(),
   AppPage.usage => const UsagePage(),
   AppPage.rules => const RulesPage(),
   AppPage.selection => const SelectionPage(),
   AppPage.translate => const VoiceActionPage(AppPage.translate),
   AppPage.ask => const VoiceActionPage(AppPage.ask),
-  AppPage.appearance => const AppearancePage(),
-  AppPage.storage => const StoragePage(),
-  AppPage.backup => const BackupPage(),
-  AppPage.diagnostics => const DiagnosticsPage(),
-  AppPage.about => const AboutPage(),
+  AppPage.general ||
+  AppPage.appearance ||
+  AppPage.data ||
+  AppPage.help => const SettingsPage(),
 };
 
 /// The sidebar and the chosen page, or what comes before them.
@@ -414,7 +407,7 @@ class _Pages extends StatelessWidget {
   Widget build(BuildContext context) => HeroControllerScope.none(
     child: Navigator(
       key: navigator,
-      pages: [_Route(place), if (page != place) _Route(page)],
+      pages: [_Route(place), if (page.isPanel) _Route(page)],
       onDidRemovePage: (removed) {
         // Closed by its back button or a swipe, and not by choosing another.
         if (removed.key == ValueKey(desktop.page.value)) {
@@ -431,7 +424,7 @@ class _Route extends Page<void> {
   final AppPage page;
 
   @override
-  Route<void> createRoute(BuildContext context) => page.parent == null
+  Route<void> createRoute(BuildContext context) => !page.isPanel
       ? PageRouteBuilder(
           settings: this,
           transitionDuration: Duration.zero,

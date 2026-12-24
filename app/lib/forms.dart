@@ -67,12 +67,7 @@ class FieldRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: AnimatedSize(
-              duration: context.motionDuration(
-                const Duration(milliseconds: 180),
-              ),
-              curve: Curves.easeOut,
-              alignment: Alignment.topCenter,
+            child: Growing(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 6,

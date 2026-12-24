@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app_page.dart';
 import 'core.dart';
+import 'records/statistics.dart';
 
 /// The app's state: settings, permissions, devices and recent dictations.
 /// Pages read it with [Desktop.of] and rebuild when it changes.
@@ -27,7 +28,7 @@ class Desktop extends ChangeNotifier {
   String problem = '';
   Prefs prefs = const Prefs({});
   Health health = const Health({});
-  Json totals = const {};
+  Statistics totals = const Statistics({});
   List<Json> recent = const [];
   List<Json> mics = const [];
 
@@ -73,6 +74,9 @@ class Desktop extends ChangeNotifier {
 
   /// A dictation is running.
   bool busy = false;
+
+  /// It is listening to the person, or about to.
+  bool listening = false;
 
   final _notices = StreamController<Notice>.broadcast();
   Stream<Notice> get notices => _notices.stream;
@@ -149,6 +153,11 @@ class Desktop extends ChangeNotifier {
       if (!health.keys || health.previousApp.isNotEmpty) {
         unawaited(refreshHealth().catchError(error));
       }
+      // The figures of today and of the last days. A timer until midnight
+      // would stand still while the computer sleeps.
+      if (_day != DateTime.now().day) {
+        unawaited(refreshHistory().catchError(error));
+      }
     });
   }
 
@@ -178,8 +187,10 @@ class Desktop extends ChangeNotifier {
 
   void _session(Json view) {
     final next = view['busy'] == true;
-    if (next != busy) {
+    final listens = const {'preparing', 'recording'}.contains(view['phase']);
+    if (next != busy || listens != listening) {
       busy = next;
+      listening = listens;
       notifyListeners();
     }
   }
@@ -242,13 +253,17 @@ class Desktop extends ChangeNotifier {
     devices().catchError(error),
   ]);
 
+  /// The day of the month when History was last read.
+  int _day = 0;
+
   Future<void> refreshHistory() async {
+    _day = DateTime.now().day;
     final [rows, sums] = await Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
     ]);
     recent = (rows! as List).cast<Json>();
-    totals = sums! as Json;
+    totals = Statistics(sums! as Json);
     historyVersion++;
     notifyListeners();
   }

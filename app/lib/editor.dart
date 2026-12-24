@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import 'desktop.dart';
 import 'shell/panel.dart';
+import 'rows.dart';
 
 /// A panel for changing or reading one thing. [children] scroll between its
 /// title and its buttons.
@@ -103,10 +104,7 @@ class EditorPanel extends StatelessWidget {
             liveRegion: true,
             child: Padding(
               padding: EdgeInsetsDirectional.only(start: side == null ? 20 : 0),
-              child: AnimatedSize(
-                duration: context.motionDuration(
-                  const Duration(milliseconds: 180),
-                ),
+              child: Growing(
                 alignment: AlignmentDirectional.centerStart,
                 child: SelectableText(
                   status,

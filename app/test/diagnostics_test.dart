@@ -144,7 +144,7 @@ void main() {
         );
         final desktop = await openApp(tester, core, size: size);
         final l = desktop.l;
-        await openPage(tester, AppPage.diagnostics);
+        await openPage(tester, AppPage.help);
         await _tapText(tester, '${l('diagnostics.all')} (4)');
         await shoot(tester, 'diagnostics-$name');
         await _report(tester, desktop);
@@ -206,7 +206,7 @@ void main() {
     await desktop.save({'aiEnabled': false});
     expect(parts().last, (Status.off, AppPage.ai));
 
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     await _tapText(tester, desktop.l('diagnostics.aiDisabled'));
     expect(desktop.page.value, AppPage.ai);
   });
@@ -216,11 +216,11 @@ void main() {
   ) async {
     final core = _core();
     final desktop = await openApp(tester, core);
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     expect(core.argsOf('diagnostic_log'), hasLength(1));
     await openPage(tester, AppPage.general);
     core.failures['diagnostic_log'] = 'disk';
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     expect(core.argsOf('diagnostic_log'), hasLength(2));
     expect(find.textContaining('disk'), findsOneWidget);
     await tap(tester, find.byTooltip(desktop.l('diagnostics.refreshLog')));
@@ -230,7 +230,7 @@ void main() {
   testApp('the log shows errors first', (tester) async {
     final desktop = await openApp(tester, _core());
     final l = desktop.l;
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     expect(find.textContaining('Backup failed'), findsOneWidget);
     expect(find.textContaining('stopped early'), findsNothing);
     await _tapText(tester, '${l('diagnostics.warnings')} (2)');
@@ -248,7 +248,7 @@ void main() {
         (waiting['${args['occurrence']}'] = Completer()).future;
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     await _report(tester, desktop);
     await _tapText(tester, l('diagnosticsReport.today'));
     await _tapText(tester, l('diagnosticsReport.older'));
@@ -264,7 +264,7 @@ void main() {
     final core = _core();
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     await _report(tester, desktop);
     Finder save() =>
         find.widgetWithText(FilledButton, l('diagnosticsReport.download'));
@@ -335,7 +335,7 @@ void main() {
     core.replies['diagnostic_preview'] = (_) => _summary(1);
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     await _report(tester, desktop);
     await _tapText(tester, l('diagnosticsReport.issue.crash'));
     answer(tester, 'offhand/files', (_) => '/tmp/report');

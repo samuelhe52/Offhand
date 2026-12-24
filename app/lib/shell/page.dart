@@ -27,7 +27,7 @@ double _margin(double width) =>
     math.max(ListInsets.wide.margin, (width - _column) / 2);
 
 /// A place or one of its panels: its title and actions above, and below them
-/// its [sections], all in one column.
+/// its [sections], all in one column. A tab has the title of its place.
 class AppPageView extends StatelessWidget {
   const AppPageView(
     this.page, {
@@ -46,7 +46,12 @@ class AppPageView extends StatelessWidget {
   final List<Widget> sections;
 
   @override
-  Widget build(BuildContext context) => page.parent == null
+  Widget build(BuildContext context) => page.isTab
+      ? LayoutBuilder(
+          builder: (_, box) =>
+              _Sections(margin: _margin(box.maxWidth), sections: sections),
+        )
+      : page.parent == null
       ? PageFrame(
           page: page,
           actions: actions,
@@ -90,7 +95,8 @@ class PageFrame extends StatelessWidget {
             titleSpacing: 0,
             title: Row(
               children: [
-                SizedBox(width: margin + ListInsets.wide.leading),
+                // The title and the switch end where the cards below them do.
+                SizedBox(width: margin),
                 Expanded(
                   child: FreeSpace(
                     child: Text(
@@ -104,10 +110,7 @@ class PageFrame extends StatelessWidget {
                 ...actions,
                 const SizedBox(width: 12),
                 CleanupSwitch(named: box.maxWidth >= _roomForNames),
-                // The switch ends where those in the rows do.
-                SizedBox(
-                  width: margin + ListInsets.wide.leading - Switch.edgeInset,
-                ),
+                SizedBox(width: margin - Switch.edgeInset),
               ],
             ),
           ),
@@ -146,13 +149,13 @@ class CleanupSwitch extends StatelessWidget {
                 color: on ? colors.primary : colors.onSurfaceVariant,
               ),
               if (named) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Text(
                   desktop.l('titleBar.aiCleanup'),
                   style: AppTextStyle.subheadline.of(context),
                 ),
               ],
-              const SizedBox(width: 2),
+              const SizedBox(width: 12 - Switch.edgeInset),
               Switch(
                 value: on,
                 semanticLabel: named ? null : desktop.l('titleBar.aiCleanup'),

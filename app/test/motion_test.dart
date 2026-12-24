@@ -5,6 +5,7 @@ import 'package:offhand/desktop.dart';
 import 'package:offhand/rows.dart';
 import 'package:offhand/shell/page.dart';
 import 'package:offhand/shell/panel.dart';
+import 'package:offhand/window.dart';
 
 import 'app.dart';
 import 'fake_core.dart';
@@ -82,12 +83,12 @@ void main() {
     expect(usual.last, (left: usual.first.left, top: 0.0, opacity: 1.0));
   });
 
-  testApp('every page inside a place arrives the same way', (tester) async {
+  testApp('every panel of a place arrives the same way', (tester) async {
     final desktop = await openApp(tester, filled());
     await settle(tester);
     List<_Sight>? usual;
     for (final page in AppPage.values) {
-      if (page.parent == null) continue;
+      if (!page.isPanel) continue;
       await openPage(tester, page.place);
       final row = await reach(tester, wayTo(desktop, page));
       final seen = await _watch(tester, page, () => tester.tap(row));
@@ -136,23 +137,19 @@ void main() {
   });
 
   testApp('with less motion everything is there at once', (tester) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    // As the window of a Mac tells it.
+    addTearDown(() => AppWindow.still.value = false);
     final core = filled(prefs: {'workMode': 'local'});
     final desktop = await openApp(tester, core);
+    await fromWindow(tester, 'still', true);
     await settle(tester);
     for (final place in AppPage.places.reversed) {
       final seen = await _watch(tester, place, _click(tester, desktop, place));
       expect(seen.toSet(), hasLength(1), reason: place.name);
     }
-    await openPage(tester, AppPage.general);
-    final row = find.text(desktop.l(AppPage.appearance.title));
-    final seen = await _watch(
-      tester,
-      AppPage.appearance,
-      () => tester.tap(row),
-    );
+    await openPage(tester, AppPage.ai);
+    final row = await reach(tester, wayTo(desktop, AppPage.rules));
+    final seen = await _watch(tester, AppPage.rules, () => tester.tap(row));
     expect(seen.map((sight) => sight.left).toSet(), hasLength(1));
     await openPage(tester, AppPage.speech);
     final advanced = desktop.l('voiceEngine.advanced');

@@ -8,6 +8,7 @@ import '../fields.dart';
 import '../glyphs.dart';
 import '../look.dart';
 import '../rows.dart';
+import '../round_slider.dart';
 import '../scale.dart';
 import '../shell/page.dart';
 import '../wave_preview.dart';
@@ -242,11 +243,14 @@ class _SizeState extends State<_Size> {
     return SettingSection(
       title: t('Size', '大小'),
       actions: [
-        if (interfaceScale != 1)
+        if (interfaceScale != usualScale)
           IconButtonData(
             glyph: AppGlyphs.backupRestore,
-            tooltip: t('Back to 100%', '恢复为 100%'),
-            onPressed: () => _save(desktop, 1),
+            tooltip: t(
+              'Back to ${_percent(usualScale)}',
+              '恢复为 ${_percent(usualScale)}',
+            ),
+            onPressed: () => _save(desktop, usualScale),
           ),
       ],
       rows: [
@@ -283,7 +287,7 @@ class _SizeState extends State<_Size> {
                             divisions: ((mostScale - leastScale) / _step)
                                 .round(),
                             value: scale,
-                            label: percent,
+                            shape: RoundSlider(context),
                             onChanged: (scale) =>
                                 setState(() => _draft = scale),
                             // The slider of prism_ui 0.2.0 also says this when
@@ -340,9 +344,7 @@ class _SizeState extends State<_Size> {
 
   /// Text at the size it will have.
   Widget _sample(BuildContext context, Desktop desktop, double scale) =>
-      AnimatedSize(
-        duration: context.motionDuration(const Duration(milliseconds: 200)),
-        curve: Curves.easeOutCubic,
+      Growing(
         alignment: Alignment.topLeft,
         child: MediaQuery(
           data: MediaQuery.of(context)
@@ -528,20 +530,18 @@ class _ColorWellState extends State<_ColorWell> {
       child: Semantics(
         button: true,
         label: label,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => AppWindow.pickColor(widget.value, _changed),
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: widget.shown,
-                ),
+        child: PressRegion(
+          onTap: () => AppWindow.pickColor(widget.value, _changed),
+          shape: AppShape.circle,
+          overlay: PressRegion.focusOverlay,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: widget.shown,
               ),
             ),
           ),
@@ -576,32 +576,31 @@ class _Swatches extends StatelessWidget {
           button: true,
           selected: index == selected,
           label: pair.join(' → '),
-          child: GestureDetector(
+          child: PressRegion(
             onTap: () => onSelected(index),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: AnimatedContainer(
-                duration: context.motionDuration(
-                  const Duration(milliseconds: 160),
+            shape: AppShape.circle,
+            overlay: PressRegion.focusOverlay,
+            child: AnimatedContainer(
+              duration: context.motionDuration(
+                const Duration(milliseconds: 160),
+              ),
+              width: 26,
+              height: 26,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  width: 2,
+                  color: index == selected
+                      ? context.colorScheme.primary
+                      : Colors.transparent,
                 ),
-                width: 26,
-                height: 26,
-                padding: const EdgeInsets.all(3),
+              ),
+              child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    width: 2,
-                    color: index == selected
-                        ? context.colorScheme.primary
-                        : Colors.transparent,
-                  ),
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [parseHex(pair.first), parseHex(pair.last)],
-                    ),
+                  gradient: LinearGradient(
+                    colors: [parseHex(pair.first), parseHex(pair.last)],
                   ),
                 ),
               ),

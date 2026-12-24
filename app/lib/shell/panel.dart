@@ -197,8 +197,8 @@ class _PanelState extends State<Panel> {
             Expanded(
               // The kit would leave room for the title bar of a place.
               child: TopInsetScope(
-                inset: _FadedTop.height,
-                child: _FadedTop(child: widget.body),
+                inset: FadedTop.height,
+                child: FadedTop(child: widget.body),
               ),
             ),
           ],
@@ -259,8 +259,8 @@ class _PanelState extends State<Panel> {
 }
 
 /// Lets what scrolls fade out below the title instead of ending at an edge.
-class _FadedTop extends StatelessWidget {
-  const _FadedTop({required this.child});
+class FadedTop extends StatelessWidget {
+  const FadedTop({super.key, required this.child});
 
   /// What is at the top starts below it.
   static const height = 10.0;

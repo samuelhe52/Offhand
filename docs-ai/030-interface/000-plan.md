@@ -26,7 +26,7 @@ Non-goals: new features, the recording panel, other languages.
 
 ### Scale
 
-> Superseded by [002](002-panels.md): the size is a setting, and 1.0 is the default.
+> Superseded by [002](002-panels.md): the size is a setting, and since [003](003-dashboard.md) 0.9 is the default.
 
 The whole interface is drawn at 0.8, as macOS draws iPad apps at 0.77. Text, controls, spacing and glyphs keep the proportions the kit was designed with, and one number changes them all. No text is smaller than 11 points on screen, the size of macOS's own small text.
 
@@ -39,7 +39,7 @@ The whole interface is drawn at 0.8, as macOS draws iPad apps at 0.77. Text, con
 | Words | Hotwords, and the replacements that used to be under AI cleanup. |
 | Speech | Microphone, where speech is recognized, services or models, language, a test. |
 | AI | Services, cleanup, styles, app rules, selected text, Voice translate and Ask anything. |
-| Settings | At the foot of the sidebar. Shortcuts, sounds, insertion and startup on the page itself; Appearance, History and storage, Backup, Troubleshooting and About behind it. |
+| Settings | At the foot of the sidebar. Shortcuts, sounds, insertion and startup on the page itself; Appearance, History and storage, Backup, Troubleshooting and About behind it. Since [003](003-dashboard.md), four tabs. |
 
 A page behind another opens inside its place, with a back button. Each place keeps its own. Superseded by [002](002-panels.md): it opens as a panel from the right.
 
@@ -95,3 +95,4 @@ All shortcuts are on one list, including the one that switches AI cleanup. A sho
 ## Amendments
 
 - Updated 2026-12-25: interface size as a setting, panels instead of pages and dialogs, the AI cleanup switch back in the title bar — see [002-panels.md](002-panels.md)
+- Updated 2026-12-25: Home as a dashboard, tabs in Settings, words on the page, a different calculation of time saved — see [003-dashboard.md](003-dashboard.md)

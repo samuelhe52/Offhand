@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/editor.dart';
+import 'package:offhand/rows.dart';
 import 'package:offhand/scale.dart';
 import 'package:offhand/shell/free_space.dart';
 import 'package:offhand/shell/page.dart';
@@ -41,41 +42,41 @@ void main() {
         () => tester.tapAt(_beside),
         () => closePanel(tester),
       ]) {
-        await openPage(tester, AppPage.appearance);
+        await openPage(tester, AppPage.rules);
         expect(find.byType(Panel), findsOneWidget);
         await close();
         await settle(tester);
         expect(find.byType(Panel), findsNothing);
-        expect(desktop.page.value, AppPage.general);
+        expect(desktop.page.value, AppPage.ai);
       }
     });
 
     testApp('the sidebar stays in use beside a panel', (tester) async {
       final desktop = await openApp(tester, filled());
-      await openPage(tester, AppPage.backup);
+      await openPage(tester, AppPage.translate);
       Finder place(AppPage page) => placeButton(desktop, page);
       await tap(tester, place(AppPage.words));
       expect(desktop.page.value, AppPage.words);
       expect(find.byType(Panel), findsNothing);
       // The place it belongs to is as it was left, and a second click
       // closes what is open there.
-      await tap(tester, place(AppPage.general));
-      expect(desktop.page.value, AppPage.backup);
+      await tap(tester, place(AppPage.ai));
+      expect(desktop.page.value, AppPage.translate);
       expect(find.byType(Panel), findsOneWidget);
-      await tap(tester, place(AppPage.general));
-      expect(desktop.page.value, AppPage.general);
+      await tap(tester, place(AppPage.ai));
+      expect(desktop.page.value, AppPage.ai);
       expect(find.byType(Panel), findsNothing);
     });
 
     testApp('Escape closes a panel that was left open', (tester) async {
       final desktop = await openApp(tester, filled());
-      await openPage(tester, AppPage.appearance);
+      await openPage(tester, AppPage.translate);
       await tap(tester, placeButton(desktop, AppPage.words));
-      await tap(tester, placeButton(desktop, AppPage.general));
-      expect(desktop.page.value, AppPage.appearance);
+      await tap(tester, placeButton(desktop, AppPage.ai));
+      expect(desktop.page.value, AppPage.translate);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await settle(tester);
-      expect(desktop.page.value, AppPage.general);
+      expect(desktop.page.value, AppPage.ai);
       expect(find.byType(Panel), findsNothing);
     });
 
@@ -90,9 +91,9 @@ void main() {
         'A long prompt',
       );
       await tester.pump();
-      await fromWindow(tester, 'page', 'about');
+      await fromWindow(tester, 'page', 'help');
       await settle(tester);
-      expect(desktop.page.value, AppPage.about);
+      expect(desktop.page.value, AppPage.help);
       await tap(tester, placeButton(desktop, AppPage.ai));
       expect(find.text('A long prompt'), findsOneWidget);
       expect(_question, findsNothing);
@@ -100,7 +101,6 @@ void main() {
 
     testApp('a menu inside a panel takes the first Escape', (tester) async {
       await openApp(tester, filled());
-      await openPage(tester, AppPage.appearance);
       await openPage(tester, AppPage.translate);
       await tap(tester, inPanel(find.text('English')));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -175,7 +175,7 @@ void main() {
     final slider = await reach(tester, find.byType(Slider));
     final before = tester.getRect(slider);
     final press = await tester.startGesture(before.center);
-    await press.moveTo(before.centerRight - const Offset(2, 0));
+    await press.moveTo(before.centerRight - const Offset(8, 0));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('140%'), findsWidgets);
     // Not yet, or the slider would leave the pointer.
@@ -189,9 +189,9 @@ void main() {
       MediaQuery.sizeOf(tester.element(find.byType(Sidebar))).width,
       closeTo(1120 / 1.4, .01),
     );
-    await tap(tester, find.byTooltip('Back to 100%'));
-    expect(desktop.prefs['interfaceScale'], 1);
-    expect(find.byTooltip('Back to 100%'), findsNothing);
+    await tap(tester, find.byTooltip('Back to 90%'));
+    expect(desktop.prefs['interfaceScale'], usualScale);
+    expect(find.byTooltip('Back to 90%'), findsNothing);
   });
 
   // What a review found.
@@ -206,7 +206,7 @@ void main() {
             {
               'id': name,
               'name': name,
-              'words': ['$name-word'],
+              'words': [for (var i = 0; i < 20; i++) '$name-$i'],
             },
         ],
       },
@@ -215,10 +215,11 @@ void main() {
     await openPage(tester, AppPage.words);
     await tester.enterText(find.byType(SearchField), 'Chem');
     await settle(tester);
-    await tap(tester, find.text('Chem').hitTestable().last);
-    await tap(tester, inPanel(find.text('Delete')));
+    expect(find.text('Work'), findsNothing);
+    expect(find.text('Chem-19'), findsOneWidget);
+    await tap(tester, find.byTooltip('Delete'));
     await tap(tester, find.text('Delete').hitTestable().last);
-    // Fewer groups than need a search, but the word in it still filters.
+    // Even if there are fewer words than need a search by now.
     await tester.enterText(find.byType(SearchField), '');
     await settle(tester);
     expect(_texts(), containsAll(['Work', 'Friends', 'Law', 'Music']));
@@ -257,11 +258,11 @@ void main() {
     core.replies['backup_export'] = (_) => done.future;
     final desktop = await openApp(tester, core);
     answer(tester, 'offhand/files', (_) => '/tmp/offhand-backup.zip');
-    await openPage(tester, AppPage.backup);
+    await openPage(tester, AppPage.data);
     await tap(tester, find.text(desktop.l('backup.export')).last);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    await closePanel(tester);
-    await openPage(tester, AppPage.backup);
+    await openPage(tester, AppPage.general);
+    await openPage(tester, AppPage.data);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     await tester.tap(
       find.text(desktop.l('backup.export')).last,
@@ -269,7 +270,7 @@ void main() {
     );
     await settle(tester);
     expect(core.argsOf('backup_export'), hasLength(1));
-    await closePanel(tester);
+    await openPage(tester, AppPage.general);
     done.completeError(const CoreError('The disk is full.'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -332,7 +333,7 @@ void main() {
 
   testApp('a report says what it still needs', (tester) async {
     final desktop = await openApp(tester, filled());
-    await openPage(tester, AppPage.diagnostics);
+    await openPage(tester, AppPage.help);
     await tap(
       tester,
       await reach(
@@ -460,7 +461,7 @@ void main() {
     final done = Completer<Object?>();
     core.replies['webdav_list'] = (_) => done.future;
     final desktop = await openApp(tester, core);
-    await openPage(tester, AppPage.backup);
+    await openPage(tester, AppPage.data);
     Future<void> check() async {
       await tap(tester, find.byTooltip(desktop.l('webdav.settingsTitle')));
       await tester.tap(find.text(desktop.l('webdav.test')));
@@ -488,14 +489,14 @@ void main() {
 
   testApp('two requests from the menu ask one question', (tester) async {
     final desktop = await openApp(tester, filled());
-    await openPage(tester, AppPage.backup);
+    await openPage(tester, AppPage.data);
     await tap(tester, find.byTooltip(desktop.l('webdav.settingsTitle')));
     await tester.enterText(
       inPanel(find.byType(TextField)).first,
       'https://other.example.com/dav',
     );
     await settle(tester);
-    for (final page in ['about', 'general']) {
+    for (final page in ['help', 'general']) {
       await fromWindow(tester, 'page', page);
       await settle(tester);
     }
@@ -582,8 +583,11 @@ void main() {
           )
           .first,
     );
-    void check(String when) =>
-        expect(told, [0, sidebar(), title().left, title().right], reason: when);
+    void check(String when) => expect(told, [
+      // In points of the screen.
+      for (final x in [0, sidebar(), title().left, title().right])
+        closeTo(x * interfaceScale, .01),
+    ], reason: when);
     check('at first');
     tester.view.physicalSize = const Size(1500, 900);
     await settle(tester);
@@ -611,7 +615,7 @@ void main() {
     expect(find.byType(Panel), findsNothing);
   });
 
-  for (final from in [AppPage.home, AppPage.diagnostics]) {
+  for (final from in [AppPage.home, AppPage.help]) {
     testApp('what is typed in a rule stays when ${from.name} leads to AI', (
       tester,
     ) async {
@@ -632,8 +636,8 @@ void main() {
       await tap(
         tester,
         from == AppPage.home
-            ? find.text('Set up')
-            : inPanel(find.text(desktop.l('titleBar.aiCleanup'))).first,
+            ? find.text('No AI service')
+            : find.widgetWithText(SettingRow, desktop.l('titleBar.aiCleanup')),
       );
       expect(find.text('My rule'), findsOneWidget);
       expect(_question, findsOneWidget);
@@ -718,9 +722,9 @@ void main() {
     core.replies['backup_inspect'] = (_) => done.future;
     await openApp(tester, core);
     answer(tester, 'offhand/files', (_) => ['/tmp/backup.zip']);
-    await openPage(tester, AppPage.backup);
-    await tap(tester, inPanel(find.text('Import')).last);
-    await closePanel(tester);
+    await openPage(tester, AppPage.data);
+    await tap(tester, find.text('Import').last);
+    await openPage(tester, AppPage.general);
     done.completeError(const CoreError('The disk went away.'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -753,9 +757,9 @@ void main() {
         ],
       },
     );
-    await openApp(tester, core);
-    // The switch in the title bar is left.
-    expect(find.text('AI cleanup'), findsOneWidget);
+    final desktop = await openApp(tester, core);
+    await tap(tester, find.text('By the speech service'));
+    expect(desktop.page.value, AppPage.speech);
   });
 
   testApp('a screen reader hears the size and can change it', (tester) async {
@@ -766,12 +770,12 @@ void main() {
     SemanticsNode node() => tester.getSemantics(slider);
     expect(
       (node().label, node().value, node().increasedValue),
-      ('Size', '100%', '105%'),
+      ('Size', '90%', '95%'),
     );
     node().owner!.performAction(node().id, SemanticsAction.increase);
     await settle(tester);
-    expect(desktop.prefs['interfaceScale'], 1.05);
-    expect(node().value, '105%');
+    expect(desktop.prefs['interfaceScale'], .95);
+    expect(node().value, '95%');
     handle.dispose();
   });
 }

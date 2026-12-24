@@ -27,7 +27,7 @@ class WavePreview extends StatelessWidget {
           const SizedBox(height: 8),
         ],
         AnimatedContainer(
-          duration: const Duration(milliseconds: 260),
+          duration: context.motionDuration(const Duration(milliseconds: 260)),
           curve: const Cubic(0.22, 1, 0.36, 1),
           height: 38,
           padding: const EdgeInsets.symmetric(horizontal: 16),

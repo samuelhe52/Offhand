@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:offhand/core.dart';
+import 'package:offhand/records/statistics.dart';
 
 /// Answers the pages from memory, and remembers what they asked.
 class FakeCore implements Core {
@@ -91,10 +92,7 @@ class FakeCore implements Core {
         {'id': 'built-in', 'name': 'MacBook Pro Microphone', 'default': true},
         {'id': 'usb', 'name': 'Podcast Microphone', 'default': false},
       ],
-      'statistics' => <String, Object?>{
-        'characters': 48213,
-        'seconds': 14520.0,
-      },
+      'statistics' => const <String, Object?>{},
       'query_history' => [
         for (final (index, text) in const [
           'Could you move our call to Thursday and send me the notes before then',
@@ -306,22 +304,7 @@ FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
           {...entry},
     ].take(args['limit'] as int? ?? 5).toList();
   };
-  core.replies['statistics'] = (_) => <String, Object?>{
-    'characters': 48213,
-    'seconds': 14520.0,
-    'count': 1284,
-    'transcripts': 1201,
-    'activeDays': 63,
-    'longest': 312.4,
-    'first': start.subtract(const Duration(days: 90)).millisecondsSinceEpoch,
-    'hours': const [
-      2, 0, 0, 0, 0, 1, 4, 18, 64, 120, 142, 96, //
-      40, 88, 131, 150, 122, 90, 44, 30, 52, 47, 28, 15,
-    ],
-    'modes': const {'local': 900, 'cloud_api': 384},
-    'presets': const {'Clean': 700, 'Letters': 300, 'For coding agents': 284},
-    'apps': const {'Zed': 520, 'Mail': 310, '微信': 254, 'Safari': 200},
-  };
+  core.replies['statistics'] = (_) => usage(90);
   core.replies['accelerators'] = (_) => ['Apple M3 Max'];
   core.replies['model_folder'] = (_) => {
     'current': '/Users/me/Library/Application Support/Offhand/models',
@@ -336,3 +319,25 @@ FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
   };
   return core;
 }
+
+/// What `statistics` answers after dictating in the last [days].
+Json usage(int days) => {
+  'days': {
+    for (final (index, day) in lastDays(days).indexed)
+      // Nothing on some days.
+      if (index % 6 != 4)
+        '$day'.substring(0, 10): {
+          'count': 9 + index % 5,
+          'words': 180 + index * 37 % 420,
+          'typed': 160.0 + index * 37 % 420,
+          'talking': 70.0 + index * 11 % 90,
+          'waiting': 8.0,
+        },
+  },
+  'hours': const [
+    2, 0, 0, 0, 0, 1, 4, 18, 64, 120, 142, 96, //
+    40, 88, 131, 150, 122, 90, 44, 30, 52, 47, 28, 15,
+  ],
+  'presets': const {'Clean': 400, 'Letters': 300, 'For coding agents': 2},
+  'apps': const {'Zed': 520, 'Mail': 110, '微信': 54, 'Safari': 20},
+};

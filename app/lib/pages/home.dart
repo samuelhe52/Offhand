@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/shapes/shapes.dart';
 
 import '../app_page.dart';
 import '../core.dart';
@@ -12,25 +13,29 @@ import '../desktop.dart';
 import '../engines/local_models.dart';
 import '../engines/microphone.dart';
 import '../engines/services.dart';
+import '../glyphs.dart';
 import '../permission_rows.dart';
+import '../records/bars.dart';
 import '../records/dictation.dart';
 import '../records/figures.dart';
+import '../records/statistics.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 import '../shortcut_row.dart';
 import '../shortcuts.dart';
 
-/// What the next dictation will use, and what the last ones were.
+const _gap = 12.0;
+
+/// Whether dictation is ready, what the next one will use, and what the last
+/// ones were.
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:health, :totals, :l, :t) = desktop;
+    final Desktop(:health, :l, :t) = desktop;
     final blocked = health.mac && (!health.accessibility || !health.microphone);
-    final characters = (totals['characters'] as num?)?.toInt() ?? 0;
-    final seconds = (totals['seconds'] as num?)?.toDouble() ?? 0;
     final recent = [
       for (final row in desktop.recent)
         if (Entry(row).words.trim().isNotEmpty) row,
@@ -46,14 +51,7 @@ class HomePage extends StatelessWidget {
     return AppPageView(
       AppPage.home,
       sections: [
-        SettingSection(
-          rows: [
-            const _Microphone(),
-            const _Speech(),
-            if (desktop.prefs.flag('aiEnabled') && !desktop.speechCleansUp)
-              const _Cleanup(key: ValueKey('cleanup')),
-          ],
-        ),
+        _Dashboard(blocked: blocked),
         if (blocked)
           PermissionSection(
             key: const ValueKey('permissions'),
@@ -73,25 +71,6 @@ class HomePage extends StatelessWidget {
                 WarningRow(key: ValueKey(warning), warning),
             ],
           ),
-        if (characters == 0 && !blocked)
-          const _FirstTime(key: ValueKey('first')),
-        if (characters > 0)
-          Column(
-            key: const ValueKey('numbers'),
-            children: [
-              ListHeader(title: l('nav.usage')),
-              Figures(columns: 4, onTap: () => desktop.open(AppPage.usage), [
-                (
-                  'totalChars',
-                  NumberFormat.decimalPattern(desktop.locale)
-                      .format(characters),
-                ),
-                ('dictationTime', readableTime(desktop, seconds)),
-                ('savedTime', readableTime(desktop, typingSeconds(characters))),
-                ('avgSpeed', readableSpeed(desktop, characters, seconds)),
-              ]),
-            ],
-          ),
         if (recent.isNotEmpty)
           SettingSection(
             key: const ValueKey('recent'),
@@ -106,35 +85,450 @@ class HomePage extends StatelessWidget {
   }
 }
 
-class _Microphone extends StatelessWidget {
-  const _Microphone();
+/// The cards, on one grid of two and of three columns.
+class _Dashboard extends StatelessWidget {
+  const _Dashboard({required this.blocked});
+
+  final bool blocked;
+
+  /// Two cards beside each other need this much, and so do three small ones.
+  static const _wide = 520.0;
 
   @override
-  Widget build(BuildContext context) => const MicrophoneRow(testable: false);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final wide = box.maxWidth >= _wide;
+      Widget row(List<Widget> cards) => wide
+          ? IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: _gap,
+                children: [for (final card in cards) Expanded(child: card)],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: _gap,
+              children: cards,
+            );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: _gap,
+        children: [
+          row([_Status(blocked: blocked), const _Week()]),
+          row(const [_Microphone(), _Speech(), _Cleanup()]),
+        ],
+      );
+    },
+  );
 }
 
-/// A choice that cannot work yet, and a button to where that is solved.
-class _Unready extends StatelessWidget {
-  const _Unready(this.page, {required this.title, required this.problem});
+/// Whether Offhand is listening, with a button that starts and ends a
+/// dictation.
+class _Status extends StatelessWidget {
+  const _Status({required this.blocked});
 
-  final AppPage page;
-  final String title;
-  final String problem;
+  final bool blocked;
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    return SettingRow(
-      title: title,
-      subtitle: problem,
-      problem: true,
-      trailingInset: blankAfterText,
-      trailing: TextButton(
-        onPressed: () => desktop.open(page),
-        child: Text(desktop.t('Set up', '去设置')),
+    final Desktop(:t, :busy, :listening) = desktop;
+    final unready = !blocked && speechProblem(desktop).isNotEmpty;
+    final title = listening
+        ? t('Listening', '正在听')
+        : busy
+        ? t('Writing', '正在书写')
+        : blocked || unready
+        ? t('Not ready yet', '尚未就绪')
+        : t('Ready', '已就绪');
+    return FigureCard(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 132),
+        child: Row(
+          spacing: 16,
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  SwapText(
+                    title,
+                    style: AppTextStyle.title1.of(context, emphasized: true),
+                  ),
+                  if (!blocked && !unready) _HowTo(busy: busy),
+                ],
+              ),
+            ),
+            _DictateButton(
+              label: busy ? t('Stop', '停止') : t('Start a dictation', '开始听写'),
+              lively: listening,
+              // Writing cannot be hurried.
+              onTap: blocked || busy && !listening
+                  ? null
+                  : unready
+                  ? () => desktop.open(AppPage.speech)
+                  : () => desktop.command('toggle'),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// Which keys to press.
+class _HowTo extends StatelessWidget {
+  const _HowTo({required this.busy});
+
+  /// A dictation is going on.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:prefs, :t) = desktop;
+    final free = prefs.text('shortcutHandsFree');
+    final held = prefs.text('shortcutPTT');
+    final shortcut = free.isEmpty ? held : free;
+    if (shortcut.isEmpty && !busy) return const SizedBox.shrink();
+    final text = busy
+        ? t('Press {key} to cancel', '按 {key} 取消')
+        : free.isEmpty
+        ? t('Hold {key} and speak', '按住 {key} 说话')
+        : desktop.totals.all.words == 0
+        ? desktop.l('home.newUserHint')
+        : t('Press {key} and speak', '按 {key} 开始说话');
+    final [before, ...after] = text.split('{key}');
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: before),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                for (final key
+                    in busy ? const ['Esc'] : shortcutKeys(desktop, shortcut))
+                  KeyCap(key),
+              ],
+            ),
+          ),
+          TextSpan(text: after.join()),
+        ],
+      ),
+      style: AppTextStyle.subheadline
+          .of(context)
+          .copyWith(color: context.colorScheme.onSurfaceVariant, height: 1.6),
+    );
+  }
+}
+
+/// A microphone on a round shape that opens into petals and turns while it is
+/// [lively].
+class _DictateButton extends StatefulWidget {
+  const _DictateButton({
+    required this.label,
+    required this.lively,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool lively;
+  final VoidCallback? onTap;
+
+  @override
+  State<_DictateButton> createState() => _DictateButtonState();
+}
+
+class _DictateButtonState extends State<_DictateButton>
+    with TickerProviderStateMixin {
+  late final _opening = AnimationController(
+    vsync: this,
+    value: widget.lively ? 1 : 0,
+  );
+  late final _turning = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  );
+  late final _open = CurvedAnimation(
+    parent: _opening,
+    curve: Curves.easeOutBack,
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _opening.duration = context.motionDuration(
+      const Duration(milliseconds: 420),
+    );
+    _turn();
+  }
+
+  @override
+  void didUpdateWidget(_DictateButton old) {
+    super.didUpdateWidget(old);
+    if (widget.lively == old.lively) return;
+    widget.lively ? _opening.forward() : _opening.reverse();
+    _turn();
+  }
+
+  void _turn() {
+    if (widget.lively && !context.disableAnimations) {
+      if (!_turning.isAnimating) _turning.repeat();
+    } else {
+      _turning.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    _opening.dispose();
+    _turning.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final enabled = widget.onTap != null;
+    final fill = enabled || widget.lively
+        ? colors.primary
+        : colors.onSurface.withValues(alpha: 0.12);
+    return Tooltip(
+      message: widget.label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.label,
+        child: PressRegion(
+          onTap: widget.onTap,
+          shape: AppShape.circle,
+          overlay: PressRegion.focusOverlay,
+          child: SizedBox.square(
+            dimension: 104,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _Petals(_open, _turning, fill)),
+                  ),
+                ),
+                GlyphIcon(
+                  AppGlyphs.mic,
+                  size: 38,
+                  fill: 1,
+                  color: enabled || widget.lively
+                      ? colors.onPrimary
+                      : colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final _petals = Morph(MaterialShapes.circle, MaterialShapes.cookie9Sided);
+
+class _Petals extends CustomPainter {
+  _Petals(this.open, this.turn, this.color)
+    : super(repaint: Listenable.merge([open, turn]));
+
+  final Animation<double> open;
+  final Animation<double> turn;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void shape(double scale, double angle, Color color) {
+      canvas
+        ..save()
+        ..translate(size.width / 2, size.height / 2)
+        ..rotate(angle)
+        ..scale(size.width * scale)
+        ..translate(-0.5, -0.5)
+        ..drawPath(
+          _petals.toPath(progress: open.value.clamp(0, 1)),
+          Paint()..color = color,
+        )
+        ..restore();
+    }
+
+    final angle = turn.value * 2 * math.pi;
+    shape(
+      0.86 + 0.14 * open.value,
+      -angle,
+      color.withValues(alpha: color.a * 0.18),
+    );
+    shape(0.74 + 0.04 * open.value, angle, color);
+  }
+
+  @override
+  bool shouldRepaint(_Petals old) => old.color != color;
+}
+
+/// The words of the last seven days.
+class _Week extends StatelessWidget {
+  const _Week();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:l, :t, :locale, :totals, :prefs) = desktop;
+    final days = lastDays(7);
+    final week = days.fold(const Tally(), (sum, day) => sum + totals.on(day));
+    final saved = week.savedAt(prefs.number('typingSpeed'));
+    return FigureCard(
+      glyph: AppGlyphs.chart,
+      title: t('Last 7 days', '最近 7 天'),
+      end: Glyphs.chevronForward,
+      label: l('nav.usage'),
+      onTap: () => desktop.open(AppPage.usage),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 12,
+            children: [
+              Expanded(
+                child: Figure(
+                  readableNumber(desktop, week.words),
+                  unit: t(week.words == 1 ? 'word' : 'words', '字'),
+                ),
+              ),
+              // Less than a minute says nothing.
+              if (saved >= 60)
+                Text(
+                  t(
+                    '${readableTime(desktop, saved)} saved',
+                    '节省 ${readableTime(desktop, saved)}',
+                  ),
+                  style: context.listCaptionStyle,
+                ),
+            ],
+          ),
+          BarChart(height: 52, current: days.length - 1, [
+            for (final day in days)
+              (
+                value: totals.on(day).words,
+                label: DateFormat.E(locale).format(day),
+                tip:
+                    '${DateFormat.MMMEd(locale).format(day)} · '
+                    '${readableWords(desktop, totals.on(day).words)}',
+              ),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// What is chosen for the next dictation. A click opens a menu of the others,
+/// or what has to be set up first.
+class _Choice<T> extends StatelessWidget {
+  const _Choice({
+    required this.glyph,
+    required this.title,
+    required this.text,
+    this.problem = false,
+    this.options = const [],
+    this.value,
+    this.onChanged,
+    this.onTap,
+  });
+
+  final Glyph glyph;
+  final String title;
+
+  /// What is chosen, or what is wrong.
+  final String text;
+  final bool problem;
+  final List<(T, String)> options;
+  final T? value;
+  final ValueChanged<T>? onChanged;
+
+  /// Instead of a menu.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final onChanged = this.onChanged;
+    Widget card(VoidCallback? onTap, Glyph? end) => FigureCard(
+      glyph: glyph,
+      title: title,
+      end: end,
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+      child: SwapText(
+        text,
+        maxLines: 1,
+        style: AppTextStyle.subheadline
+            .of(context, emphasized: true)
+            .copyWith(color: problem ? colors.onWarningContainer : null),
+      ),
+    );
+    if (onChanged == null) {
+      return card(onTap, onTap == null ? null : Glyphs.chevronForward);
+    }
+    return PopupAnchor(
+      targetBuilder: (open) => card(open, Glyphs.picker),
+      popupBuilder: (_) =>
+          optionsMenu<T?>(options, value, (choice) => onChanged(choice as T)),
+    );
+  }
+}
+
+class _Microphone extends StatelessWidget {
+  const _Microphone();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final (:options, :gone) = microphones(desktop);
+    final chosen = desktop.prefs.text('selectedMic');
+    final system = desktop.mics
+        .where((mic) => mic['default'] == true)
+        .firstOrNull;
+    return _Choice(
+      glyph: AppGlyphs.mic,
+      title: desktop.l('mic.select'),
+      // The card has no room to say that it is also the default.
+      text: chosen.isEmpty && system != null
+          ? '${system['name']}'
+          : options.where((option) => option.$1 == chosen).first.$2,
+      problem: gone,
+      options: options,
+      value: chosen,
+      onChanged: (mic) => desktop.save({'selectedMic': mic}),
+    );
+  }
+}
+
+/// Why speech cannot be recognized, or nothing.
+String speechProblem(Desktop desktop) {
+  final Desktop(:l, :prefs, :localModel, speechService: service) = desktop;
+  return prefs.text('workMode') == 'local'
+      ? (localModel?['installed'] == true
+            ? ''
+            : l('modeStatus.modelNotDownloaded'))
+      : service == null
+      ? l('modeStatus.noAsrService')
+      : desktop.missing(service);
 }
 
 /// Which model or service recognizes speech, on this computer or not.
@@ -145,18 +539,23 @@ class _Speech extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :prefs, :localModel, speechService: service) = desktop;
-    final local = prefs.text('workMode') == 'local';
-    final installed = localModel != null && localModel['installed'] == true;
-    final problem = local
-        ? (installed ? '' : l('modeStatus.modelNotDownloaded'))
-        : service == null
-        ? l('modeStatus.noAsrService')
-        : desktop.missing(service);
+    final problem = speechProblem(desktop);
     if (problem.isNotEmpty) {
-      return _Unready(AppPage.speech, title: l('nav.speech'), problem: problem);
+      return _Choice<void>(
+        glyph: AppGlyphs.volume,
+        title: l('nav.speech'),
+        text: problem,
+        problem: true,
+        onTap: () => desktop.open(AppPage.speech),
+      );
     }
-    return OptionsRow<(String, Object?)>(
+    final local = prefs.text('workMode') == 'local';
+    return _Choice<(String, Object?)>(
+      glyph: AppGlyphs.volume,
       title: l('nav.speech'),
+      text: local
+          ? modelName(desktop, localModel!)
+          : desktop.titleOf(ServiceKind.asr, service!),
       options: [
         for (final model in desktop.models)
           if (model['installed'] == true)
@@ -183,67 +582,45 @@ class _Speech extends StatelessWidget {
   }
 }
 
-/// How AI edits the next dictation, unless the speech service does that by
-/// itself. The title bar has the switch for it.
+/// How AI edits the next dictation. The title bar has the switch for it.
 class _Cleanup extends StatelessWidget {
-  const _Cleanup({super.key});
+  const _Cleanup();
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t, :prefs, :styles, aiService: service) = desktop;
-    if (service == null || desktop.missing(service).isNotEmpty) {
-      return _Unready(
-        AppPage.ai,
-        title: l('titleBar.aiCleanup'),
-        problem: service == null
-            ? t('No AI service is set up', '还没有设置 AI 服务')
-            : desktop.missing(service),
-      );
+    final on = prefs.flag('aiEnabled');
+    Widget fixed(String text, AppPage page, {bool problem = false}) =>
+        _Choice<void>(
+          glyph: AppGlyphs.sparkle,
+          title: l('titleBar.aiCleanup'),
+          text: text,
+          problem: problem,
+          onTap: () => desktop.open(page),
+        );
+    if (on && desktop.speechCleansUp) {
+      return fixed(t('By the speech service', '由语音服务完成'), AppPage.speech);
     }
-    final style = prefs.text('activePresetId');
-    return OptionsRow(
+    final problem = service == null
+        ? t('No AI service', '没有 AI 服务')
+        : desktop.missing(service);
+    if (on && problem.isNotEmpty) {
+      return fixed(problem, AppPage.ai, problem: true);
+    }
+    final saved = prefs.text('activePresetId');
+    final chosen =
+        styles.where((style) => style.id == saved).firstOrNull ??
+        styles.firstWhere((style) => style.id == defaultStyle);
+    return _Choice<String>(
+      glyph: AppGlyphs.sparkle,
       title: l('titleBar.aiCleanup'),
+      text: on ? chosen.name : t('Off', '已关闭'),
       options: [for (final style in styles) (style.id, style.name)],
-      value: styles.any((each) => each.id == style) ? style : defaultStyle,
-      onChanged: (style) => desktop.save({'activePresetId': style}),
-    );
-  }
-}
-
-/// How to start, until the person has done it once.
-class _FirstTime extends StatelessWidget {
-  const _FirstTime({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final shortcut = desktop.prefs.text('shortcutHandsFree');
-    if (shortcut.isEmpty) return const SizedBox.shrink();
-    final [before, ...after] = desktop.l('home.newUserHint').split('{key}');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 48),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(text: before),
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  for (final key in shortcutKeys(desktop, shortcut))
-                    KeyCap(key),
-                ],
-              ),
-            ),
-            TextSpan(text: after.join()),
-          ],
-        ),
-        textAlign: TextAlign.center,
-        style: AppTextStyle.headline.of(context).copyWith(height: 1.7),
-      ),
+      // Off, no style is in use, and choosing one turns it on.
+      value: on ? chosen.id : null,
+      onChanged: (style) =>
+          desktop.save({'activePresetId': style, if (!on) 'aiEnabled': true}),
     );
   }
 }

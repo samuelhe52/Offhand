@@ -14,8 +14,10 @@ pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
         "accentColor": "#0a84ff",
         "colorStyle": "vivid",
         // How large the window draws everything, from 0.8 to 1.4.
-        "interfaceScale": 1.0,
+        "interfaceScale": 0.9,
         "sidebarCollapsed": false,
+        // Words a minute, which Usage compares dictation with.
+        "typingSpeed": 50,
         "logRetentionDays": 30,
 
         "overlayWaveTheme": "black-rainbow",
@@ -210,6 +212,7 @@ fn only_known_settings_can_be_saved() {
     assert!(sized(0.8).is_ok() && sized(1.4).is_ok());
     // Smaller or larger, the slider that puts it right could not be used.
     assert!(sized(0.).is_err() && sized(9.).is_err());
+    assert!(change(json!({"typingSpeed":0})).unwrap().check().is_err());
 }
 
 impl Preferences {
@@ -326,7 +329,7 @@ impl Preferences {
             return Err("Time interval out of range".into());
         }
         let scale = self.value("interfaceScale").as_f64().unwrap_or_default();
-        if !(0.8..=1.4).contains(&scale) {
+        if !(0.8..=1.4).contains(&scale) || !(10..=300).contains(&self.number("typingSpeed")) {
             return Err("Unsupported setting".into());
         }
         if !matches!(self.work_mode.as_str(), "local" | "cloud_api")

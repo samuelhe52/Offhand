@@ -136,7 +136,7 @@ class _Dots extends StatelessWidget {
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: context.motionDuration(const Duration(milliseconds: 200)),
             width: i == current ? 24 : 6,
             height: 6,
             decoration: BoxDecoration(
@@ -281,7 +281,7 @@ class _ConfirmKeyState extends State<_ConfirmKey> with ShortcutCapture {
         Semantics(
           liveRegion: true,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: context.motionDuration(const Duration(milliseconds: 150)),
             padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
             decoration: BoxDecoration(
               color: held ? accent : accent.withValues(alpha: 0.1),

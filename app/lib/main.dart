@@ -13,6 +13,7 @@ import 'scale.dart';
 import 'shell/messages.dart';
 import 'shell/shell.dart';
 import 'ui_strings.dart';
+import 'window.dart';
 
 Future<void> main() async {
   ScaledBinding.ensureInitialized();
@@ -60,18 +61,25 @@ class OffhandApp extends StatelessWidget {
             UiStringsDelegate(chinese: desktop.chinese),
             GlobalWidgetsLocalizations.delegate,
           ],
-          builder: (context, child) {
-            final media = MediaQuery.of(context);
-            return MediaQuery(
-              data: media.copyWith(textScaler: ReadableText(media.textScaler)),
-              child: ViewScope(
-                size: media.size,
-                // A narrow window is still a window, not a phone.
-                isMobile: false,
-                child: Messages(child: child!),
-              ),
-            );
-          },
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: AppWindow.still,
+            builder: (context, still, child) {
+              final media = MediaQuery.of(context);
+              return MediaQuery(
+                data: media.copyWith(
+                  textScaler: ReadableText(media.textScaler),
+                  disableAnimations: still || media.disableAnimations,
+                ),
+                child: ViewScope(
+                  size: media.size,
+                  // A narrow window is still a window, not a phone.
+                  isMobile: false,
+                  child: child!,
+                ),
+              );
+            },
+            child: Messages(child: child!),
+          ),
           home: const Shell(),
         );
       },

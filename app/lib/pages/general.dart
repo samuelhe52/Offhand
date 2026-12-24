@@ -2,12 +2,10 @@ import 'package:flutter/widgets.dart';
 
 import '../app_page.dart';
 import '../desktop.dart';
-import '../look.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 import '../shortcut_row.dart';
 import '../shortcuts.dart';
-import 'storage.dart';
 
 class GeneralPage extends StatelessWidget {
   const GeneralPage({super.key});
@@ -15,23 +13,12 @@ class GeneralPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :health, :l, :t) = desktop;
+    final Desktop(:prefs, :health, :l) = desktop;
     final mac = health.mac;
     final paste = prefs.text('pasteMethod');
-    final blocked = mac && (!health.accessibility || !health.microphone);
     return AppPageView(
       AppPage.general,
       sections: [
-        SettingSection(
-          rows: [
-            PageRow(
-              AppPage.appearance,
-              subtitle: l('theme.${Look.of(prefs).mode.name}'),
-            ),
-            PageRow(AppPage.storage, subtitle: storageSummary(desktop)),
-            const PageRow(AppPage.backup),
-          ],
-        ),
         const ShortcutSection(),
         SettingSection(
           title: l('settings.dictation.title'),
@@ -91,19 +78,6 @@ class GeneralPage extends StatelessWidget {
               title: l('settings.app.autoLaunch${mac ? 'Mac' : ''}'),
             ),
             PrefToggle('startHidden', title: l('settings.app.startHidden')),
-          ],
-        ),
-        SettingSection(
-          rows: [
-            PageRow(
-              AppPage.diagnostics,
-              subtitle: blocked ? t('A permission is missing', '缺少权限') : null,
-              problem: blocked,
-            ),
-            PageRow(
-              AppPage.about,
-              subtitle: t('Version ${health.version}', '版本 ${health.version}'),
-            ),
           ],
         ),
       ],

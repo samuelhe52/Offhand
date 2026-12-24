@@ -17,9 +17,11 @@ class FormattingSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :l) = desktop;
+    final Desktop(:prefs, :l, :t) = desktop;
     return SettingSection(
-      title: l('textFormat.title'),
+      title: prefs.flag('aiEnabled')
+          ? t('When AI cleanup is skipped', 'AI 整理未执行时')
+          : l('textFormat.title'),
       rows: [
         for (final (key, text) in const [
           ('autoSegment', 'autoSegment'),

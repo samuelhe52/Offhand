@@ -120,10 +120,7 @@ class _DictationRowState extends State<DictationRow> {
               _tools(context, desktop),
             ],
           ),
-          AnimatedSize(
-            duration: context.motionDuration(const Duration(milliseconds: 220)),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
+          Growing(
             child: !open
                 ? const SizedBox(width: double.infinity)
                 : Padding(

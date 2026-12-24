@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
+import 'package:offhand/customize/prompts.dart';
 import 'package:offhand/look.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -14,8 +15,8 @@ void main() {
   // Text that does not fit fails a test by itself.
   for (final chinese in [false, true]) {
     for (final (theme, size, scale) in [
-      ('light', const Size(1120, 768), 1.0),
-      ('dark', const Size(800, 600), 1.0),
+      ('light', const Size(1120, 768), 0.9),
+      ('dark', const Size(800, 600), 0.9),
       ('light', const Size(800, 600), 1.4),
       ('dark', const Size(1120, 768), 0.8),
     ]) {
@@ -76,6 +77,50 @@ void main() {
     await openApp(tester, core);
     expect(find.text('Kept'), findsOneWidget);
     expect(find.text('Cleared'), findsNothing);
+  });
+
+  testApp('the button on Home starts and stops a dictation', (tester) async {
+    final core = filled();
+    await openApp(tester, core);
+    void phase(String phase, {required bool busy}) =>
+        core.send('session', {'phase': phase, 'turn': 1, 'busy': busy});
+    List<Object?> asked() => [
+      for (final args in core.argsOf('command')) args['action'],
+    ];
+    expect(find.text('Ready'), findsOneWidget);
+    await tap(tester, find.bySemanticsLabel('Start a dictation'));
+    expect(asked(), ['toggle']);
+    phase('recording', busy: true);
+    await settle(tester);
+    expect(find.text('Listening'), findsOneWidget);
+    await shoot(tester, 'home-listening');
+    await tap(tester, find.bySemanticsLabel('Stop'));
+    expect(asked(), ['toggle', 'toggle']);
+    phase('processing', busy: true);
+    await settle(tester);
+    expect(find.text('Writing'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Stop'), warnIfMissed: false);
+    expect(asked(), hasLength(2));
+    phase('idle', busy: false);
+    await settle(tester);
+    expect(find.text('Ready'), findsOneWidget);
+  });
+
+  testApp('Home leads to what is not set up', (tester) async {
+    final core = FakeCore(prefs: {'workMode': 'cloud_api'});
+    final desktop = await openApp(tester, core);
+    expect(find.text('Not ready yet'), findsOneWidget);
+    await tap(tester, find.bySemanticsLabel('Start a dictation'));
+    expect(core.argsOf('command'), isEmpty);
+    expect(desktop.page.value, AppPage.speech);
+  });
+
+  testApp('a style chosen on Home also turns cleanup on', (tester) async {
+    final desktop = await openApp(tester, filled(prefs: {'aiEnabled': false}));
+    await tap(tester, find.text('Off'));
+    await tap(tester, find.text(desktop.styles[1].name));
+    expect(desktop.prefs.flag('aiEnabled'), isTrue);
+    expect(desktop.prefs.text('activePresetId'), desktop.styles[1].id);
   });
 
   testApp('Home names the app that answers the same shortcut', (tester) async {
@@ -276,7 +321,7 @@ void main() {
 
     testApp('a menu that changes the page ends it too', (tester) async {
       final core = await begin(tester, 'Right ⌘');
-      await fromWindow(tester, 'page', 'about');
+      await fromWindow(tester, 'page', 'help');
       await tester.pump(const Duration(seconds: 1));
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
     });

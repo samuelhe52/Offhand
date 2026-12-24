@@ -12,7 +12,11 @@ import 'desktop.dart';
 const leastScale = 0.8;
 const mostScale = 1.4;
 
-final _scale = ValueNotifier(1.0);
+/// The size in `preferences.rs`, for before the settings are there and for
+/// going back to it.
+const usualScale = 0.9;
+
+final _scale = ValueNotifier(usualScale);
 
 /// How large the window draws everything. At 1, one unit of the pages is one
 /// point on the screen.

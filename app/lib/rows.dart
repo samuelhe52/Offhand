@@ -109,6 +109,40 @@ AnimatedSwitcherLayoutBuilder swapsAt(AlignmentGeometry alignment) =>
       );
     };
 
+/// Grows and shrinks with its [child]. An [AnimatedSize] fails when it is to
+/// take no time, so with less motion there is none.
+class Growing extends StatefulWidget {
+  const Growing({
+    super.key,
+    this.alignment = Alignment.topCenter,
+    required this.child,
+  });
+
+  final AlignmentGeometry alignment;
+  final Widget child;
+
+  @override
+  State<Growing> createState() => _GrowingState();
+}
+
+class _GrowingState extends State<Growing> {
+  /// Keeps what is inside when the system's choice changes.
+  final _child = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final child = KeyedSubtree(key: _child, child: widget.child);
+    return context.disableAnimations
+        ? child
+        : AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: widget.alignment,
+            child: child,
+          );
+  }
+}
+
 /// Fades from one text to the next in place.
 class SwapText extends StatelessWidget {
   const SwapText(this.text, {super.key, this.style, this.maxLines});
@@ -543,6 +577,58 @@ class BoldText extends StatelessWidget {
       ],
     ),
     style: style,
+  );
+}
+
+/// A line of a card: what is chosen, and a menu to change it.
+class MenuField<T> extends StatelessWidget {
+  const MenuField({
+    super.key,
+    required this.title,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  static const _space = 8.0;
+  static const _arrows = 16.0;
+
+  final String title;
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(title, style: context.listCaptionStyle)),
+      // Its arrows end where everything else in the card does.
+      Transform.translate(
+        offset: Offset(_space + blankAfter(Glyphs.picker, size: _arrows), 0),
+        child: PopupAnchor(
+          bare: true,
+          targetBuilder: (open) => TextButton(
+            onPressed: open,
+            style: ButtonStyle.from(
+              foregroundColor: context.colorScheme.onSurfaceVariant,
+              textStyle: AppTextStyle.footnote.of(context),
+              padding: const EdgeInsets.symmetric(horizontal: _space),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                PopupValueText(
+                  options.where((option) => option.$1 == value).first.$2,
+                ),
+                const GlyphIcon(Glyphs.picker, size: _arrows),
+              ],
+            ),
+          ),
+          popupBuilder: (_) => optionsMenu(options, value, onChanged),
+        ),
+      ),
+    ],
   );
 }
 

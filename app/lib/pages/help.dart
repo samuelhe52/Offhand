@@ -15,16 +15,16 @@ import '../reports/status.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 
-/// What may keep dictation from working, and a report for when that does not
-/// help.
-class DiagnosticsPage extends StatefulWidget {
-  const DiagnosticsPage({super.key});
+/// Which version this is, what may keep dictation from working, and a report
+/// for when that does not help.
+class HelpPage extends StatefulWidget {
+  const HelpPage({super.key});
 
   @override
-  State<DiagnosticsPage> createState() => _DiagnosticsPageState();
+  State<HelpPage> createState() => _HelpPageState();
 }
 
-class _DiagnosticsPageState extends State<DiagnosticsPage> {
+class _HelpPageState extends State<HelpPage> {
   Desktop? _desktop;
   bool _reading = false;
   Json? _log;
@@ -61,11 +61,39 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final l = desktop.l;
+    final Desktop(:health, :l, :t) = desktop;
     return AppPageView(
-      AppPage.diagnostics,
+      AppPage.help,
       sections: [
         SettingSection(
+          footer: t(
+            'AGPL-3.0. Began as a rewrite of SayIt by crosswk. Icons and '
+                'interface parts are from FlClash and prism_ui by chen08209, '
+                'GPL-3.0.',
+            'AGPL-3.0。最初是对 crosswk 的 SayIt 的重写。图标和界面组件来自 '
+                'chen08209 的 FlClash 与 prism_ui，GPL-3.0。',
+          ),
+          rows: [
+            SettingRow(
+              title: 'Offhand',
+              subtitle: t('Version ${health.version}', '版本 ${health.version}'),
+              trailingInset: blankAfterText,
+              trailing: TextButton(
+                onPressed: () =>
+                    desktop.openLink('https://github.com/samuelhe52/Offhand'),
+                child: Text(t('Source code', '源代码')),
+              ),
+            ),
+          ],
+        ),
+        if (health.translocated)
+          SettingSection(
+            key: const ValueKey('translocated'),
+            rows: [WarningRow(l('permissions.translocated'))],
+          ),
+        SettingSection(
+          key: const ValueKey('parts'),
+          title: t('Status', '状态'),
           rows: [
             for (final part in partsOf(desktop))
               SettingRow(
@@ -79,8 +107,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
               ),
           ],
         ),
-        if (desktop.health.mac)
-          const PermissionSection(key: ValueKey('permissions')),
+        if (health.mac) const PermissionSection(key: ValueKey('permissions')),
         LogSection(
           key: const ValueKey('log'),
           text: _log?['text'] as String? ?? '',

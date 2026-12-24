@@ -10,11 +10,10 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/main.dart';
-import 'package:offhand/records/figures.dart';
 import 'package:offhand/scale.dart';
 import 'package:offhand/shell/panel.dart';
 import 'package:offhand/shell/sidebar.dart';
-import 'package:prism_ui/prism_ui.dart' show IconButton;
+import 'package:prism_ui/prism_ui.dart' show IconButton, SegmentedControl;
 
 import 'fake_core.dart';
 
@@ -114,12 +113,13 @@ Future<void> openPage(WidgetTester tester, AppPage page) async {
     await settle(tester);
   }
   if (desktop.page.value == page) return;
-  // The place that is in front goes back to its first page.
-  if (desktop.page.value != page.place) {
+  // The place that is in front goes back to its first page. Settings keeps its
+  // tab, which are all in sight.
+  if (desktop.page.value.isPanel) {
     await tester.tap(place);
     await settle(tester);
   }
-  if (page == page.place) return;
+  if (desktop.page.value == page) return;
   await tap(tester, await reach(tester, wayTo(desktop, page)));
   expect(desktop.page.value, page);
 }
@@ -135,9 +135,20 @@ Finder placeButton(Desktop desktop, AppPage place) => find.descendant(
 );
 
 /// What opens [page] from its place.
-Finder wayTo(Desktop desktop, AppPage page) => page == AppPage.usage
-    ? find.byType(Figures)
-    : find.text(desktop.l(page.title));
+Finder wayTo(Desktop desktop, AppPage page) => page.isTab
+    ? find.descendant(
+        of: find.byType(SegmentedControl<AppPage>),
+        matching: find.bySemanticsLabel(
+          page == AppPage.general
+              ? desktop.t('General', '通用')
+              : desktop.l(page.title),
+        ),
+      )
+    : find.text(
+        page == AppPage.usage
+            ? desktop.t('Last 7 days', '最近 7 天')
+            : desktop.l(page.title),
+      );
 
 /// What of [finder] is in the panel in front.
 Finder inPanel(Finder finder) =>
@@ -153,7 +164,8 @@ Finder get list {
     (element) =>
         element.widget is Scrollable &&
         (element.widget as Scrollable).axisDirection == AxisDirection.down &&
-        element.findAncestorWidgetOfExactType<EditableText>() == null,
+        // Not a list or a field inside it.
+        element.findAncestorWidgetOfExactType<Scrollable>() == null,
   );
   final panels = find.byType(Panel);
   return panels.evaluate().isEmpty

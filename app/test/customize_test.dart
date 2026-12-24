@@ -143,7 +143,6 @@ void main() {
         final page = tester.element(list);
         final [custom, ...] = desktop.appRules;
         final [team, ...] = desktop.ownGroups;
-        final [ours] = desktop.builtInGroups;
         final replacements = identified(
           desktop.prefs.list('textReplacements'),
           'replace',
@@ -156,8 +155,6 @@ void main() {
           RuleEditor(rule: desktop.appRules[1]),
           ReplacementEditor(rule: replacements.last),
           const BulkEditor(),
-          WordEditor(id: team.key),
-          WordEditor(id: ours.key),
           const NewGroup(),
           TransferEditor(name: 'Another', words: team.words),
           const TransferEditor(),
@@ -620,9 +617,8 @@ void main() {
       await tester.pump();
       await tap(tester, find.text('Save'));
       expect(desktop.ownGroups.single.active, isFalse);
-      await tap(tester, find.text('Work'));
 
-      final field = _fields.last;
+      final field = find.byType(TextField).first;
       await tester.showKeyboard(field);
       tester.testTextInput.updateEditingValue(
         const TextEditingValue(
@@ -656,17 +652,18 @@ void main() {
       final before = desktop.builtInGroups.single;
       expect(before.modified, isFalse);
       await openPage(tester, AppPage.words);
-      await tap(tester, find.text('AI terms'));
-      await tester.enterText(_fields.last, 'Offhand');
-      await tap(tester, find.widgetWithText(FilledButton, 'Add'));
       final [gone, ...rest] = before.words;
-      await tester.tap(
-        find
-            .descendant(
-              of: find.widgetWithText(Chip, gone),
-              matching: find.byType(GlyphIcon),
-            )
-            .first,
+      final field = find.byType(TextField).first;
+      await tester.enterText(field, 'Offhand');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump(_second);
+      // The newest comes first. A click on a word itself does nothing.
+      await tap(tester, find.text('Offhand'));
+      expect(desktop.activeWords, contains('Offhand'));
+      await tap(tester, find.text('Show all ${before.words.length + 1}'));
+      await tap(
+        tester,
+        await reach(tester, find.bySemanticsLabel('Delete $gone')),
       );
       await tester.pump(_second);
       expect(core.prefs['builtinSetWords'], {
@@ -677,11 +674,41 @@ void main() {
       });
       expect(desktop.activeWords, {...rest, 'Offhand'});
 
-      await tap(tester, find.byType(RestoreButton));
+      await tap(tester, await reach(tester, _button('Restore original')));
       expect(desktop.builtInGroups.single.modified, isTrue);
       await tap(tester, find.text('Restore'));
       expect(desktop.builtInGroups.single.words, before.words);
       expect(desktop.builtInGroups.single.active, isTrue);
+    });
+
+    testApp('a long group shows its first rows until asked for more', (
+      tester,
+    ) async {
+      await openApp(tester, FakeCore(prefs: _full(chinese: false)));
+      await openPage(tester, AppPage.words);
+      Set<double> rows() => {
+        for (final word in find.textContaining('Colleague ').evaluate())
+          tester.getTopLeft(find.byWidget(word.widget)).dy,
+      };
+      expect(rows(), hasLength(3));
+      final more = find.text('Show all 260');
+      // The button stands at the end of the last row.
+      expect(tester.getCenter(more).dy, closeTo(rows().reduce(math.max), 12));
+      await tap(tester, more);
+      expect(rows().length, greaterThan(20));
+      await tap(tester, await reach(tester, find.text('Collapse')));
+      expect(rows(), hasLength(3));
+    });
+
+    testApp('what is typed is added when the person clicks elsewhere', (
+      tester,
+    ) async {
+      final desktop = await openApp(tester, FakeCore());
+      await openPage(tester, AppPage.words);
+      await tester.enterText(find.byType(TextField).first, 'Offhand');
+      await tester.pump();
+      await openPage(tester, AppPage.home);
+      expect(desktop.builtInGroups.single.words, contains('Offhand'));
     });
 
     testApp('words go in and out through files', (tester) async {

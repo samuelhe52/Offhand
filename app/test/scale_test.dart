@@ -22,6 +22,11 @@ Future<void> _draw(double scale) async {
 }
 
 void main() {
+  test('the usual size is the default of the settings', () {
+    final settings = FakeCore.samples['preferences']! as Map;
+    expect(settings['interfaceScale'], usualScale);
+  });
+
   test('pointer events arrive in the units of the pages', () async {
     await _draw(0.8);
     const at = Offset(80, 40);

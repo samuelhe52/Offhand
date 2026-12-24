@@ -589,7 +589,7 @@ void main() {
     await openApp(tester, core);
     await openPage(tester, AppPage.speech);
     await _click(tester, _download);
-    await openPage(tester, AppPage.about);
+    await openPage(tester, AppPage.help);
     core.send('download', {'id': _qwen, 'bytes': 50 << 20, 'total': 100 << 20});
     await tester.pump(const Duration(seconds: 5));
     await openPage(tester, AppPage.speech);

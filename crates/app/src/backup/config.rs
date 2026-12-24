@@ -19,6 +19,8 @@ enum Kind {
     Flag,
     Text,
     Days,
+    /// Words a minute, within what `Preferences` allows.
+    Speed,
     Flags,
     Texts,
     /// `#rrggbb`, which the interface reads without another check.
@@ -64,6 +66,7 @@ const PORTABLE: &[(&str, Kind)] = &[
     ("launchAtLogin", Kind::Field),
     ("startHidden", Kind::Field),
     ("logRetentionDays", Kind::Days),
+    ("typingSpeed", Kind::Speed),
     ("translate.targetLanguage", Kind::Text),
     ("translate.prompt", Kind::Text),
     ("translate.aiProfileId", Kind::Text),
@@ -319,6 +322,7 @@ fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
                 })
             }),
             Kind::Days => value.as_i64().is_some_and(|n| (-1..=36500).contains(&n)),
+            Kind::Speed => value.as_i64().is_some_and(|n| (10..=300).contains(&n)),
             Kind::Flags => every(value, Value::is_boolean),
             Kind::Texts => every(value, Value::is_string),
             Kind::WordLists => every(value, |list| words(list).is_ok()),

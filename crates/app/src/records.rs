@@ -13,7 +13,7 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -157,34 +157,67 @@ pub async fn query_history(
     .map_err(message)?
 }
 
+/// What the interface shows of a time of History.
 #[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Statistics {
-    characters: u64,
-    seconds: f64,
-    count: u64,
-    transcripts: u64,
-    active_days: usize,
-    longest: f64,
-    first: i64,
+    /// By the day in the person's own time zone, such as `2026-12-24`.
+    days: BTreeMap<String, Day>,
+    /// The words of each hour of the day.
     hours: [u64; 24],
+    /// How many dictations each app and each style had.
     apps: BTreeMap<String, u64>,
-    modes: BTreeMap<String, u64>,
     presets: BTreeMap<String, u64>,
+}
+
+#[derive(Default, Serialize)]
+pub struct Day {
+    count: u64,
+    words: u64,
+    /// The words again, by how long they take to type.
+    typed: f64,
+    /// Seconds of speech, and then of waiting for the text.
+    talking: f64,
+    waiting: f64,
+}
+
+/// A Chinese character takes about two thirds of the keys of an English word:
+/// three letters of pinyin and, for every other one, the space that picks it.
+const CHARACTER: f64 = 2. / 3.;
+
+/// How many words `text` has, and how many English words take as long to type.
+/// As in a word processor, each Chinese character counts as a word.
+fn count_words(text: &str) -> (u64, f64) {
+    let (mut words, mut characters, mut inside) = (0u64, 0u64, false);
+    for c in text.chars() {
+        if matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
+        {
+            characters += 1;
+            inside = false;
+        } else if c.is_alphanumeric() {
+            words += u64::from(!inside);
+            inside = true;
+        } else if !matches!(c, '\'' | '’' | '-' | '_' | '.') {
+            // Those stand inside of words, as in "don't" and "3.14".
+            inside = false;
+        }
+    }
+    (
+        words + characters,
+        words as f64 + characters as f64 * CHARACTER,
+    )
 }
 
 fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
     let mut result = Statistics::default();
-    let mut active_days = HashSet::new();
-    // All saved attempts contribute to activity. Only takes with output
-    // contribute to text, duration, and the per-transcript average.
+    // Every attempt counts as one. Only those with a text say how long the
+    // person talked and waited.
     let mut statement = db.prepare("SELECT timestamp,
         CASE WHEN NOT coalesce(json_extract(data,'$.isEmpty'),0)
              AND coalesce(json_extract(data,'$.status'),'')!='processing'
-             THEN coalesce(json_extract(data,'$.charCount'),0) ELSE 0 END,
+             THEN coalesce(nullif(json_extract(data,'$.llmText'),''),json_extract(data,'$.asrText'),'') ELSE '' END,
         coalesce(nullif(json_extract(data,'$.durationSec'),0),nullif(json_extract(data,'$.asrDurationSec'),0),json_extract(data,'$.audioDurationSec'),0),
+        coalesce(json_extract(data,'$.asrMs'),0)+coalesce(json_extract(data,'$.llmMs'),0),
         coalesce(nullif(json_extract(data,'$.appName'),''),json_extract(data,'$.appId')),
-        json_extract(data,'$.workMode'),
         coalesce(nullif(json_extract(data,'$.presetName'),''),nullif(json_extract(data,'$.promptPresetName'),''),
                  nullif(json_extract(data,'$.presetId'),''),json_extract(data,'$.promptPresetId'))
         FROM history WHERE timestamp>=?1").map_err(message)?;
@@ -192,29 +225,28 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
         .query([since.unwrap_or(i64::MIN)])
         .map_err(message)?;
     while let Some(row) = rows.next().map_err(message)? {
-        let timestamp: i64 = row.get(0).map_err(message)?;
-        let characters = row.get::<_, u64>(1).map_err(message)?;
-        if characters > 0 {
-            let seconds = row.get::<_, f64>(2).map_err(message)?.max(0.);
-            result.seconds += seconds;
-            result.longest = result.longest.max(seconds);
-            result.characters += characters;
-            result.transcripts += 1;
+        let Some(instant) = DateTime::from_timestamp_millis(row.get(0).map_err(message)?) else {
+            continue;
+        };
+        let local = instant.with_timezone(&Local);
+        let day = result
+            .days
+            .entry(local.date_naive().to_string())
+            .or_default();
+        day.count += 1;
+        let (words, typed) = row
+            .get_ref(1)
+            .map_err(message)?
+            .as_str()
+            .map_or((0, 0.), count_words);
+        if words > 0 {
+            day.words += words;
+            day.typed += typed;
+            day.talking += row.get::<_, f64>(2).map_err(message)?.max(0.);
+            day.waiting += row.get::<_, f64>(3).map_err(message)?.max(0.) / 1000.;
+            result.hours[local.hour() as usize] += words;
         }
-        if result.count == 0 || timestamp < result.first {
-            result.first = timestamp;
-        }
-        result.count += 1;
-        if let Some(instant) = DateTime::from_timestamp_millis(timestamp) {
-            let local = instant.with_timezone(&Local);
-            result.hours[local.hour() as usize] += 1;
-            active_days.insert(local.date_naive());
-        }
-        for (index, counts) in [
-            (3, &mut result.apps),
-            (4, &mut result.modes),
-            (5, &mut result.presets),
-        ] {
+        for (index, counts) in [(4, &mut result.apps), (5, &mut result.presets)] {
             if let Ok(name) = row.get_ref(index).map_err(message)?.as_str() {
                 if !name.is_empty() {
                     if let Some(count) = counts.get_mut(name) {
@@ -226,7 +258,6 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
             }
         }
     }
-    result.active_days = active_days.len();
     Ok(result)
 }
 

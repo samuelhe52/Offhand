@@ -20,28 +20,89 @@ import '../glyphs.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 
-class BackupPage extends StatefulWidget {
-  const BackupPage({super.key});
+/// How long dictations, recordings and logs stay on this computer, and copies
+/// of them elsewhere.
+class DataPage extends StatefulWidget {
+  const DataPage({super.key});
 
   @override
-  State<BackupPage> createState() => _BackupPageState();
+  State<DataPage> createState() => _DataPageState();
 }
 
-class _BackupPageState extends State<BackupPage> {
+class _DataPageState extends State<DataPage> {
   /// While a file is being read. Its question comes up when that is done, so
   /// nothing else may be asked by then.
   bool _importing = false;
 
   @override
   Widget build(BuildContext context) => AppPageView(
-    AppPage.backup,
+    AppPage.data,
     sections: [
+      const _Kept(),
       _LocalBackup(
         onImporting: (importing) => setState(() => _importing = importing),
       ),
       _DavBackup(importing: _importing),
     ],
   );
+}
+
+/// Every length of time that recordings and logs can be kept, in days.
+const _lengths = {7: '7d', 15: '15d', 30: '1m', 90: '3m', -1: 'forever'};
+
+String _length(Desktop desktop, int days) => switch (_lengths[days]) {
+  final String name => desktop.l('settings.retention.$name'),
+  // Set by hand, or by an old version.
+  null => desktop.t('$days days', '$days 天'),
+};
+
+class _Kept extends StatelessWidget {
+  const _Kept();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:prefs, :l) = desktop;
+    final history = prefs.flag('historyEnabled');
+    OptionsRow<int> length(String name, String title, List<int> choices) {
+      final days = prefs.number(name);
+      return OptionsRow(
+        key: ValueKey(name),
+        title: title,
+        options: [
+          for (final choice in {...choices, days})
+            (choice, _length(desktop, choice)),
+        ],
+        value: days,
+        onChanged: (days) => desktop.save({name: days}),
+      );
+    }
+
+    return SettingSection(
+      title: l('settings.storage.dictations'),
+      rows: [
+        PrefToggle('historyEnabled', title: l('settings.history.title')),
+        if (history)
+          PrefToggle(
+            'audioRetentionEnabled',
+            key: const ValueKey('audio'),
+            title: l('settings.audio.title'),
+          ),
+        if (history && prefs.flag('audioRetentionEnabled'))
+          length(
+            'audioRetentionDays',
+            l('settings.audio.retentionLabel'),
+            const [7, 30, 90, -1],
+          ),
+        length('logRetentionDays', l('settings.log.title'), const [
+          7,
+          15,
+          30,
+          90,
+        ]),
+      ],
+    );
+  }
 }
 
 /// Settings and whole backups as files on this computer.
@@ -135,7 +196,7 @@ class _LocalBackupState extends State<_LocalBackup> {
     if (backup == null) return;
     // Reading a large file takes a while. Nobody expects the question on
     // another page.
-    if (!mounted || desktop.page.value != AppPage.backup) {
+    if (!mounted || desktop.page.value != AppPage.data) {
       return cancelBackup(desktop, backup);
     }
     await reviewBackup(context, desktop, backup);

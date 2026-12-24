@@ -7,6 +7,7 @@ import '../customize/active_model.dart';
 import '../customize/sortable.dart';
 import '../customize/text.dart';
 import '../customize/word_editor.dart';
+import '../customize/word_group.dart';
 import '../customize/words.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
@@ -36,34 +37,24 @@ class _WordsPageState extends State<WordsPage> {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t, :activeWords, :ownGroups, :builtInGroups) = desktop;
     final query = _query.trim().toLowerCase();
-    // A handful of groups is quicker to read than to search.
+    // A handful of words is quicker to read than to search.
+    final groups = [...ownGroups, ...builtInGroups];
     final many =
-        ownGroups.length + builtInGroups.length > 5 || _query.isNotEmpty;
-    bool found(String text) => text.toLowerCase().contains(query);
-    bool shown(WordGroup group) => found(group.name) || group.words.any(found);
+        _query.isNotEmpty ||
+        groups.fold(0, (sum, group) => sum + group.words.length) > 60;
+    bool shown(WordGroup group) =>
+        query.isEmpty ||
+        group.words.any((word) => word.toLowerCase().contains(query));
     final own = {for (final group in ownGroups.where(shown)) group.id: group};
     final ours = builtInGroups.where(shown);
-
-    Widget row(WordGroup group) => SettingRow(
-      title: group.name,
-      subtitle: query.isNotEmpty && group.words.any(found)
-          ? group.words.where(found).take(8).join(' · ')
-          : countedWords(desktop, group.words.length),
-      trailingInset: Switch.edgeInset,
-      trailing: Switch(
-        value: group.active,
-        semanticLabel: group.name,
-        onChanged: group.words.isEmpty
-            ? null
-            : (on) => desktop.enableGroup(group.key, on),
-      ),
-      onTap: () =>
-          showPanel<void>(context, WordEditor(id: group.key, query: query)),
-    );
+    Widget row(WordGroup group) =>
+        WordGroupRow(group, key: ValueKey(group.key), query: query);
 
     return SortableSection(
       title: l('dict.title'),
-      caption: '${activeWords.length} / $wordLimit',
+      caption: activeWords.length < wordLimit
+          ? null
+          : t('Only the first $wordLimit are used', '只会使用前 $wordLimit 个'),
       actions: [
         IconButtonData(
           glyph: AppGlyphs.importFile,

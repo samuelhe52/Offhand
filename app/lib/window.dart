@@ -25,6 +25,10 @@ abstract final class AppWindow {
   /// Whether keys go to this window. The app can be active without it.
   static Stream<bool> get focus => _focus.stream;
 
+  /// Whether the system asks for less motion. Flutter does not hear that on a
+  /// Mac.
+  static final still = ValueNotifier(false);
+
   static ValueChanged<String>? _onColor;
 
   /// Opens the system's color panel. [onChanged] hears every color on the way,
@@ -50,10 +54,15 @@ abstract final class AppWindow {
           _fn.add(call.arguments as bool);
         case 'focus':
           _focus.add(call.arguments as bool);
+        case 'still':
+          still.value = call.arguments as bool;
         case 'color':
           _onColor?.call(call.arguments as String);
       }
     });
+    if (Platform.isMacOS) {
+      still.value = await _channel.invokeMethod<bool>('still') ?? false;
+    }
     // A menu can open the window before anything here is listening.
     final page = await _channel.invokeMethod<String>('page');
     if (page != null) _pages.add(AppPage.values.byName(page));

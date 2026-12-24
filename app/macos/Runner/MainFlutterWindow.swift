@@ -61,13 +61,22 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
                     ends[$0] <= ends[$0 + 1] ? ends[$0]...ends[$0 + 1] : nil
                 }
                 result(nil)
+            case "still":
+                result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
             case "page":
                 result(self?.requestedPage)
                 self?.requestedPage = nil
             default: result(FlutterMethodNotImplemented)
             }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         super.awakeFromNib()
+    }
+
+    @objc private func displayOptionsChanged() {
+        channel?.invokeMethod("still", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     /// Flutter starts the first time the window shows, so an app that stays in
