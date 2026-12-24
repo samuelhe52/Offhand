@@ -34,6 +34,7 @@ const LEFT_ALT: Key = Key::Modifier(16);
 const RIGHT_ALT: Key = Key::Modifier(32);
 const K: Key = Key::Keyboard(if cfg!(target_os = "macos") { 40 } else { 0x4b });
 const F4: Key = Key::Keyboard(if cfg!(target_os = "macos") { 118 } else { 0x73 });
+const F5: Key = Key::Keyboard(if cfg!(target_os = "macos") { 96 } else { 0x74 });
 
 #[test]
 fn platform_keys_and_disabled_slots() {
@@ -670,11 +671,11 @@ fn cleanup_is_scoped_to_recording_and_preserves_press_ownership() {
 #[test]
 fn modifier_cleanup_taps_ignore_the_ptt_key_but_not_other_activity() {
     let (mut s, rx) = setup(vec![
-        bind("hold", "AltRight+F4", true),
+        bind("hold", "AltRight+F5", true),
         bind("toggle-ai", "ControlLeft", false),
     ]);
     s.input(RIGHT_ALT, true, false);
-    s.input(F4, true, false);
+    s.input(F5, true, false);
     s.set_cleanup_enabled(true);
     s.input(LEFT_CTRL, true, false);
     s.input(LEFT_CTRL, false, false);
@@ -688,7 +689,7 @@ fn modifier_cleanup_taps_ignore_the_ptt_key_but_not_other_activity() {
     s.set_cleanup_enabled(false);
     s.set_cleanup_enabled(true);
     s.input(LEFT_CTRL, false, false);
-    s.input(F4, false, false);
+    s.input(F5, false, false);
     s.input(RIGHT_ALT, false, false);
     expect(&rx, &[("hold", Edge::Up)]);
 }
@@ -701,13 +702,12 @@ fn cleanup_chord_does_not_also_fire_a_global_action() {
         bind("toggle-ai", "ShiftRight+F5", false),
     ]);
     let shift = Key::Modifier(128);
-    let f5 = Key::Keyboard(if cfg!(target_os = "macos") { 96 } else { 0x74 });
     s.input(LEFT_CTRL, true, false);
     s.input(F4, true, false);
     s.set_cleanup_enabled(true);
     s.input(shift, true, false);
-    assert!(s.input(f5, true, false));
-    s.input(f5, false, false);
+    assert!(s.input(F5, true, false));
+    s.input(F5, false, false);
     s.input(shift, false, false);
     s.input(F4, false, false);
     s.input(LEFT_CTRL, false, false);
