@@ -458,6 +458,40 @@ void main() {
     expect(added.single['model'], 'deepseek-flash');
   });
 
+  testApp('an address changed back is no change', (tester) async {
+    await openApp(tester, _Core(prefs: _aiPrefs()));
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'deepseek-flash');
+    final address = _field('https://api.deepseek.com');
+    for (final text in ['https://a.b', 'https://api.deepseek.com']) {
+      await tester.enterText(address, text);
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.text('Save'), findsNothing);
+  });
+
+  testApp('a speech server is not offered models that only chat', (
+    tester,
+  ) async {
+    await openApp(
+      tester,
+      _Core(
+        prefs: {
+          ..._speechPrefs(),
+          'cloudAsr.profiles': [
+            _asr('a', more: {'provider': 'openai_compat', 'name': 'Mine'}),
+          ],
+        },
+      ),
+    );
+    await openPage(tester, AppPage.speech);
+    await _edit(tester, 'Mine');
+    expect(find.widgetWithText(FieldRow, 'Model'), findsOneWidget);
+    expect(find.byTooltip('Suggested models'), findsNothing);
+  });
+
   testApp('closing a service asks before it drops what was typed', (
     tester,
   ) async {

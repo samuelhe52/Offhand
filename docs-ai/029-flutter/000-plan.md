@@ -56,3 +56,4 @@ Stage 1: every existing test still runs, the core crate does not depend on Tauri
 - Updated 2026-12-24: the Windows app and its recording pill — see [006-windows.md](006-windows.md)
 - Updated 2026-12-24: one place for the default of every setting — see [007-setting-defaults.md](007-setting-defaults.md)
 - Updated 2026-12-24: results on Windows in a window of their own — see [008-windows-results.md](008-windows-results.md)
+- Updated 2026-12-25: error codes, an end date for old migrations, and a form per kind of service — see [009-leftovers.md](009-leftovers.md)

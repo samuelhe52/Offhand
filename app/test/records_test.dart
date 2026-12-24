@@ -529,6 +529,16 @@ void main() {
     expect(details('ai_off'), details(''));
   });
 
+  testApp('a row says in words what the core saved as a code', (tester) async {
+    final desktop = await openApp(tester, filled());
+    String problem(String error) => Entry(
+      _entry(1, more: {'status': 'failed', 'asrText': '', 'error': error}),
+    ).problem(desktop);
+    expect(problem('microphone_lost'), 'The microphone was disconnected.');
+    expect(problem('model_missing:Tiny'), 'Download Tiny first, under Speech.');
+    expect(problem('HTTP 500: overloaded'), 'HTTP 500: overloaded');
+  });
+
   testApp('a failed attempt is told in the row, or anywhere once it is gone', (
     tester,
   ) async {
