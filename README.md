@@ -103,7 +103,7 @@ Rust does the recording, recognition and typing (`crates`). The window is Flutte
 | `make release` | Build and sign without installing |
 | `./release/icons.sh` | Rebuild the icons from `app/icons/source` |
 
-Offhand Dev has a profile of its own, so it cannot harm the real one. The first time it opens, it copies your settings, API keys, history and models from Offhand, and leaves scheduled backups off. Quit Offhand while you use it, because both answer the same shortcuts.
+Offhand Dev has a profile of its own, so it cannot harm the real one. Only a models folder you chose yourself is shared: deleting a model there deletes it for both. The first time it opens, it copies your settings, API keys, history and models from Offhand, and leaves scheduled backups off. Quit Offhand while you use it, because both answer the same shortcuts.
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 
