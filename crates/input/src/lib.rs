@@ -46,7 +46,7 @@ fn select(id: &str) -> Result<cpal::Device, String> {
     if id.is_empty() {
         return host
             .default_input_device()
-            .ok_or_else(|| "No default microphone is available".into());
+            .ok_or_else(|| "no_microphone".into());
     }
     // Never fall back to another microphone or accept an output loopback device.
     let id = id
@@ -54,9 +54,7 @@ fn select(id: &str) -> Result<cpal::Device, String> {
         .map_err(|_| "Invalid microphone ID. Select a microphone again.")?;
     host.device_by_id(&id)
         .filter(DeviceTrait::supports_input)
-        .ok_or_else(|| {
-            "The selected microphone is unavailable. Reconnect it or choose another.".into()
-        })
+        .ok_or_else(|| "microphone_unplugged".into())
 }
 
 #[cfg(target_os = "macos")]
@@ -95,14 +93,14 @@ pub fn authorize() -> Result<(), String> {
                 AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &completion)
             };
             rx.recv_timeout(Duration::from_secs(60))
-                .map_err(|_| "Microphone permission request timed out. Allow access and retry.")?
+                .map_err(|_| "microphone_not_allowed")?
         }
         _ => false,
     };
     if granted {
         Ok(())
     } else {
-        Err("Allow microphone access in System Settings > Privacy & Security > Microphone, then retry.".into())
+        Err("microphone_not_allowed".into())
     }
 }
 

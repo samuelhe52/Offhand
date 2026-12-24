@@ -98,6 +98,14 @@ class Desktop extends ChangeNotifier {
 
   bool has(String key) => _strings.containsKey(key);
 
+  /// What a saved error says. New ones arrive in words, but History keeps the
+  /// code: see `worded` in `crates/bridge/src/lib.rs`.
+  String worded(String error) {
+    final [code, ...about] = error.split(':');
+    final key = 'error.$code';
+    return has(key) ? l(key, {'it': about.join(':')}) : error;
+  }
+
   String t(String english, String inChinese) => chinese ? inChinese : english;
 
   /// For writing dates and numbers.

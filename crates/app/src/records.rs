@@ -18,8 +18,8 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-const CHANGED: &str = "This record changed or was deleted. Reopen it before continuing. / 记录已更改或删除，请重新打开。";
-const BUSY: &str = "Wait for the current operation to finish. / 请等待当前操作完成。";
+const CHANGED: &str = "record_changed";
+const BUSY: &str = "app_busy";
 
 // A slow save destination or a large search must not hold up the recorder's
 // commit. Each SELECT gets a consistent snapshot of the same WAL database.
@@ -341,7 +341,7 @@ fn edit(store: &Store, id: &str, patch: Patch) -> Result<(), String> {
             .insert("isEmpty".into(), json!(text.trim().is_empty()));
         record.meta.insert("manualEditedAt".into(), json!(now()));
     } else if patch.favorite.is_none() {
-        return Err("No changes / 没有改动".into());
+        return Err("record_unchanged".into());
     }
     replace(&db, &before, &record)
 }
@@ -386,10 +386,7 @@ fn retry(
     if result.status != "done"
         || (result.llm_text.trim().is_empty() && result.asr_text.trim().is_empty())
     {
-        return Err(
-            "No transcript returned. The original is unchanged. / 未返回转录文本，原记录未更改。"
-                .into(),
-        );
+        return Err("nothing_heard_again".into());
     }
     result.favorite = favorite;
     result.duration_sec = duration;

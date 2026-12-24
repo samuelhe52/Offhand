@@ -1,59 +1,39 @@
-use super::{Feedback, History, Host, Message, Turn, Update};
-use crate::{preferences::Preferences, store::MAX_SECONDS, view::Phase, App, View};
+use super::{Feedback, History, Update};
+use crate::{store::MAX_SECONDS, view::Phase, App, View};
 use serde_json::Value;
-use std::sync::{
-    atomic::Ordering,
-    mpsc::{Receiver, Sender},
-};
+use std::sync::atomic::Ordering;
 
-struct Desktop {
-    app: App,
+/// What the recorder tells the rest of the app.
+pub(super) struct Host {
+    pub(super) app: App,
     view: View,
 }
 
-pub(crate) fn start(app: App, rx: Receiver<Message>, tx: Sender<Message>) {
-    let core = app.core.clone();
-    let maintenance = app.maintenance.clone();
-    let view = app.session();
-    super::spawn(Desktop { app, view }, core, maintenance, rx, tx);
-}
-
-impl Host for Desktop {
-    fn recognition_settings(&self) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
-        self.app.recognition_settings()
+impl Host {
+    pub(super) fn new(app: App) -> Self {
+        let view = app.session();
+        Host { app, view }
     }
 
-    fn choose_preset(&self, id: &str) -> Result<(), String> {
-        self.app.choose_preset(id)
-    }
-
-    fn toggle_ai(&self) -> Result<(), String> {
-        self.app.toggle_ai()
-    }
-
-    fn copy_result(&self, turn: Turn) -> Result<(), String> {
-        self.app.copy_result(turn)
-    }
-
-    fn log(&self, level: &str, event: &str) {
+    pub(super) fn log(&self, level: &str, event: &str) {
         crate::reports::log(&self.app, level, event);
     }
 
-    fn history(&self, change: History) {
+    pub(super) fn history(&self, change: History) {
         let shell = &self.app.shell;
         match change {
             History::Changed => shell.emit("history-changed", Value::Null),
             History::RecordingFailed => {
                 self.log("error", "storage_error");
-                shell.emit("storage-error", "Could not save this recording".into());
+                shell.emit("storage-error", "recording_not_saved".into());
             }
             History::ResultFailed => {
-                shell.emit("storage-error", "Could not save the result".into());
+                shell.emit("storage-error", "result_not_saved".into());
             }
         }
     }
 
-    fn present(&mut self, update: Update<'_>) {
+    pub(super) fn present(&mut self, update: Update<'_>) {
         let previous = self.view.phase;
         if !apply(&mut self.view, update) {
             return;

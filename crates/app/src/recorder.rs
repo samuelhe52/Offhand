@@ -1,6 +1,4 @@
-mod native;
-
-pub(crate) use native::start;
+mod host;
 
 use crate::{
     delivery::{timeout, Outcome, Permit, GRACE},
@@ -9,8 +7,9 @@ use crate::{
     preferences::Preferences,
     recognition::Session,
     store::{Record, MAX_SECONDS, SAMPLE_RATE},
-    Core,
+    App, Core,
 };
+use host::Host;
 use offhand_input::{Event as InputEvent, Stream};
 use offhand_keys::{Edge, Event as Key};
 use offhand_platform::{self as platform, Insertion, OutputMute, Target};
@@ -94,16 +93,6 @@ enum History {
     ResultFailed,
 }
 
-trait Host {
-    fn recognition_settings(&self) -> Result<(Preferences, Option<offhand_speech::Lease>), String>;
-    fn choose_preset(&self, id: &str) -> Result<(), String>;
-    fn toggle_ai(&self) -> Result<(), String>;
-    fn copy_result(&self, turn: Turn) -> Result<(), String>;
-    fn log(&self, level: &str, event: &str);
-    fn history(&self, change: History);
-    fn present(&mut self, update: Update<'_>);
-}
-
 struct Request {
     prefs: Arc<Preferences>,
     action: &'static str,
@@ -183,7 +172,7 @@ impl Capture {
                 Ok(InputEvent::Fault(e)) => return Err(e),
                 Ok(InputEvent::Samples(data)) => data,
                 Err(mpsc::TryRecvError::Disconnected) if self.input.is_some() => {
-                    return Err("Microphone disconnected".into())
+                    return Err("microphone_lost".into())
                 }
                 Err(_) => break,
             };
@@ -351,8 +340,8 @@ fn gesture(phase: &Phase, key: &Key) -> Gesture {
     }
 }
 
-struct Driver<H> {
-    host: H,
+struct Driver {
+    host: Host,
     core: Arc<Core>,
     maintenance: Arc<RwLock<()>>,
     tx: Sender<Message>,
@@ -364,18 +353,96 @@ struct Driver<H> {
     opening: Arc<AtomicBool>,
 }
 
-fn spawn(
-    host: impl Host + Send + 'static,
-    core: Arc<Core>,
-    maintenance: Arc<RwLock<()>>,
-    rx: Receiver<Message>,
-    tx: Sender<Message>,
-) {
-    thread::spawn(move || {
-        let mut driver = Driver {
-            host,
-            core,
-            maintenance,
+pub(crate) fn start(app: App, rx: Receiver<Message>, tx: Sender<Message>) {
+    let mut driver = Driver::new(app, tx);
+    thread::spawn(move || loop {
+        let delay = match driver.phase {
+            Phase::Recording(_) => Duration::from_millis(16),
+            Phase::Idle | Phase::Feedback { until: None, .. } if driver.pending.is_empty() => {
+                Duration::from_secs(3600)
+            }
+            _ => Duration::from_millis(50),
+        };
+        let message = rx.recv_timeout(delay);
+        driver.tick();
+        match message {
+            Ok(Message::Exit(done)) => {
+                if let Phase::Inserting(d) = &driver.phase {
+                    d.permit.revoke();
+                }
+                driver.opening.store(true, Ordering::Release);
+                drop(driver);
+                let _ = done.send(());
+                break;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(Message::Control(turn, key)) => {
+                if turn == driver.turn {
+                    driver.key(key)
+                }
+            }
+            Ok(Message::Copied(turn)) => {
+                if turn == driver.turn {
+                    if let Phase::Feedback { until, .. } = &mut driver.phase {
+                        *until = Some(Instant::now() + Duration::from_millis(1500));
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+            Ok(Message::Key(key)) => driver.key(key),
+            Ok(Message::Caption(id, s)) => {
+                if id == driver.turn
+                    && matches!(driver.phase, Phase::Recording(_) | Phase::Processing)
+                {
+                    driver.host.present(Update::Caption(s));
+                }
+            }
+            Ok(Message::Writing(id)) => {
+                if id == driver.turn {
+                    let action = driver.pending.get(&id).map(|p| p.request.action);
+                    match (&driver.phase, action) {
+                        (Phase::Grace(_), Some("ask")) => {
+                            driver.phase = Phase::Processing;
+                            driver.host.present(Update::Processing);
+                        }
+                        (Phase::Processing, Some("dictate")) => {
+                            driver.host.present(Update::Writing);
+                        }
+                        _ => (),
+                    }
+                }
+            }
+            Ok(Message::Opened(id, result))
+                if id == driver.turn && matches!(driver.phase, Phase::Opening(_)) =>
+            {
+                match result {
+                    Ok(c) => {
+                        driver.phase = Phase::Recording(c);
+                        driver.last_tick = SystemTime::now();
+                    }
+                    Err(e) => driver.fault(e),
+                }
+            }
+            Ok(Message::Opened(..)) => (),
+            Ok(Message::Final(id, result)) => driver.complete(id, result),
+            Ok(Message::Inserted(id, result)) if id == driver.turn => driver.inserted(result),
+            Ok(Message::ReadLate(id))
+                if id == driver.turn
+                    && matches!(driver.phase, Phase::Feedback { paste: true, .. }) =>
+            {
+                driver.idle()
+            }
+            Ok(Message::Inserted(..) | Message::ReadLate(_)) => (),
+        }
+    });
+}
+
+impl Driver {
+    fn new(app: App, tx: Sender<Message>) -> Self {
+        Driver {
+            core: app.core.clone(),
+            maintenance: app.maintenance.clone(),
+            host: Host::new(app),
             tx,
             turn: 0,
             phase: Phase::Idle,
@@ -383,91 +450,8 @@ fn spawn(
             last_display: Instant::now(),
             last_tick: SystemTime::now(),
             opening: Arc::default(),
-        };
-        loop {
-            let delay = match driver.phase {
-                Phase::Recording(_) => Duration::from_millis(16),
-                Phase::Idle | Phase::Feedback { until: None, .. } if driver.pending.is_empty() => {
-                    Duration::from_secs(3600)
-                }
-                _ => Duration::from_millis(50),
-            };
-            let message = rx.recv_timeout(delay);
-            driver.tick();
-            match message {
-                Ok(Message::Exit(done)) => {
-                    if let Phase::Inserting(d) = &driver.phase {
-                        d.permit.revoke();
-                    }
-                    driver.opening.store(true, Ordering::Release);
-                    drop(driver);
-                    let _ = done.send(());
-                    break;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Ok(Message::Control(turn, key)) => {
-                    if turn == driver.turn {
-                        driver.key(key)
-                    }
-                }
-                Ok(Message::Copied(turn)) => {
-                    if turn == driver.turn {
-                        if let Phase::Feedback { until, .. } = &mut driver.phase {
-                            *until = Some(Instant::now() + Duration::from_millis(1500));
-                        }
-                    }
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => (),
-                Ok(Message::Key(key)) => driver.key(key),
-                Ok(Message::Caption(id, s)) => {
-                    if id == driver.turn
-                        && matches!(driver.phase, Phase::Recording(_) | Phase::Processing)
-                    {
-                        driver.host.present(Update::Caption(s));
-                    }
-                }
-                Ok(Message::Writing(id)) => {
-                    if id == driver.turn {
-                        let action = driver.pending.get(&id).map(|p| p.request.action);
-                        match (&driver.phase, action) {
-                            (Phase::Grace(_), Some("ask")) => {
-                                driver.phase = Phase::Processing;
-                                driver.host.present(Update::Processing);
-                            }
-                            (Phase::Processing, Some("dictate")) => {
-                                driver.host.present(Update::Writing);
-                            }
-                            _ => (),
-                        }
-                    }
-                }
-                Ok(Message::Opened(id, result))
-                    if id == driver.turn && matches!(driver.phase, Phase::Opening(_)) =>
-                {
-                    match result {
-                        Ok(c) => {
-                            driver.phase = Phase::Recording(c);
-                            driver.last_tick = SystemTime::now();
-                        }
-                        Err(e) => driver.fault(e),
-                    }
-                }
-                Ok(Message::Opened(..)) => (),
-                Ok(Message::Final(id, result)) => driver.complete(id, result),
-                Ok(Message::Inserted(id, result)) if id == driver.turn => driver.inserted(result),
-                Ok(Message::ReadLate(id))
-                    if id == driver.turn
-                        && matches!(driver.phase, Phase::Feedback { paste: true, .. }) =>
-                {
-                    driver.idle()
-                }
-                Ok(Message::Inserted(..) | Message::ReadLate(_)) => (),
-            }
         }
-    });
-}
-
-impl<H: Host> Driver<H> {
+    }
     fn idle(&mut self) {
         self.phase = Phase::Idle;
         self.host.present(Update::Idle);
@@ -517,7 +501,7 @@ impl<H: Host> Driver<H> {
     fn key(&mut self, key: Key) {
         if key.action == "copy" {
             if key.edge == Edge::Down && matches!(self.phase, Phase::Feedback { .. }) {
-                if let Err(err) = self.host.copy_result(self.turn) {
+                if let Err(err) = self.host.app.copy_result(self.turn) {
                     self.host.present(Update::CopyFailed(err));
                 }
             }
@@ -525,7 +509,7 @@ impl<H: Host> Driver<H> {
         }
         if let Some(id) = key.action.strip_prefix("preset:") {
             if key.edge == Edge::Down {
-                if let Err(err) = self.host.choose_preset(id) {
+                if let Err(err) = self.host.app.choose_preset(id) {
                     if matches!(self.phase, Phase::Idle) {
                         self.fault(err);
                     }
@@ -542,7 +526,7 @@ impl<H: Host> Driver<H> {
             return;
         }
         if key.action == "toggle-default-ai" && key.edge == Edge::Down {
-            if let Err(err) = self.host.toggle_ai() {
+            if let Err(err) = self.host.app.toggle_ai() {
                 if matches!(self.phase, Phase::Idle) {
                     self.fault(err)
                 }
@@ -560,7 +544,7 @@ impl<H: Host> Driver<H> {
                 if let Phase::Inserting(d) = &self.phase {
                     d.permit.revoke();
                 }
-                let (prefs, lease) = match self.host.recognition_settings() {
+                let (prefs, lease) = match self.host.app.recognition_settings() {
                     Ok((p, lease)) => (Arc::new(p), lease),
                     Err(e) => return self.fault(e),
                 };
@@ -937,59 +921,21 @@ mod tests {
             edge,
         }
     }
-    struct Copies(Arc<AtomicBool>);
-
-    impl Host for Copies {
-        fn copy_result(&self, _: Turn) -> Result<(), String> {
-            self.0.store(true, Ordering::Release);
-            Ok(())
-        }
-        fn recognition_settings(
-            &self,
-        ) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
-            unreachable!()
-        }
-        fn choose_preset(&self, _: &str) -> Result<(), String> {
-            unreachable!()
-        }
-        fn toggle_ai(&self) -> Result<(), String> {
-            unreachable!()
-        }
-        fn log(&self, _: &str, _: &str) {}
-        fn history(&self, _: History) {}
-        fn present(&mut self, _: Update<'_>) {}
-    }
-
     /// The listener only sends it when it may, such as for selected text.
     #[test]
     fn the_copy_key_works_for_every_result() {
         let folder = tempfile::tempdir().unwrap();
-        let copied = Arc::<AtomicBool>::default();
-        let mut driver = Driver {
-            host: Copies(copied.clone()),
-            core: Arc::new(Core {
-                store: crate::store::Store::open(folder.path()).unwrap(),
-                models: crate::models::Models::new(folder.path().join("models")).unwrap(),
-                engine: offhand_speech::Engine::new(),
-            }),
-            maintenance: Arc::default(),
-            tx: mpsc::channel().0,
-            turn: 1,
-            phase: Phase::Idle,
-            pending: BTreeMap::new(),
-            last_display: Instant::now(),
-            last_tick: SystemTime::now(),
-            opening: Arc::default(),
-        };
+        let (app, copied) = crate::app::tests::copying(folder.path());
+        let mut driver = Driver::new(app, mpsc::channel().0);
         driver.key(key("copy", Edge::Down));
-        assert!(!copied.load(Ordering::Acquire), "nothing to copy");
+        assert!(copied.lock().unwrap().is_empty(), "nothing to copy");
         driver.notice(Feedback::Answer {
             text: "answer".into(),
             question: String::new(),
             sources: Vec::new(),
         });
         driver.key(key("copy", Edge::Down));
-        assert!(copied.load(Ordering::Acquire));
+        assert_eq!(*copied.lock().unwrap(), ["answer"]);
     }
 
     #[test]

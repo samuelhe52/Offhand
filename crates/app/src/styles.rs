@@ -16,6 +16,8 @@ fn language(row: &Value) -> &str {
     row["builtinPromptLanguage"].as_str().unwrap_or("zh-CN")
 }
 
+/// UNTIL 0.6.0, with `successor` and `language`.
+///
 /// Point saved choices at the new styles. A built-in prompt the user had edited is
 /// their own writing, so it stays in use as one of their own styles.
 pub fn upgrade(settings: &mut Map<String, Value>) {

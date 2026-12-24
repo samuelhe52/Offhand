@@ -94,6 +94,8 @@ enum Core {
 
 /// Offhand used to open at login through a launch agent. It goes as soon as
 /// macOS accepts the login item, and until then it keeps working.
+///
+/// UNTIL 0.6.0: the agent, and `--background` in `AppDelegate`.
 enum LoginItem {
     private static let agent = URL.libraryDirectory.appending(path: "LaunchAgents/Offhand.plist")
 

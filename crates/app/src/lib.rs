@@ -30,9 +30,9 @@ mod text;
 mod view;
 mod webdav;
 
-pub(crate) use app::{chinese, Core};
+pub(crate) use app::Core;
 pub use app::{App, Opened};
 pub use commands::panel_may;
 pub use reports::Report;
 pub use shell::Shell;
-pub use view::View;
+pub use view::{Phase, View};

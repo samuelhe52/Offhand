@@ -141,7 +141,7 @@ extension type const Entry(Json json) {
     }
     if (_failures[code] case final known?) return l(known);
     for (final key in ['error', 'failReason']) {
-      if (text(key).isNotEmpty) return text(key);
+      if (text(key).isNotEmpty) return desktop.worded(text(key));
     }
     return code == 'failed' ? l('record.providerFailed') : '';
   }

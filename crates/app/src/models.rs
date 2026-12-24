@@ -192,10 +192,7 @@ fn can_preload(p: &Preferences, id: &str) -> bool {
 type Loading = tokio::task::JoinHandle<Result<(), String>>;
 
 pub(super) fn preload(app: &crate::App, id: &str) -> Result<Loading, String> {
-    let _starting = app
-        .maintenance
-        .try_read()
-        .map_err(|_| "Please finish the current operation")?;
+    let _starting = app.maintenance.try_read().map_err(|_| "app_busy")?;
     let core = app.core.clone();
     // Take the ticket before reading settings: any intervening selection
     // change invalidates it, including while the worker hashes a large file.
@@ -287,13 +284,7 @@ impl Models {
     fn local_file(&self, p: &Preferences) -> Result<(Weight, PathBuf, fs::Metadata), String> {
         let w = weight(&p.model)?;
         let path = self.dir.lock().unwrap().join(w.file);
-        let meta = installed(&path, w).ok_or_else(|| {
-            if crate::chinese(&p.locale) {
-                format!("模型未下载，请先在设置里下载 {}", w.name)
-            } else {
-                format!("Download {} in Settings first", w.name)
-            }
-        })?;
+        let meta = installed(&path, w).ok_or_else(|| format!("model_missing:{}", w.name))?;
         Ok((w, path, meta))
     }
     pub fn ready_for_capture(&self, p: &Preferences) -> Result<(), String> {
@@ -319,13 +310,10 @@ impl Models {
         })
     }
     fn delete(&self, id: &str, release: impl FnOnce()) -> Result<(), String> {
-        let _files = self
-            .warming
-            .try_write()
-            .map_err(|_| "Wait until model loading finishes")?;
+        let _files = self.warming.try_write().map_err(|_| "model_loading")?;
         let transfer = self.transfer.lock().unwrap();
         if transfer.is_some() {
-            return Err("Stop the download first".into());
+            return Err("model_downloading".into());
         }
         let w = weight(id)?;
         let path = self.dir.lock().unwrap().join(w.file);
@@ -349,13 +337,10 @@ impl Models {
         release: impl FnOnce(),
         save: impl FnOnce(&Path) -> Result<(), String>,
     ) -> Result<PathBuf, String> {
-        let _files = self
-            .warming
-            .try_write()
-            .map_err(|_| "Wait until model loading finishes")?;
+        let _files = self.warming.try_write().map_err(|_| "model_loading")?;
         let transfer = self.transfer.lock().unwrap();
         if transfer.is_some() {
-            return Err("Pause the download first".into());
+            return Err("model_downloading".into());
         }
         if !dest.is_absolute() {
             return Err("Use an absolute model path".into());
@@ -434,7 +419,7 @@ impl Models {
         {
             let mut active = self.transfer.lock().unwrap();
             if active.is_some() {
-                return Err("A download is already running".into());
+                return Err("model_downloading".into());
             }
             *active = Some(cancel.clone());
         }
@@ -564,7 +549,7 @@ impl Models {
         file.sync_all().map_err(message)?;
         drop(file);
         if offset != w.bytes {
-            return Err("Download interrupted; resume to finish".into());
+            return Err("download_interrupted".into());
         }
         if !self.install(w, &part, &final_path, cancel).await? {
             return Err(verification_error(w));
@@ -581,7 +566,7 @@ pub async fn act(app: &crate::App, action: String, id: String) -> Result<(), Str
         .maintenance
         .clone()
         .try_read_owned()
-        .map_err(|_| "Please finish the current operation")?;
+        .map_err(|_| "app_busy")?;
     let core = &app.core;
     let prefs = core.store.prefs()?;
     match action.as_str() {
@@ -601,7 +586,7 @@ pub async fn act(app: &crate::App, action: String, id: String) -> Result<(), Str
         }
         "delete" => {
             if app.busy.load(Ordering::Acquire) {
-                return Err("Wait until dictation finishes".into());
+                return Err("dictation_running".into());
             }
             core.delete_model(&prefs.model, &id)
         }
@@ -628,7 +613,7 @@ pub async fn folder(
                 .maintenance
                 .clone()
                 .try_write_owned()
-                .map_err(|_| "Wait until dictation finishes")?;
+                .map_err(|_| "dictation_running")?;
             let dest = if action == "reset" {
                 default.clone()
             } else {
@@ -669,7 +654,7 @@ fn matches_weight(path: &Path, w: Weight) -> Result<bool, String> {
 }
 
 fn verification_error(w: Weight) -> String {
-    format!("{} failed verification. Download it again.", w.name)
+    format!("model_damaged:{}", w.name)
 }
 
 fn verify(path: &Path, w: Weight) -> Result<(), String> {
@@ -695,7 +680,7 @@ mod tests {
         let w = weight(&prefs.model).unwrap();
         let path = dir.path().join(w.file);
         let error = models.ready_for_capture(&prefs).unwrap_err();
-        assert!(error.contains(w.name) && error.contains("Download"));
+        assert_eq!(error, format!("model_missing:{}", w.name));
         fs::write(path.with_extension("part"), b"partial").unwrap();
         assert!(models.ready_for_capture(&prefs).is_err());
         let file = File::create(&path).unwrap();

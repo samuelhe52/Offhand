@@ -163,6 +163,7 @@ fn decode(bytes: &[u8]) -> Result<Value, String> {
 
 // The original SayIt uses the same envelope around different settings. This app
 // did not name itself in backups before 0.4.0, but released only one such version.
+// UNTIL 0.6.0: the exception for that version.
 fn reject_original(data: &Value) -> Result<(), String> {
     let ours = data["app"] == APP
         || data["appVersion"]

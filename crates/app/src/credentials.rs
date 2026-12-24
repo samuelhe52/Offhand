@@ -12,7 +12,7 @@ use std::{
 const AI: &str = "cloudAi.profiles";
 const ASR: &str = "cloudAsr.profiles";
 const FIELDS: [(&str, &str); 2] = [("apiKey", "apiKeyRef"), ("otherKey", "otherKeyRef")];
-const STALE: &str = "Service changed. Reopen the editor or enter a new key. / 服务已更改，请重新打开编辑器或输入新密钥。";
+const STALE: &str = "service_changed";
 
 fn text<'a>(row: &'a Value, name: &str) -> &'a str {
     row[name].as_str().unwrap_or("")
