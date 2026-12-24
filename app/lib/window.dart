@@ -59,13 +59,20 @@ abstract final class AppWindow {
     if (page != null) _pages.add(AppPage.values.byName(page));
   }
 
+  static double _sidebar = 0;
+  static (double, double) _title = (0, 0);
   static List<double> _free = const [];
 
-  /// The parts of the title bar that hold no control, as pairs of where each
-  /// starts and ends. A double click there zooms the window. Only a Mac needs
-  /// it.
-  static void setFreeSpace(List<double> ends) {
-    final points = [for (final end in ends) end * interfaceScale];
+  /// The parts of the title bar that hold no control: all of it above the
+  /// [sidebar], which is that wide, and from the start to the end of a [title].
+  /// A double click there zooms the window. Only a Mac needs it.
+  static void setFreeSpace({double? sidebar, (double, double)? title}) {
+    _sidebar = sidebar ?? _sidebar;
+    _title = title ?? _title;
+    final points = [
+      for (final end in [0.0, _sidebar, _title.$1, _title.$2])
+        end * interfaceScale,
+    ];
     if (listEquals(points, _free) || !Platform.isMacOS) return;
     _free = points;
     unawaited(_channel.invokeMethod('free', points));

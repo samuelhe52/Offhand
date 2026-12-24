@@ -174,9 +174,12 @@ class ScaledMessenger extends BinaryMessenger {
 /// Keeps small print readable: nothing is drawn smaller than the system's own
 /// small text.
 class ReadableText extends TextScaler {
-  const ReadableText(this._system);
+  ReadableText(this._system);
 
   final TextScaler _system;
+
+  /// Part of what this is, so that text is laid out again at another size.
+  final double _least = _smallestText / interfaceScale;
 
   /// The kit asks what 1 becomes to size its spacing, which has no minimum.
   static const _leastAsked = 8.0;
@@ -184,9 +187,7 @@ class ReadableText extends TextScaler {
   @override
   double scale(double fontSize) {
     final size = _system.scale(fontSize);
-    return fontSize < _leastAsked
-        ? size
-        : math.max(size, _smallestText / interfaceScale);
+    return fontSize < _leastAsked ? size : math.max(size, _least);
   }
 
   @override
@@ -196,8 +197,10 @@ class ReadableText extends TextScaler {
 
   @override
   bool operator ==(Object other) =>
-      other is ReadableText && other._system == _system;
+      other is ReadableText &&
+      other._system == _system &&
+      other._least == _least;
 
   @override
-  int get hashCode => _system.hashCode;
+  int get hashCode => Object.hash(_system, _least);
 }

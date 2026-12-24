@@ -178,8 +178,8 @@ const shortcutTitles = [
   ('shortcutAsk', 'voiceActions.ask.title'),
 ];
 
-/// What a shortcut is used for, and the change that frees it.
-typedef ShortcutUse = ({String name, Map<String, Object?> without});
+/// Everything a shortcut is used for, and the change that frees it.
+typedef ShortcutUse = ({String names, Map<String, Object?> without});
 
 extension ShortcutUses on Desktop {
   /// What other than the setting [except] has [shortcut], or one that would
@@ -190,25 +190,28 @@ extension ShortcutUses on Desktop {
     required bool hold,
     required String except,
   }) {
+    final names = <String>[];
+    final without = <String, Object?>{};
     for (final (name, title) in shortcutTitles) {
       final other = prefs.text(name);
       if (name == except || other.isEmpty) continue;
       if (_clash(shortcut, hold, other, name == 'shortcutPTT')) {
-        return (name: l(title), without: {name: ''});
+        names.add(l(title));
+        without[name] = '';
       }
     }
     final saved = prefs.map('presetShortcuts');
+    final kept = {...saved};
     for (final MapEntry(:key, :value) in saved.entries) {
       if (except == 'presetShortcuts.$key') continue;
       if (!_clash(shortcut, hold, '$value', false)) continue;
-      return (
-        name: styles.where((style) => style.id == key).firstOrNull?.name ?? key,
-        without: {
-          'presetShortcuts': {...saved}..remove(key),
-        },
+      names.add(
+        styles.where((style) => style.id == key).firstOrNull?.name ?? key,
       );
+      without['presetShortcuts'] = kept..remove(key);
     }
-    return null;
+    if (names.isEmpty) return null;
+    return (names: names.join(t(' and ', '」和「')), without: without);
   }
 }
 

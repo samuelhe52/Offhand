@@ -7,6 +7,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../app_page.dart';
 import '../desktop.dart';
+import '../window.dart';
 
 /// The places of the app, with Settings by itself at the foot. Collapsed, only
 /// their icons are left, which stay where they are.
@@ -75,8 +76,12 @@ class _PaneState extends State<_Pane> {
     if (index >= 0) _index = index;
     final narrow = math.max(_Item.height + 2 * _inset, sidebar.windowButtons);
     _iconInset = (narrow - 2 * _inset - _Item.iconSize) / 2;
+    final width = lerpDouble(narrow, Sidebar.width, open)!;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => AppWindow.setFreeSpace(sidebar: width),
+    );
     return SizedBox(
-      width: lerpDouble(narrow, Sidebar.width, open),
+      width: width,
       child: Padding(
         padding: EdgeInsets.fromLTRB(_inset, sidebar.top, _inset, _inset),
         child: FocusTraversalGroup(

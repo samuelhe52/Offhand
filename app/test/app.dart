@@ -25,7 +25,13 @@ void testApp(
   String name,
   WidgetTesterCallback body, {
   TargetPlatform platform = TargetPlatform.macOS,
-}) => testWidgets(name, body, variant: TargetPlatformVariant.only(platform));
+  bool skip = false,
+}) => testWidgets(
+  name,
+  body,
+  variant: TargetPlatformVariant.only(platform),
+  skip: skip,
+);
 
 /// Opens the app on [core] in a window of [size], and answers what the native
 /// window would.

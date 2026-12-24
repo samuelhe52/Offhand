@@ -107,10 +107,6 @@ class _LocalModelsState extends State<LocalModels> {
   /// The model being read into memory or removed from it.
   Object? _working;
 
-  /// The model whose download failed, and why.
-  Object? _failed;
-  String _problem = '';
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -127,13 +123,7 @@ class _LocalModelsState extends State<LocalModels> {
       return;
     }
     if (!mounted) return;
-    setState(() => _failed = null);
-    final problem = await desktop.model('download', model['id']! as String);
-    if (problem.isEmpty || !mounted) return;
-    setState(() {
-      _failed = model['id'];
-      _problem = problem;
-    });
+    await desktop.model('download', model['id']! as String);
   }
 
   /// `select`, `load` or `unload`. A model that never stays in memory is only
@@ -177,10 +167,13 @@ class _LocalModelsState extends State<LocalModels> {
   );
 
   Widget _build(Json? download) {
-    final Desktop(:l, :models, :localModel) = _desktop;
-    // The one in use is never out of sight.
+    final Desktop(:l, :models, :localModel, :failedDownload) = _desktop;
+    // What is in use, or has something to tell, is never out of sight.
     bool listed(Json model) =>
-        model == localModel || (_ratings[model['id']]?.listed ?? true);
+        model == localModel ||
+        model['id'] == download?['id'] ||
+        model['id'] == failedDownload?.id ||
+        (_ratings[model['id']]?.listed ?? true);
     final hidden = models.where((model) => !listed(model)).length;
     return SettingSection(
       title: l('local.modelTitle'),
@@ -204,7 +197,7 @@ class _LocalModelsState extends State<LocalModels> {
   }
 
   List<Widget> _rows(Json model, Json? download) {
-    final Desktop(:l, :t, :health, :prefs) = _desktop;
+    final Desktop(:l, :t, :health, :prefs, :failedDownload) = _desktop;
     final id = model['id'];
     final progress = download?['id'] == id ? download : null;
     final installed = model['installed'] == true;
@@ -299,10 +292,13 @@ class _LocalModelsState extends State<LocalModels> {
           ],
         ),
       ),
-      if (_failed == id && !installed && progress == null)
+      if (failedDownload != null &&
+          failedDownload.id == id &&
+          !installed &&
+          progress == null)
         WarningRow(
           key: ValueKey((id, 'failed')),
-          _problem,
+          failedDownload.problem,
           action: Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 4,

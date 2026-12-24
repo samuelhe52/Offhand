@@ -43,6 +43,9 @@ class Desktop extends ChangeNotifier {
   /// The model being downloaded: `id`, `bytes` and `total`.
   final download = ValueNotifier<Json?>(null);
 
+  /// The model whose download failed last, and why, until the next one starts.
+  ({String id, String problem})? failedDownload;
+
   /// The backup file being written: its `kind`, and how far it is. It goes on
   /// when the person closes the page.
   final export = ValueNotifier<({String kind, Json? progress})?>(null);
@@ -247,13 +250,13 @@ class Desktop extends ChangeNotifier {
   }
 
   /// `download`, `pause`, `delete` or another action of
-  /// `crates/app/src/models.rs`, on one local model. Answers with what went
-  /// wrong, or nothing. The person has then been told, unless a download failed
-  /// on the page that shows it in the model's row.
-  Future<String> model(String action, String id) async {
-    var problem = '';
+  /// `crates/app/src/models.rs`, on one local model. The row of a model says by
+  /// itself that its download failed. Everything else that goes wrong is told
+  /// here.
+  Future<void> model(String action, String id) async {
     final loading = action == 'download';
     if (loading) {
+      failedDownload = null;
       final size = models.where((row) => row['id'] == id).firstOrNull?['bytes'];
       download.value = {'id': id, 'bytes': 0, 'total': size ?? 1};
     }
@@ -261,7 +264,7 @@ class Desktop extends ChangeNotifier {
       await core.call('model', {'action': action, 'id': id});
     } catch (failure) {
       if ('$failure' != 'download_paused') {
-        problem = '$failure';
+        if (loading) failedDownload = (id: id, problem: '$failure');
         final inRow =
             page.value == AppPage.speech && prefs.text('workMode') == 'local';
         if (!loading || !inRow) error(failure);
@@ -274,7 +277,6 @@ class Desktop extends ChangeNotifier {
         error(failure);
       }
     }
-    return problem;
   }
 
   /// The local model in use.

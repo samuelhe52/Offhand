@@ -212,6 +212,9 @@ class _SizeState extends State<_Size> {
   /// Where the slider is while it is being dragged.
   double? _draft;
 
+  /// While the button is down on it.
+  bool _held = false;
+
   Future<void> _save(Desktop desktop, double scale) async {
     // Without what adding up steps leaves behind, such as 1.1500000000000001.
     await desktop.save({'interfaceScale': (scale * 100).round() / 100});
@@ -250,56 +253,69 @@ class _SizeState extends State<_Size> {
               spacing: 8,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 12,
-                  children: [
-                    Expanded(child: _sample(context, desktop, scale)),
-                    DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: insetColor(context),
-                        shape: AppShape.full,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        child: Text(
-                          percent,
-                          style: AppTextStyle.subheadline
-                              .of(context, emphasized: true)
-                              .copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
                   spacing: 12,
                   children: [
                     letter(AppTextStyle.footnote),
                     Expanded(
                       child: Semantics(
                         label: t('Size', '大小'),
-                        child: Slider(
-                          min: leastScale,
-                          max: mostScale,
-                          divisions: ((mostScale - leastScale) / _step).round(),
-                          value: scale,
-                          label: percent,
-                          onChanged: (scale) => setState(() => _draft = scale),
-                          onChangeEnd: (scale) => _save(desktop, scale),
+                        child: Listener(
+                          onPointerDown: (_) => _held = true,
+                          onPointerUp: (_) => _held = false,
+                          onPointerCancel: (_) => _held = false,
+                          child: Slider(
+                            min: leastScale,
+                            max: mostScale,
+                            divisions: ((mostScale - leastScale) / _step)
+                                .round(),
+                            value: scale,
+                            label: percent,
+                            onChanged: (scale) =>
+                                setState(() => _draft = scale),
+                            // The slider of prism_ui 0.2.0 also says this when
+                            // a press becomes a drag.
+                            onChangeEnd: (scale) {
+                              if (!_held) _save(desktop, scale);
+                            },
+                          ),
                         ),
                       ),
                     ),
                     letter(AppTextStyle.title2),
+                    // As wide for every size, or the slider would move.
+                    SizedBox(
+                      width: 72,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: insetColor(context),
+                          shape: AppShape.full,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            percent,
+                            maxLines: 1,
+                            softWrap: false,
+                            textAlign: TextAlign.center,
+                            style: AppTextStyle.subheadline
+                                .of(context, emphasized: true)
+                                .copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
+                // Below the slider, which it would push away as it grows.
+                _sample(context, desktop, scale),
               ],
             ),
           ),

@@ -2,8 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import '../window.dart';
 
-/// Holds a title. Tells the native window where it and the sidebar are, because
-/// a double click there is for the window and anywhere else for a control.
+/// Holds a title. Tells the native window where it is, because a double click
+/// there is for the window and beside it for a control.
 class FreeSpace extends StatefulWidget {
   const FreeSpace({super.key, required this.child});
 
@@ -35,27 +35,29 @@ class _FreeSpaceState extends State<FreeSpace> {
     super.dispose();
   }
 
-  void _arrived(AnimationStatus status) => _measure();
+  void _arrived(AnimationStatus status) => _measureSoon();
+
+  /// Where it is now is only known once the frame is laid out.
+  void _measureSoon() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
 
   void _measure() {
     // On its way in, it is not yet where it will be.
     if (!mounted || !_front || !(_slide?.isCompleted ?? true)) return;
-    final pages = Navigator.of(context).context.findRenderObject()!;
     final title = context.findRenderObject()! as RenderBox;
     final start = title.localToGlobal(Offset.zero).dx;
-    AppWindow.setFreeSpace([
-      0,
-      (pages as RenderBox).localToGlobal(Offset.zero).dx,
-      start,
-      start + title.size.width,
-    ]);
+    AppWindow.setFreeSpace(title: (start, start + title.size.width));
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, _) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-      return SizedBox(width: double.infinity, child: widget.child);
-    },
-  );
+  Widget build(BuildContext context) {
+    // A panel keeps its width in a larger window, but not its place.
+    MediaQuery.sizeOf(context);
+    return LayoutBuilder(
+      builder: (context, _) {
+        _measureSoon();
+        return SizedBox(width: double.infinity, child: widget.child);
+      },
+    );
+  }
 }

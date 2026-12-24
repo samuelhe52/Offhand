@@ -147,6 +147,8 @@ class _DictationRowState extends State<DictationRow> {
     // What is not needed yet keeps its place, so that the text never moves.
     Widget quiet(Widget button, {bool always = false}) => AnimatedOpacity(
       opacity: always || open || _pointed || _focused ? 1 : 0,
+      // A screen reader does not point at the row first.
+      alwaysIncludeSemantics: true,
       duration: context.motionDuration(const Duration(milliseconds: 120)),
       child: button,
     );

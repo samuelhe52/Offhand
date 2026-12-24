@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
+import 'package:offhand/records/dictation.dart';
 import 'package:offhand/records/dictation_row.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -532,6 +533,17 @@ void main() {
       'patch': {'favorite': true},
     });
     expect(find.text('Please finish first'), findsOneWidget);
+  });
+
+  testApp('a row says why its text was not cleaned up', (tester) async {
+    final desktop = await openApp(tester, filled());
+    String details(String reason) =>
+        Entry(_entry(1, more: {'aiStatus': 'failed', 'aiReason': reason}))
+            .details(desktop);
+    expect(details('failed'), endsWith('cleanup failed'));
+    expect(details('not_configured'), endsWith('no AI service for cleanup'));
+    // The switch in the title bar says it already.
+    expect(details('ai_off'), details(''));
   });
 
   testApp('a failed attempt is told in the row, or anywhere once it is gone', (

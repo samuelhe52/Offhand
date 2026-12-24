@@ -33,6 +33,10 @@ class _PromptFieldState extends State<PromptField> {
   TextEditingController? _text;
   Timer? _typing;
 
+  /// The prompt in use when this last looked. Another text in the field was
+  /// typed.
+  late String _known;
+
   /// The prompt in use.
   String get _saved {
     final own = _desktop.prefs.text(widget.name).trim();
@@ -54,16 +58,23 @@ class _PromptFieldState extends State<PromptField> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _desktop = Desktop.of(context);
-    _text ??= TextEditingController(text: _saved);
+    if (_text != null) return _follow();
+    _text = TextEditingController(text: _known = _saved);
+  }
+
+  /// An import or another language can change the prompt in use while this is
+  /// open. What the person typed stays.
+  void _follow() {
+    final typing = _typing?.isActive ?? false;
+    final untouched = !typing && _text!.text.trim() == _known;
+    _known = _saved;
+    if (untouched && _text!.text.trim() != _known) _text!.text = _known;
   }
 
   @override
   void didUpdateWidget(PromptField old) {
     super.didUpdateWidget(old);
-    // Ours in another language. The person's own version stays.
-    if (old.ours != widget.ours && _text!.text.trim() == old.ours.trim()) {
-      _text!.text = widget.ours.trim();
-    }
+    _follow();
   }
 
   @override

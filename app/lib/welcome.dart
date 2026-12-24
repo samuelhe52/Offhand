@@ -12,6 +12,7 @@ import 'engines/services.dart';
 import 'permission_rows.dart';
 import 'rows.dart';
 import 'shortcut_capture.dart';
+import 'shortcut_row.dart';
 import 'shortcuts.dart';
 
 /// The guide a new profile starts with.
@@ -466,6 +467,18 @@ class _Try extends StatelessWidget {
             ),
             if (!local)
               const ServiceSection(ServiceKind.asr, key: ValueKey('services')),
+            if (health.mac && !(health.keys && health.microphone))
+              const PermissionSection(key: ValueKey('permissions')),
+            if (saved.isEmpty)
+              SettingSection(
+                key: const ValueKey('shortcut'),
+                rows: [
+                  ShortcutRow(
+                    name: 'shortcutHandsFree',
+                    title: l('settings.shortcuts.handsFree'),
+                  ),
+                ],
+              ),
             if (ready)
               Padding(
                 key: const ValueKey('try'),

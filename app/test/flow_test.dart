@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/editor.dart';
 import 'package:offhand/scale.dart';
+import 'package:offhand/shell/free_space.dart';
 import 'package:offhand/shell/page.dart';
 import 'package:offhand/shell/panel.dart';
 import 'package:offhand/shell/sidebar.dart';
@@ -345,4 +347,248 @@ void main() {
     expect(_question, findsOneWidget);
     expect(find.byType(EditorPanel), findsOneWidget);
   });
+
+  testApp(
+    'a prompt left open follows an import and still saves what is typed',
+    (tester) async {
+      final core = filled(prefs: {'translate.prompt': 'My old prompt'});
+      final desktop = await openApp(tester, core);
+      await openPage(tester, AppPage.translate);
+      await tap(tester, placeButton(desktop, AppPage.general));
+      void import(String prompt) {
+        core.prefs['translate.prompt'] = prompt;
+        core.send('preferences-changed', null);
+      }
+
+      import('An imported prompt');
+      await settle(tester);
+      await tap(tester, placeButton(desktop, AppPage.ai));
+      expect(find.text('An imported prompt'), findsOneWidget);
+      await closePanel(tester);
+      expect(core.argsOf('configure'), isEmpty);
+
+      // What was typed wins, because the person sees it.
+      await openPage(tester, AppPage.translate);
+      await tester.enterText(find.text('An imported prompt'), 'Typed');
+      import('Another prompt');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Typed'), findsOneWidget);
+      await settle(tester);
+      expect(desktop.prefs.text('translate.prompt'), 'Typed');
+    },
+  );
+
+  testApp('a failed download is told in its row whenever that is shown', (
+    tester,
+  ) async {
+    final core = filled(prefs: {'workMode': 'local'});
+    var done = Completer<Object?>();
+    core.replies['model'] = (_) => done.future;
+    final desktop = await openApp(tester, core);
+    final reason = find.textContaining('connection was lost');
+    Future<void> fail() async {
+      done.completeError(const CoreError('The connection was lost.'));
+      await settle(tester);
+    }
+
+    // Begun elsewhere, as in the guide for new profiles.
+    final model = desktop.models.firstWhere((row) => row['installed'] != true);
+    unawaited(desktop.model('download', model['id']! as String));
+    await openPage(tester, AppPage.speech);
+    await fail();
+    expect(reason, findsOneWidget);
+
+    // Trying again takes it away, also when the list was built anew.
+    done = Completer();
+    unawaited(desktop.model('download', model['id']! as String));
+    await settle(tester);
+    expect(reason, findsNothing);
+    await tap(tester, find.text(desktop.l('mode.cloudApi')));
+    await tap(tester, find.text(desktop.l('mode.localMac')).last);
+    await fail();
+    expect(reason, findsOneWidget);
+  });
+
+  testApp('a size is only taken once the button is up', (tester) async {
+    final core = filled();
+    await openApp(tester, core);
+    await openPage(tester, AppPage.appearance);
+    final slider = await reach(tester, find.byType(Slider));
+    final track = tester.getRect(slider);
+    // Held for a moment first, which the slider takes for a click.
+    final press = await tester.startGesture(
+      track.centerRight - const Offset(4, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await press.moveBy(const Offset(-30, 0));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(core.argsOf('configure'), isEmpty);
+    expect(tester.getRect(slider), track);
+    await press.up();
+    await settle(tester);
+    expect(core.argsOf('configure'), hasLength(1));
+    // A click and the arrow keys need no more than that.
+    await tester.tapAt(tester.getRect(find.byType(Slider)).center);
+    await settle(tester);
+    expect(core.argsOf('configure'), hasLength(2));
+  });
+
+  testApp('small print has its least size after another size is chosen', (
+    tester,
+  ) async {
+    final desktop = await openApp(tester, filled());
+    Map<String, double> heights() => {
+      for (final text in find.byType(RichText).evaluate())
+        (text.widget as RichText).text.toPlainText():
+            (text.renderObject! as RenderParagraph).textSize.height,
+    };
+    await desktop.save({'interfaceScale': .8});
+    await settle(tester);
+    final changed = heights();
+    await tester.pumpWidget(const SizedBox());
+    await openApp(tester, filled(prefs: {'interfaceScale': .8}));
+    final fresh = heights();
+    await desktop.save({'interfaceScale': 1.0});
+    expect(changed, fresh);
+  });
+
+  testApp('a server that does not answer can be left, or edited', (
+    tester,
+  ) async {
+    final core = filled();
+    final done = Completer<Object?>();
+    core.replies['webdav_list'] = (_) => done.future;
+    final desktop = await openApp(tester, core);
+    await openPage(tester, AppPage.backup);
+    Future<void> check() async {
+      await tap(tester, find.byTooltip(desktop.l('webdav.settingsTitle')));
+      await tester.tap(find.text(desktop.l('webdav.test')));
+      await settle(tester);
+      expect(find.text(desktop.l('common.checking')), findsOneWidget);
+    }
+
+    await check();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(EditorPanel), findsNothing);
+
+    // The answer would be about another server.
+    await check();
+    await tester.enterText(
+      inPanel(find.byType(TextField)).first,
+      'https://other.example.com/dav',
+    );
+    await settle(tester);
+    expect(find.text(desktop.l('common.checking')), findsNothing);
+    done.complete(const <Object?>[]);
+    await settle(tester);
+    expect(find.text(desktop.l('webdav.testOk', {'count': 0})), findsNothing);
+  });
+
+  testApp('two requests from the menu ask one question', (tester) async {
+    final desktop = await openApp(tester, filled());
+    await openPage(tester, AppPage.backup);
+    await tap(tester, find.byTooltip(desktop.l('webdav.settingsTitle')));
+    await tester.enterText(
+      inPanel(find.byType(TextField)).first,
+      'https://other.example.com/dav',
+    );
+    await settle(tester);
+    for (final page in ['about', 'general']) {
+      await fromWindow(tester, 'page', page);
+      await settle(tester);
+    }
+    expect(_question, findsOneWidget);
+    await tap(tester, find.text('Discard'));
+    expect(_question, findsNothing);
+    expect(find.byType(EditorPanel), findsNothing);
+  });
+
+  testApp('a shortcut is taken from everything that has it', (tester) async {
+    final core = filled(
+      prefs: {
+        'shortcutHandsFree': 'Fn+F5',
+        'shortcutPTT': '',
+        'shortcutToggleAi': 'Fn+F6',
+      },
+    );
+    final desktop = await openApp(tester, core);
+    await openPage(tester, AppPage.general);
+    final row = find.widgetWithText(
+      ShortcutRow,
+      desktop.l('settings.shortcuts.ptt'),
+    );
+    await reach(tester, row);
+    await tap(
+      tester,
+      find.descendant(
+        of: row,
+        matching: find.text(desktop.l('shortcut.notSet')),
+      ),
+    );
+    await fromWindow(tester, 'fn', true);
+    await fromWindow(tester, 'fn', false);
+    await settle(tester);
+    expect(
+      find.text(
+        'Already used by ${desktop.l('settings.shortcuts.handsFree')} and '
+        '${desktop.l('settings.shortcuts.toggleAi')}.',
+      ),
+      findsOneWidget,
+    );
+    await tap(tester, find.text('Use it here'));
+    expect(core.argsOf('configure').single['patch'], {
+      'shortcutPTT': 'Fn',
+      'shortcutHandsFree': '',
+      'shortcutToggleAi': '',
+    });
+  });
+
+  testApp('a screen reader finds what a closed dictation offers', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final desktop = await openApp(tester, filled());
+    await openPage(tester, AppPage.history);
+    for (final name in ['record.copy', 'record.favorite']) {
+      expect(
+        find.semantics.byPredicate(
+          (node) => node.getSemanticsData().tooltip == desktop.l(name),
+        ),
+        findsWidgets,
+        reason: name,
+      );
+    }
+    handle.dispose();
+  });
+
+  testApp('the window hears where its title is free after every change', (
+    tester,
+  ) async {
+    final desktop = await openApp(tester, filled());
+    var told = const <double>[];
+    answer(tester, 'offhand/window', (call) {
+      if (call.method == 'free') told = (call.arguments as List).cast();
+      return null;
+    });
+    await openPage(tester, AppPage.usage);
+    double sidebar() => tester.getRect(find.byType(Sidebar)).right;
+    Rect title() => tester.getRect(
+      find
+          .ancestor(
+            of: inPanel(find.text(desktop.l('nav.usage'))).first,
+            matching: find.byType(FreeSpace),
+          )
+          .first,
+    );
+    void check(String when) =>
+        expect(told, [0, sidebar(), title().left, title().right], reason: when);
+    check('at first');
+    tester.view.physicalSize = const Size(1500, 900);
+    await settle(tester);
+    check('in a larger window');
+    await desktop.save({'sidebarCollapsed': true});
+    await settle(tester);
+    check('beside a folded sidebar');
+  }, skip: !Platform.isMacOS);
 }

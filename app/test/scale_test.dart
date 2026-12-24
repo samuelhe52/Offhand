@@ -97,7 +97,7 @@ void main() {
 
   test('small print keeps the size of the system\'s own', () async {
     await _draw(0.8);
-    const text = ReadableText(TextScaler.noScaling);
+    final text = ReadableText(TextScaler.noScaling);
     expect(text.scale(11) * interfaceScale, closeTo(11, .001));
     expect(text.scale(17), 17);
     // The kit sizes its spacing by what 1 becomes.

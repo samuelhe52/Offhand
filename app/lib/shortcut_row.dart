@@ -122,9 +122,9 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
     );
     if (owner != null && widget.onChanged != null) {
       // Saving takes it from another style, but not from anything else.
-      final style = owner.without.containsKey('presetShortcuts');
+      final style = owner.without.keys.every((key) => key == 'presetShortcuts');
       if (style) unawaited(_save(shortcut));
-      setState(() => style ? _loser = owner.name : _problem = _usedBy(owner));
+      setState(() => style ? _loser = owner.names : _problem = _usedBy(owner));
       return;
     }
     if (owner != null) {
@@ -156,7 +156,7 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
   }
 
   String _usedBy(ShortcutUse owner) =>
-      desktop.t('Already used by ${owner.name}.', '已用于「${owner.name}」。');
+      desktop.t('Already used by ${owner.names}.', '已用于「${owner.names}」。');
 
   @override
   Widget build(BuildContext context) {

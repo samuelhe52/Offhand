@@ -152,6 +152,8 @@ class Panel extends StatelessWidget {
   final Widget body;
 
   Future<void> _ask(BuildContext context) async {
+    // The menu can ask for another page while a question is open.
+    if (Navigator.of(context, rootNavigator: true).canPop()) return;
     if (await confirmDiscard(context) && context.mounted) {
       Navigator.of(context).pop();
     }

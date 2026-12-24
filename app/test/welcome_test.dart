@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/permission_rows.dart';
+import 'package:offhand/shortcut_row.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import 'app.dart';
 import 'fake_core.dart';
@@ -95,4 +98,30 @@ void main() {
       expect(core.argsOf('shortcut_edit').last, {'paused': true});
     });
   });
+
+  for (final (missing, change) in <(String, void Function(FakeCore))>[
+    ('shortcut', (core) => core.prefs['shortcutHandsFree'] = ''),
+    ('microphone', (core) => core.health['microphone'] = 'denied'),
+    ('permission', (core) => core.health['keys'] = false),
+  ]) {
+    testApp('the last step offers a missing $missing', (tester) async {
+      final core = filled(prefs: {'onboardingComplete': false});
+      final desktop = await openApp(tester, core);
+      change(core);
+      core.send('preferences-changed', null);
+      await desktop.refreshHealth();
+      while (find.text('Next').evaluate().isNotEmpty) {
+        await tap(tester, find.text('Next'));
+      }
+      expect(find.text(desktop.l('welcome.tryTitle')), findsOneWidget);
+      await shoot(tester, 'welcome-missing-$missing');
+      expect(find.byType(TextField), findsNothing);
+      expect(
+        missing == 'shortcut'
+            ? find.byType(ShortcutRow)
+            : find.byType(PermissionSection),
+        findsOneWidget,
+      );
+    });
+  }
 }

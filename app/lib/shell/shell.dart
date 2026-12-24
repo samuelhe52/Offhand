@@ -115,7 +115,7 @@ class _ShellState extends State<Shell> {
       // Neither puts anything into the title bar.
       final width = MediaQuery.sizeOf(context).width;
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => AppWindow.setFreeSpace([0, width]),
+        (_) => AppWindow.setFreeSpace(sidebar: width, title: (0, 0)),
       );
     }
     if (!desktop.ready) {

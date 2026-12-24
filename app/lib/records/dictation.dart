@@ -165,6 +165,10 @@ extension type const Entry(Json json) {
         ...switch (text('aiReason')) {
           'failed' => [desktop.t('cleanup failed', '整理失败')],
           'speech_below_min' => [desktop.t('too short for cleanup', '太短，未整理')],
+          'not_configured' => [
+            desktop.t('no AI service for cleanup', '没有 AI 服务，未整理'),
+          ],
+          'detector_unavailable' => [desktop.t('not cleaned up', '未整理')],
           _ => const <String>[],
         },
     ].join(' · ');

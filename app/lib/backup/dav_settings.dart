@@ -39,6 +39,10 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
 
   /// `test`, `save` or `remove` while that runs.
   String _task = '';
+
+  /// Counts what was started or edited. A test that is no longer the latest
+  /// says nothing.
+  int _turn = 0;
   String _status = '';
   bool _failed = false;
 
@@ -58,6 +62,12 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
     super.dispose();
   }
 
+  /// A test of what was there before means nothing any more.
+  void _edited() {
+    _turn++;
+    _task = _status = '';
+  }
+
   /// Another address or account needs its own password and permission.
   void _changeAccount() => setState(() {
     _draft
@@ -67,36 +77,44 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
       ..confirmed = null
       ..enabled = false;
     _password.clear();
-    _status = '';
+    _edited();
   });
 
   void _changePassword(String password) => setState(() {
     _draft.password = password;
-    _status = '';
+    _edited();
   });
 
   Future<void> _run(String task) async {
     final Desktop(:l) = widget.desktop;
     if (_task.isNotEmpty) return;
+    final turn = ++_turn;
     setState(() {
       _task = task;
       _status = '';
-      _failed = false;
     });
+    final url = _draft.url;
+    var failed = false;
+    String status;
     try {
       if (task == 'test') {
         final found = await listBackups(widget.desktop, _draft.login);
-        _status = l('webdav.testOk', {'count': found.length});
+        status = l('webdav.testOk', {'count': found.length});
       } else {
         await configureDav(widget.desktop, task == 'remove' ? null : _draft);
         if (mounted) Navigator.of(context).pop();
         return;
       }
     } catch (failure) {
-      _status = davError(widget.desktop, failure, _draft.url);
-      _failed = true;
+      status = davError(widget.desktop, failure, url);
+      failed = true;
     }
-    if (mounted) setState(() => _task = '');
+    if (!mounted || turn != _turn) return;
+    setState(() {
+      _task = '';
+      _status = status;
+      _failed = failed;
+    });
   }
 
   Future<void> _remove() async {
@@ -130,8 +148,8 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
     return EditorPanel(
       phase: _task,
       title: l('webdav.settingsTitle'),
-      // What is being saved or tested stays as it was when that started.
-      busy: busy,
+      // What is being saved stays as it was when that started.
+      busy: busy && _task != 'test',
       dirty: jsonEncode(_draft.json) != _before,
       status: _status,
       failed: _failed,
