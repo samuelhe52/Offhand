@@ -79,6 +79,11 @@ int RunWindowBelow() {
         EndPaint(window, &paint);
         return 0;
       }
+      case WM_DISPLAYCHANGE:
+        SetWindowPos(window, nullptr, 0, 0, LOWORD(lparam), HIWORD(lparam),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
       case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -86,9 +91,10 @@ int RunWindowBelow() {
     return DefWindowProcW(window, message, wparam, lparam);
   };
   RegisterClassW(&type);
-  const HWND window =
-      CreateWindowExW(0, kBelow, L"Below", WS_POPUP | WS_VISIBLE, 0, 0, 4000,
-                      3000, nullptr, nullptr, type.hInstance, nullptr);
+  const HWND window = CreateWindowExW(
+      0, kBelow, L"Below", WS_POPUP | WS_VISIBLE, 0, 0,
+      GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), nullptr,
+      nullptr, type.hInstance, nullptr);
   SetForegroundWindow(window);
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
@@ -344,25 +350,21 @@ class Test {
   void Clicks() {
     const Scene recording{L"", "black-rainbow", "short", kRecording};
     const Scene notice{L"", "black-rainbow", "short", kNothingHeard};
-    const auto on_button = [this](const Scene& scene, PillButton button) {
+    const auto on_button = [this](const Scene& scene, PillButton button,
+                                  const char* action) {
       Play(scene, L"");
       MovePointer(Middle());
       Pump(200);
-      const std::string got = ClickAt(pill_.CenterOf(button));
-      Check(GetForegroundWindow() == below_, "a click takes no keyboard");
-      return got;
+      const std::string sent = ClickAt(pill_.CenterOf(button));
+      Check(sent == std::string(action) + " " + std::to_string(turn_),
+            std::string("the button sends ") + action + " (" + sent + ")");
+      Check(GetForegroundWindow() == below_, "the click takes no keyboard");
     };
-    const auto of_turn = [this](const char* action) {
-      return action + (" " + std::to_string(turn_));
-    };
-    Check(on_button(recording, PillButton::kStop) == of_turn("stop"),
-          "the stop button stops");
-    Check(on_button(recording, PillButton::kCancel) == of_turn("cancel"),
-          "the cancel button cancels");
+    on_button(recording, PillButton::kStop, "stop");
+    on_button(recording, PillButton::kCancel, "cancel");
     Check(ClickAt(Middle()).empty(), "a click on the pill itself does nothing");
     Hide();
-    Check(on_button(notice, PillButton::kCancel) == of_turn("dismiss"),
-          "a notice closes");
+    on_button(notice, PillButton::kCancel, "dismiss");
     Hide();
 
     Play(recording, L"");
@@ -464,7 +466,14 @@ void Results(const std::wstring& folder, const std::wstring& profile,
   Pump(500);
 }
 
-// ---- Scaling ----
+// ---- Settings of Windows ----
+
+void Animate(bool on) {
+  const auto value = reinterpret_cast<void*>(static_cast<INT_PTR>(on));
+  Check(SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, value,
+                              SPIF_SENDCHANGE),
+        on ? "animations are on" : "animations are off");
+}
 
 // Windows has no public call for this. The Settings app uses the same one.
 bool SetScaling(int percent) {
@@ -549,6 +558,7 @@ int wmain(int count, wchar_t** arguments) {
         "the window below has the keyboard");
 
   {
+    Animate(true);
     UseLanguage(false);
     Test test(folder, below);
     for (const bool chinese : {false, true}) {
@@ -563,6 +573,12 @@ int wmain(int count, wchar_t** arguments) {
 
     UseLanguage(false);
     const auto scenes = Scenes(false);
+    Animate(false);
+    for (const int index : {0, 14}) {
+      test.Play(scenes[index], L"still-" + scenes[index].name);
+      test.Hide();
+    }
+    Animate(true);
     // The scaling changes under a pill that is on screen.
     test.Play(scenes[6], L"");
     DEVMODEW large{};
