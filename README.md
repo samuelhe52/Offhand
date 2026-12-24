@@ -85,6 +85,8 @@ To try it, sign in to GitHub, open the latest successful [CI run](https://github
 
 Rust does the recording, recognition and typing. The interface is Svelte, in a [Tauri](https://v2.tauri.app/start/prerequisites/) window. Recognition runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
 
+A new interface, in [Flutter](https://docs.flutter.dev/get-started/install) with a native Mac recording panel, is growing in `app` and will replace the Svelte one.
+
 | Command | |
 | --- | --- |
 | `npm start` | Run the app with live reload |
@@ -93,7 +95,11 @@ Rust does the recording, recognition and typing. The interface is Svelte, in a [
 | `make bench` | Compare the cleanup prompts on your AI service |
 | `make types` | Rewrite the TypeScript types after changing the Rust ones |
 | `make release` | Build and sign without installing |
+| `make next` | Build, sign and open the new Flutter app, as "Offhand Next" |
+| `make next-dev` | Run the Flutter app with hot reload |
 | `./release/icons.sh` | Rebuild the icons from `desktop/icons/source` |
+
+Offhand Next needs Flutter 3.50 and has a profile of its own. The first time it opens, it copies your settings, API keys, history and models from Offhand, and leaves scheduled backups off. Quit Offhand while you use it, because both answer the same shortcuts.
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 

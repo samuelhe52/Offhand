@@ -1,0 +1,184 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart';
+
+import 'app.dart';
+import 'fake_core.dart';
+
+void main() {
+  // Text that does not fit fails a test by itself.
+  for (final (chinese, titles) in [
+    (false, ['Home', 'Settings', 'Appearance', 'About']),
+    (true, ['首页', '设置', '外观', '关于']),
+  ]) {
+    for (final (theme, size) in [
+      ('light', const Size(1120, 768)),
+      ('dark', const Size(800, 600)),
+    ]) {
+      final name = '${chinese ? 'zh' : 'en'}-$theme-${size.width.toInt()}';
+      testApp('every page fits: $name', (tester) async {
+        await openApp(
+          tester,
+          FakeCore(
+            inChinese: chinese,
+            prefs: {'theme': theme, 'overlayWaveTheme': 'custom'},
+          ),
+          size: size,
+        );
+        for (final (index, title) in titles.indexed) {
+          await openPage(tester, title);
+          await shoot(tester, '$name-$index');
+          final list = find.byType(Scrollable).hitTestable().last;
+          for (var part = 1; part < 5; part++) {
+            await tester.drag(list, const Offset(0, -500));
+            await tester.pump(const Duration(seconds: 1));
+            await shoot(tester, '$name-$index-$part');
+          }
+        }
+      });
+    }
+  }
+
+  testApp('a click anywhere on a row changes the setting', (tester) async {
+    final core = FakeCore();
+    await openApp(tester, core);
+    await openPage(tester, 'Settings');
+    await tester.tap(find.text('Start in the background'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(core.argsOf('configure').single, {
+      'patch': {'startHidden': true},
+    });
+  });
+
+  testApp('a refused setting keeps its old value and says why', (tester) async {
+    final core = FakeCore();
+    final desktop = await openApp(tester, core);
+    await openPage(tester, 'Settings');
+    core.failures['configure'] = 'macOS did not change the login item';
+    await tester.tap(find.text('Open at login'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('macOS did not change the login item'), findsOneWidget);
+    expect(desktop.prefs.flag('launchAtLogin'), isFalse);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testApp('missing permissions come first, with a button for each', (
+    tester,
+  ) async {
+    final core = FakeCore(
+      health: {'permission': false, 'microphone': 'not_determined'},
+    );
+    await openApp(tester, core);
+    expect(find.text('Offhand needs your permission first'), findsOneWidget);
+    await shoot(tester, 'blocked');
+    core.health.addAll({'permission': true, 'microphone': 'authorized'});
+    await tester.tap(find.text('Allow microphone'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(core.argsOf('grant').single, {'kind': 'microphone'});
+    expect(find.text('Offhand needs your permission first'), findsNothing);
+  });
+
+  testApp('the core changes the language of every page', (tester) async {
+    final core = FakeCore();
+    await openApp(tester, core);
+    core
+      ..inChinese = true
+      ..prefs['ui.language'] = 'zh-CN'
+      ..send('preferences-changed', null);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('首页'), findsWidgets);
+  });
+
+  group('recording a shortcut', () {
+    Future<FakeCore> begin(WidgetTester tester, String shown) async {
+      final core = FakeCore();
+      await openApp(tester, core);
+      await openPage(tester, 'Settings');
+      await tester.scrollUntilVisible(
+        find.text(shown),
+        200,
+        scrollable: find.byType(Scrollable).hitTestable().last,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text(shown));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(core.argsOf('shortcut_edit').single, {'paused': true});
+      return core;
+    }
+
+    testApp('keeps the side of each modifier', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      for (final key in [
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.altRight,
+        LogicalKeyboardKey.keyD,
+      ]) {
+        await tester.sendKeyDownEvent(key);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(core.argsOf('configure').single, {
+        'patch': {'shortcutHandsFree': 'ControlLeft+AltRight+KeyD'},
+      });
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+    });
+
+    testApp('Escape leaves the old one', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(core.argsOf('configure'), isEmpty);
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+    });
+
+    testApp('refuses what every app needs, and says why', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(core.argsOf('configure'), isEmpty);
+      expect(find.textContaining('Add a second modifier'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testApp('leaving the window gives the shortcuts back', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+  });
+
+  testApp('one side of a gradient changes without the other', (tester) async {
+    final core = FakeCore(prefs: {'overlayWaveTheme': 'custom'});
+    await openApp(tester, core);
+    await openPage(tester, 'Appearance');
+    final field = find.widgetWithText(TextField, '#f472b6');
+    await tester.scrollUntilVisible(
+      field,
+      200,
+      scrollable: find.byType(Scrollable).hitTestable().last,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.enterText(field, '22D3EE');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump(const Duration(seconds: 1));
+    expect(core.argsOf('configure').single, {
+      'patch': {
+        'overlayWaveCustom': {
+          'mode': 'gradient',
+          'from': '#a78bfa',
+          'to': '#22d3ee',
+        },
+      },
+    });
+  });
+}

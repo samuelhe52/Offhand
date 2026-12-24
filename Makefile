@@ -1,4 +1,6 @@
-.PHONY: help setup dev check test bench types clean release install verify
+APP = app/build/macos/Build/Products/Release/Offhand Next.app
+
+.PHONY: help setup dev check test bench types clean release install verify core core-dev next next-dev
 
 help:
 	@echo 'make setup    Install locked npm dependencies'
@@ -11,6 +13,8 @@ help:
 	@echo 'make release  Build and verify a local Developer ID signed macOS app'
 	@echo 'make install  Build, verify, replace /Applications/Offhand.app and launch'
 	@echo 'make verify   Check the installed macOS signature and entitlements'
+	@echo 'make next     Build, sign and open the Flutter app that will replace this one'
+	@echo 'make next-dev Run the Flutter app with hot reload'
 
 setup:
 	npm ci
@@ -38,3 +42,18 @@ install: release
 
 release install verify:
 	node release/local-mac.mjs $@
+
+# The Flutter app links the Rust core, so that always builds first.
+core:
+	cargo build --locked --release -p offhand-bridge
+
+core-dev:
+	cargo build --locked -p offhand-bridge
+
+next: core
+	cd app && flutter build macos --release
+	node release/local-mac.mjs sign-next
+	open '$(APP)'
+
+next-dev: core-dev
+	cd app && flutter run -d macos

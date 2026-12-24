@@ -1,0 +1,130 @@
+import Carbon
+import Cocoa
+import FlutterMacOS
+
+class MainFlutterWindow: NSWindow, NSWindowDelegate {
+    private(set) var start: Core.Start!
+    private var channel: FlutterMethodChannel?
+    /// The page a menu asked for before the Flutter side was listening.
+    private var requestedPage: String?
+
+    override func awakeFromNib() {
+        start = Core.open()
+        let flutter = FlutterViewController()
+        // The sidebar shows the system's own blurred material through Flutter.
+        flutter.backgroundColor = .clear
+        let backdrop = NSVisualEffectView()
+        backdrop.material = .sidebar
+        backdrop.blendingMode = .behindWindow
+
+        let root = NSViewController()
+        root.view = backdrop
+        root.addChild(flutter)
+        flutter.view.frame = backdrop.bounds
+        flutter.view.autoresizingMask = [.width, .height]
+        backdrop.addSubview(flutter.view)
+        contentViewController = root
+
+        title = "Offhand"
+        styleMask.insert(.fullSizeContentView)
+        titlebarAppearsTransparent = true
+        titleVisibility = .hidden
+        isReleasedWhenClosed = false
+        delegate = self
+        minSize = NSSize(width: 800, height: 600)
+        setContentSize(NSSize(width: 1120, height: 768))
+        center()
+        setFrameAutosaveName("main")
+
+        RegisterGeneratedPlugins(registry: flutter)
+        channel = FlutterMethodChannel(name: "offhand/window", binaryMessenger: flutter.engine.binaryMessenger)
+        channel?.setMethodCallHandler { [weak self] call, result in
+            switch call.method {
+            // The material and the title bar follow the theme chosen in the app.
+            case "appearance":
+                switch call.arguments as? String {
+                case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+                case "light": NSApp.appearance = NSAppearance(named: .aqua)
+                default: NSApp.appearance = nil
+                }
+                result(nil)
+            case "page":
+                result(self?.requestedPage)
+                self?.requestedPage = nil
+            default: result(FlutterMethodNotImplemented)
+            }
+        }
+        super.awakeFromNib()
+    }
+
+    /// Flutter starts the first time the window shows, so an app that stays in
+    /// the menu bar never loads it.
+    func reveal(page: String? = nil) {
+        NSApp.setActivationPolicy(.regular)
+        if let page {
+            if hasShown { channel?.invokeMethod("page", arguments: page) } else { requestedPage = page }
+        }
+        hasShown = true
+        if isMiniaturized { deminiaturize(nil) }
+        makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private var hasShown = false
+    private var hidesAfterFullScreen = false
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // Hidden from full screen, a window leaves an empty black space behind.
+        if styleMask.contains(.fullScreen) {
+            hidesAfterFullScreen = true
+            toggleFullScreen(nil)
+        } else {
+            hide()
+        }
+        return false
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if hidesAfterFullScreen { hide() }
+        hidesAfterFullScreen = false
+    }
+
+    private func hide() {
+        orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    /// The page pauses shortcuts while it records a new one. Leaving the window
+    /// must always give them back.
+    func windowDidResignKey(_ notification: Notification) { oh_pause_shortcuts(false) }
+
+    private var swallowMouseUp = false
+
+    /// Flutter covers the hidden title bar, so AppKit answers a double click
+    /// there only sometimes. Taking it here follows the system setting instead.
+    override func sendEvent(_ event: NSEvent) {
+        // Flutter ignores the Fn key, which can be a shortcut on its own.
+        if event.type == .flagsChanged, event.keyCode == kVK_Function {
+            channel?.invokeMethod("fn", arguments: event.modifierFlags.contains(.function))
+        }
+        if event.type == .leftMouseUp, swallowMouseUp {
+            swallowMouseUp = false
+            return
+        }
+        guard event.type == .leftMouseDown, event.clickCount == 2, inTitleBar(event.locationInWindow) else {
+            return super.sendEvent(event)
+        }
+        swallowMouseUp = true
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "None": break
+        case "Minimize": miniaturize(nil)
+        default: zoom(nil)
+        }
+    }
+
+    private func inTitleBar(_ point: NSPoint) -> Bool {
+        guard !styleMask.contains(.fullScreen), point.y >= contentLayoutRect.maxY,
+              let button = standardWindowButton(.zoomButton) else { return false }
+        return point.x > button.convert(button.bounds, to: nil).maxX
+    }
+}

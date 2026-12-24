@@ -1,0 +1,28 @@
+name: offhand
+description: Voice typing with native, offline speech recognition.
+publish_to: none
+version: 0.4.0
+
+environment:
+  sdk: ^3.13.5
+  # prism_ui 0.2.0 says 3.47 but only compiles from 3.50.
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  ffi: ^2.2.0
+  intl: any # flutter_localizations picks the version
+  # It serves mainly one app and still changes a lot, so upgrades are deliberate.
+  prism_ui: 0.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/icon.png

@@ -323,7 +323,7 @@ impl App {
             "microphone": system::mic_permission(),
             "secureInput": system::secure_input(),
             "controlSettings": offhand_platform::control_settings(),
-            "previousApp": offhand_platform::is_running(adopt::PREVIOUS),
+            "previousApp": offhand_platform::is_running(adopt::previous(&self.dir)),
             "translocated": std::env::current_exe().is_ok_and(|path| {
                 path.components().any(|part| part.as_os_str() == "AppTranslocation")
             }),
