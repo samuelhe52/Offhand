@@ -183,7 +183,7 @@ fn service(settings: &Value, provider: &str) -> Result<AiProfile, Failure> {
 /// the database is only ever opened for reading.
 fn profile(options: &Options) -> Result<(Value, Vec<String>), Failure> {
     let (root, folder) = if cfg!(windows) {
-        ("APPDATA", "")
+        ("LOCALAPPDATA", "")
     } else {
         ("HOME", "Library/Application Support")
     };
@@ -396,10 +396,7 @@ fn save(services: &[AiProfile], results: &[Vec<Run>], held_out: bool) -> Result<
         }
     }
     let path = fs::canonicalize(path)?;
-    println!(
-        "\nSaved with full texts, readable only by you: {}",
-        path.display()
-    );
+    println!("\nSaved with full texts: {}", path.display());
     println!("It contains your dictations. Delete it when you are done.");
     Ok(())
 }
