@@ -567,6 +567,17 @@ class CardTest {
     SendMessageW(card_.text(), EM_GETSEL, reinterpret_cast<WPARAM>(&from),
                  reinterpret_cast<LPARAM>(&to));
     Check(from == to, "and the card shows that");
+    MovePointer(InText(12, line / 2));
+    Pump(100);
+    sent_.clear();
+    Click();
+    Pump(60);
+    Click();
+    Pump(200);
+    Check(sent_.starts_with(selected("The")) &&
+              sent_.find("first") == sent_.npos,
+          "a double-click selects a word: " + sent_);
+    Check(GetForegroundWindow() == below_, "and leaves the keyboard");
     Hide();
 
     Show(page);
