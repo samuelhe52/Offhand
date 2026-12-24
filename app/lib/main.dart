@@ -23,6 +23,7 @@ import 'pages/hotwords.dart';
 import 'pages/providers.dart';
 import 'pages/speech.dart';
 import 'pages/usage.dart';
+import 'session_frame.dart';
 import 'ui_strings.dart';
 import 'welcome.dart';
 import 'window.dart';
@@ -128,14 +129,18 @@ class OffhandApp extends StatelessWidget {
             UiStringsDelegate(chinese: desktop.chinese),
             GlobalWidgetsLocalizations.delegate,
           ],
-          builder: (context, child) {
-            final size = MediaQuery.sizeOf(context);
-            return ViewScope(
-              size: size,
-              isMobile: size.width < 600,
-              child: child!,
-            );
-          },
+          builder: (_, child) => SessionFrame(
+            child: Builder(
+              builder: (context) {
+                final size = MediaQuery.sizeOf(context);
+                return ViewScope(
+                  size: size,
+                  isMobile: size.width < 600,
+                  child: child!,
+                );
+              },
+            ),
+          ),
           home: const Shell(),
         );
       },
@@ -220,9 +225,12 @@ class _ShellState extends State<Shell> {
     final selected = _pages.indexWhere((page) => page.id == current);
     return Row(
       children: [
-        // Half-transparent, so the system's blurred material shows through.
+        // Half-transparent on a Mac, where the system's blurred material shows
+        // through.
         Surface(
-          color: colors.chromeSurface.withValues(alpha: 0.5),
+          color: desktop.health.windows
+              ? colors.chromeSurface
+              : colors.chromeSurface.withValues(alpha: 0.5),
           shape: BorderDirectional(end: Divider.createBorderSide(context)),
           child: NavigationSidebar(
             destinations: [
@@ -238,7 +246,9 @@ class _ShellState extends State<Shell> {
             selectedIndex: selected,
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
-            windowControls: const Size(78, 28),
+            windowControls: desktop.health.windows
+                ? Size.zero
+                : const Size(78, 28),
             onSelected: (index) => desktop.page.value = _pages[index].id,
           ),
         ),

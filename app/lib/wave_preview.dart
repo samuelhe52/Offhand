@@ -26,60 +26,89 @@ class WavePreview extends StatelessWidget {
           const _Caption(),
           const SizedBox(height: 8),
         ],
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 260),
-          curve: const Cubic(0.22, 1, 0.36, 1),
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(19),
-            border: Border.all(color: _hairline),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x33000000),
-                blurRadius: 12,
-                offset: Offset(0, 5),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CustomPaint(
-                size: Size(palette.bars.length * 4.5 - 2, 20),
-                painter: _BarsPainter(palette.bars),
-              ),
-              if (desktop.prefs.flag('overlayShowDuration', or: true)) ...[
-                const SizedBox(width: 6),
-                Text(
-                  '3s',
-                  style: TextStyle(
-                    color: palette.timer,
-                    fontFamily: 'Menlo',
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ],
-          ),
+        WavePill(
+          bars: palette.bars,
+          time: desktop.prefs.flag('overlayShowDuration', or: true) ? '3s' : '',
+          timeColor: palette.timer,
         ),
       ],
     );
   }
 }
 
+/// The black pill with the waveform and the time. [samples] are the latest
+/// microphone levels, or null for a still.
+class WavePill extends StatelessWidget {
+  const WavePill({
+    super.key,
+    required this.bars,
+    this.samples,
+    required this.time,
+    required this.timeColor,
+  });
+
+  final List<Color> bars;
+  final List<double>? samples;
+  final String time;
+  final Color timeColor;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 260),
+    curve: const Cubic(0.22, 1, 0.36, 1),
+    height: 38,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    decoration: BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(19),
+      border: Border.all(color: _hairline),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x33000000),
+          blurRadius: 12,
+          offset: Offset(0, 5),
+        ),
+      ],
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CustomPaint(
+          size: Size(bars.length * 4.5 - 2, 20),
+          painter: _BarsPainter(bars, samples),
+        ),
+        if (time.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          Text(
+            time,
+            style: TextStyle(
+              color: timeColor,
+              fontFamily: 'Menlo',
+              fontFamilyFallback: const ['Consolas'],
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
 class _BarsPainter extends CustomPainter {
-  const _BarsPainter(this.colors);
+  const _BarsPainter(this.colors, [this.samples]);
 
   final List<Color> colors;
+  final List<double>? samples;
 
   @override
   void paint(Canvas canvas, Size size) {
     for (final (index, color) in colors.indexed) {
       final at = 2 * index / (colors.length - 1) - 1;
-      final wobble = 0.55 + 0.45 * math.sin(index * 1.9).abs();
-      final height = math.max(3.0, 18 * wobble * (1 - 0.15 * at.abs()));
+      final level = switch (samples) {
+        null => 0.55 + 0.45 * math.sin(index * 1.9).abs(),
+        final samples => samples[samples.length - colors.length + index],
+      };
+      final height = math.max(3.0, 18 * level * (1 - 0.15 * at.abs()));
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(index * 4.5, (size.height - height) / 2, 2.5, height),
@@ -91,7 +120,8 @@ class _BarsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BarsPainter old) => !listEquals(old.colors, colors);
+  bool shouldRepaint(_BarsPainter old) =>
+      !listEquals(old.colors, colors) || !listEquals(old.samples, samples);
 }
 
 class _Caption extends StatelessWidget {

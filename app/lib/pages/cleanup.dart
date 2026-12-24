@@ -52,7 +52,9 @@ class _Cleanup extends StatelessWidget {
           ShortcutRow(
             name: 'shortcutToggleAi',
             title: l('aiProofread.shortcutLabel'),
-            subtitle: l('aiProofread.shortcutDesc'),
+            subtitle: l(
+              'aiProofread.shortcutDesc${desktop.health.mac ? 'Mac' : ''}',
+            ),
           ),
           _ShortSpeech(enabled: possible),
           if (model?['integrated'] == true)

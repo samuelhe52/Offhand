@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-/// The native window around the pages: `MainFlutterWindow.swift`.
+/// The native window around the pages: `MainFlutterWindow.swift` and, on
+/// Windows, `window.cpp`.
 abstract final class AppWindow {
   static const _channel = MethodChannel('offhand/window');
   static final _pages = StreamController<String>.broadcast();
@@ -54,7 +55,7 @@ abstract final class AppWindow {
   }
 
   /// Makes the title bar and the sidebar's material light, dark or, for
-  /// `system`, whatever macOS is.
+  /// `system`, whatever the system is.
   static void setAppearance(String mode) =>
       unawaited(_channel.invokeMethod('appearance', mode));
 }

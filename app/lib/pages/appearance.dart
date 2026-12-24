@@ -42,7 +42,7 @@ class _AppearancePageState extends State<AppearancePage> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :l, :t, :core) = desktop;
+    final Desktop(:prefs, :health, :l, :t, :core) = desktop;
     final look = Look.of(prefs);
     final wave = prefs.text('overlayWaveTheme', 'black-rainbow');
     final width = prefs.text('overlayWidth', 'short');
@@ -119,7 +119,9 @@ class _AppearancePageState extends State<AppearancePage> {
         ),
         if (wave == 'custom') _customColors(desktop, custom),
         SettingSection(
-          title: t('Recording panel', '录音浮窗'),
+          title: health.mac
+              ? t('Recording panel', '录音浮窗')
+              : t('Recording bar', '录音栏'),
           footer: _help
               ? '${l('appearance.streamingHelp')}\n'
                     '${l('appearance.streamingSetupNote')}'
@@ -127,7 +129,7 @@ class _AppearancePageState extends State<AppearancePage> {
           rows: [
             SegmentsRow(
               glyph: AppGlyphs.panel,
-              title: l('appearance.overlayWidth'),
+              title: l('appearance.overlayWidth${health.mac ? 'Mac' : ''}'),
               width: 260,
               segments: [
                 for (final size in ['short', 'medium', 'long'])
@@ -284,7 +286,8 @@ class _ColorRow extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 10,
         children: [
-          _ColorWell(value: value, shown: shown, onChanged: onChanged),
+          if (desktop.health.mac)
+            _ColorWell(value: value, shown: shown, onChanged: onChanged),
           SizedBox(
             width: 110,
             child: SavedField(

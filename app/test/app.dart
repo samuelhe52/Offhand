@@ -14,11 +14,11 @@ import 'fake_core.dart';
 final _screen = GlobalKey();
 
 /// Tests run as if on Android unless told otherwise.
-void testApp(String name, WidgetTesterCallback body) => testWidgets(
-  name,
-  body,
-  variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-);
+void testApp(
+  String name,
+  WidgetTesterCallback body, {
+  TargetPlatform platform = TargetPlatform.macOS,
+}) => testWidgets(name, body, variant: TargetPlatformVariant.only(platform));
 
 /// Opens the app on [core] in a window of [size], and answers what the native
 /// window would.
