@@ -10,9 +10,9 @@ A setting that was never saved is missing from the profile, and every reader fil
 
 | Choice | Reason |
 | --- | --- |
-| Defaults are filled in when settings are read or shown, and never saved. | A default that is improved later still reaches everyone who left it alone. |
+| Defaults in the table are filled in when settings are read or shown, and never saved. | One that is improved later still reaches everyone who left it alone. That does not hold for the fields of `Preferences`, which are all saved with the first change to any setting, nor for the parts of a setting such as `textPostProcess` once one part was changed. |
 | The core sends the interface every setting. A page that reads an unknown one fails its test, and the core refuses to save one. | Both used to pass in silence. |
-| An empty text, or a value of another type, counts as not saved. | The pages already worked that way, Rust did not. |
+| In the table, an empty text, or a value of another type, counts as not saved. | The pages already worked that way, Rust did not. |
 | Replies and service rows use another type, `Fields`, that allows gaps. | They really do leave fields out. |
 | Backups check themselves against the table instead of searching the Dart code for names. | The search missed settings that were saved in an unusual way. |
 
