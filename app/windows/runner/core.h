@@ -36,6 +36,3 @@ void AskCore(const char* name, const std::string& arguments,
 
 // The arguments of "command": cancel, dismiss or stop the dictation on screen.
 std::string Command(const char* action, uint64_t turn);
-
-// Puts UTF-8 text on the clipboard.
-bool CopyText(const char* utf8);

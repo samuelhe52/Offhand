@@ -19,7 +19,7 @@ fn value(result: Result<impl Serialize, String>) -> Reply {
 /// so it may only control the turn on screen.
 pub fn panel_may(name: &str, args: &Value) -> bool {
     match name {
-        "copy_result" | "open_link" => true,
+        "copy_result" | "select_result" | "open_link" => true,
         "command" => {
             matches!(args["action"].as_str(), Some("cancel" | "dismiss" | "stop"))
                 && args["turn"].is_u64()
@@ -52,6 +52,9 @@ impl App {
                     .and_then(|action| self.command(&action, arg(args, "turn")?)),
             ),
             "copy_result" => value(arg(args, "turn").and_then(|turn| self.copy_result(turn))),
+            "select_result" => value(
+                arg(args, "turn").and_then(|turn| self.select_result(turn, arg(args, "text")?)),
+            ),
             "copy_text" => value(arg(args, "text").and_then(|text| self.shell.copy(text))),
             "shortcut_edit" => value(arg(args, "paused").map(|on| self.pause_shortcuts(on))),
             #[cfg(windows)]
@@ -181,6 +184,7 @@ fn the_panel_controls_only_the_turn_on_screen() {
     use serde_json::json;
     assert!(panel_may("command", &json!({"action":"cancel","turn":3})));
     assert!(panel_may("copy_result", &json!({"turn":3})));
+    assert!(panel_may("select_result", &json!({"turn":3,"text":"a"})));
     for (name, args) in [
         ("command", json!({"action":"toggle","turn":3})),
         ("command", json!({"action":"cancel"})),

@@ -516,7 +516,7 @@ impl<H: Host> Driver<H> {
     }
     fn key(&mut self, key: Key) {
         if key.action == "copy" {
-            if key.edge == Edge::Down && matches!(self.phase, Phase::Feedback { paste: true, .. }) {
+            if key.edge == Edge::Down && matches!(self.phase, Phase::Feedback { .. }) {
                 if let Err(err) = self.host.copy_result(self.turn) {
                     self.host.present(Update::CopyFailed(err));
                 }
@@ -937,6 +937,61 @@ mod tests {
             edge,
         }
     }
+    struct Copies(Arc<AtomicBool>);
+
+    impl Host for Copies {
+        fn copy_result(&self, _: Turn) -> Result<(), String> {
+            self.0.store(true, Ordering::Release);
+            Ok(())
+        }
+        fn recognition_settings(
+            &self,
+        ) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
+            unreachable!()
+        }
+        fn choose_preset(&self, _: &str) -> Result<(), String> {
+            unreachable!()
+        }
+        fn toggle_ai(&self) -> Result<(), String> {
+            unreachable!()
+        }
+        fn log(&self, _: &str, _: &str) {}
+        fn history(&self, _: History) {}
+        fn present(&mut self, _: Update<'_>) {}
+    }
+
+    /// The listener only sends it when it may, such as for selected text.
+    #[test]
+    fn the_copy_key_works_for_every_result() {
+        let folder = tempfile::tempdir().unwrap();
+        let copied = Arc::<AtomicBool>::default();
+        let mut driver = Driver {
+            host: Copies(copied.clone()),
+            core: Arc::new(Core {
+                store: crate::store::Store::open(folder.path()).unwrap(),
+                models: crate::models::Models::new(folder.path().join("models")).unwrap(),
+                engine: offhand_speech::Engine::new(),
+            }),
+            maintenance: Arc::default(),
+            tx: mpsc::channel().0,
+            turn: 1,
+            phase: Phase::Idle,
+            pending: BTreeMap::new(),
+            last_display: Instant::now(),
+            last_tick: SystemTime::now(),
+            opening: Arc::default(),
+        };
+        driver.key(key("copy", Edge::Down));
+        assert!(!copied.load(Ordering::Acquire), "nothing to copy");
+        driver.notice(Feedback::Answer {
+            text: "answer".into(),
+            question: String::new(),
+            sources: Vec::new(),
+        });
+        driver.key(key("copy", Edge::Down));
+        assert!(copied.load(Ordering::Acquire));
+    }
+
     #[test]
     fn translation_only_reads_the_selection_for_windows_delivery() {
         let p = Preferences {

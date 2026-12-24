@@ -37,6 +37,7 @@ constexpr UINT kOneLine = DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX;
 
 constexpr UINT_PTR kStayOnTop = 1;
 constexpr UINT_PTR kCopied = 2;
+constexpr UINT_PTR kSelected = 3;
 
 HFONT Font(int height, int weight, const wchar_t* family) {
   return CreateFontW(-height, 0, 0, 0, weight, FALSE, FALSE, FALSE,
@@ -135,6 +136,7 @@ void ResultWindow::Present(const PillState& state) {
   if (state.kind != PillState::Kind::kResult) {
     if (!IsWindowVisible(window_)) return;
     KillTimer(window_, kStayOnTop);
+    KillTimer(window_, kSelected);
     ShowWindow(window_, SW_HIDE);
     SetWindowTextW(text_, L"");
     state_ = {};
@@ -143,6 +145,8 @@ void ResultWindow::Present(const PillState& state) {
   }
   if (IsWindowVisible(window_) && state.turn == state_.turn &&
       state.phase == state_.phase) {
+    // Only Ctrl+C sends another, when the clipboard did not take the text.
+    if (!state_.text.empty()) Say(L"overlay.copyFailedHint")({});
     return;
   }
   state_ = state;
@@ -151,6 +155,7 @@ void ResultWindow::Present(const PillState& state) {
   issue_.clear();
   copied_ = false;
   hovered_ = pressed_ = kNone;
+  KillTimer(window_, kSelected);
   SetWindowTextW(text_, WithReturns(state.text.empty() ? Text(L"overlay.noText")
                                                        : state.text)
                             .c_str());
@@ -162,8 +167,7 @@ void ResultWindow::Present(const PillState& state) {
 }
 
 LRESULT ResultWindow::HandleText(UINT message, WPARAM wparam, LPARAM lparam) {
-  // Its menu would stay open, because this window is never the one in use. The
-  // button copies the selected text.
+  // Its menu would stay open, because this window is never the one in use.
   if (message == WM_CONTEXTMENU) return 0;
   // Every click on the text asks for the keyboard, and gets it while another
   // window of this app is in use. So it goes back after the click. WM_SETFOCUS
@@ -172,8 +176,9 @@ LRESULT ResultWindow::HandleText(UINT message, WPARAM wparam, LPARAM lparam) {
   const LRESULT result = CallWindowProcW(edit_, text_, message, wparam, lparam);
   if (message == WM_SETFOCUS) {
     HideCaret(text_);
-  } else if (message == WM_LBUTTONUP && GetFocus() == text_) {
-    SetFocus(typing_);
+  } else if (message == WM_LBUTTONUP) {
+    if (GetFocus() == text_) SetFocus(typing_);
+    Select();
   }
   return result;
 }
@@ -214,10 +219,24 @@ LRESULT ResultWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         KillTimer(window_, kCopied);
         copied_ = false;
         InvalidateRect(window_, nullptr, FALSE);
+      } else if (wparam == kSelected) {
+        // After a click elsewhere, Ctrl+C is for what is selected there. While
+        // the text has the mouse, the person is only dragging outside.
+        POINT pointer;
+        if ((GetAsyncKeyState(VK_LBUTTON) < 0 ||
+             GetAsyncKeyState(VK_RBUTTON) < 0) &&
+            GetCapture() != text_ && GetCursorPos(&pointer) &&
+            GetAncestor(WindowFromPoint(pointer), GA_ROOT) != window_) {
+          SendMessageW(text_, EM_SETSEL, static_cast<WPARAM>(-1), 0);
+          Select();
+        }
       } else {
         SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
       }
+      return 0;
+    // Only the core closes the card. Otherwise the window would be gone.
+    case WM_CLOSE:
       return 0;
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
@@ -441,21 +460,29 @@ void ResultWindow::Press(size_t target) {
   ask_("open_link", Utf8(arguments.Stringify()), Say(L"overlay.linkFailed"));
 }
 
-// Copies what is selected, or everything. After that the core closes the card.
-void ResultWindow::Copy() {
+void ResultWindow::Select() {
   DWORD from = 0, to = 0;
   SendMessageW(text_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
                reinterpret_cast<LPARAM>(&to));
+  std::wstring all(GetWindowTextLengthW(text_) + 1, L'\0');
+  all.resize(GetWindowTextW(text_, all.data(), static_cast<int>(all.size())));
+  const auto text = JsonValue::CreateStringValue(all.substr(from, to - from));
+  // The core refuses only when the card is about to leave.
+  ask_("select_result",
+       "{\"turn\":" + std::to_string(state_.turn) +
+           ",\"text\":" + Utf8(text.Stringify()) + "}",
+       [](const std::wstring&) {});
   if (from == to) {
-    ask_("copy_result", "{\"turn\":" + std::to_string(state_.turn) + "}",
-         Say(L"overlay.copyFailedHint"));
+    KillTimer(window_, kSelected);
   } else {
-    std::wstring all(GetWindowTextLengthW(text_) + 1, L'\0');
-    all.resize(GetWindowTextW(text_, all.data(), static_cast<int>(all.size())));
-    if (!CopyText(Utf8(all.substr(from, to - from)).c_str())) {
-      return Say(L"overlay.copyFailedHint")({});
-    }
+    SetTimer(window_, kSelected, 30, nullptr);
   }
+}
+
+// The core copies what is selected, or else everything and closes the card.
+void ResultWindow::Copy() {
+  ask_("copy_result", "{\"turn\":" + std::to_string(state_.turn) + "}",
+       Say(L"overlay.copyFailedHint"));
   copied_ = true;
   SetTimer(window_, kCopied, 1200, nullptr);
   InvalidateRect(window_, nullptr, FALSE);

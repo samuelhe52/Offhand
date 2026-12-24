@@ -76,6 +76,9 @@ LRESULT PillWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       if (Now() - settled_ > 0.4) Settle();
       Draw();
       return 0;
+    // Otherwise the window would be gone.
+    case WM_CLOSE:
+      return 0;
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
     case WM_MOUSEMOVE: {

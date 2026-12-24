@@ -448,17 +448,6 @@ std::vector<Scene> CardScenes(bool chinese) {
   };
 }
 
-std::wstring Clipboard() {
-  std::wstring text;
-  if (!OpenClipboard(nullptr)) return text;
-  if (const HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
-    text = static_cast<const wchar_t*>(GlobalLock(memory));
-    GlobalUnlock(memory);
-  }
-  CloseClipboard();
-  return text;
-}
-
 class CardTest {
  public:
   CardTest(std::wstring folder, HWND below)
@@ -503,6 +492,7 @@ class CardTest {
   // Selects from one place to another, as a person does.
   void Drag(POINT from, POINT to) {
     INPUT button{INPUT_MOUSE};
+    sent_.clear();
     MovePointer(from);
     Pump(100);
     button.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
@@ -537,14 +527,46 @@ class CardTest {
     sent = ClickAt(close());
     Check(sent == "command {\"action\":\"dismiss\"," + turn() + "}",
           "close: " + sent);
-    Check(ClickAt(InText(5, 5)).empty(), "a click on the text sends nothing");
+    const auto selected = [&](const std::string& text) {
+      return "select_result {" + turn() + ",\"text\":\"" + text;
+    };
+    sent = ClickAt(InText(5, 5));
+    Check(sent == selected("\"}"), "a click selects nothing: " + sent);
     Check(GetForegroundWindow() == below_, "no click takes the keyboard");
+    const auto height = [this] {
+      RECT area;
+      GetWindowRect(card_.handle(), &area);
+      return area.bottom - area.top;
+    };
+    const LONG before = height();
+    PillState failed = StateOf(paste, turn_, 0);
+    failed.detail = L"the clipboard is in use";
+    card_.Present(failed);
+    Pump(100);
+    Check(height() > before, "it says so when Ctrl+C did not work");
+    SendMessageW(card_.handle(), WM_CLOSE, 0, 0);
+    Check(IsWindowVisible(card_.handle()), "only the core closes the card");
+    Hide();
 
-    Drag(InText(1, 8), InText(300, 8));
-    sent = ClickAt(copy());
-    Check(sent.empty() && Clipboard() == L"Could we move it?",
-          "selected text is copied by itself: " + Utf8(Clipboard()));
+    Show({L"", "black-rainbow", "short", kPaste,
+          R"("text":"The first line\nThe second line")"});
+    RECT text;
+    GetWindowRect(card_.text(), &text);
+    const int line = (text.bottom - text.top) / 2;
+    Drag(InText(1, line / 2), InText(line * 2, line + line / 2));
+    Check(sent_.starts_with(selected("The first line\\r\\nT")) &&
+              sent_.find("second line") == sent_.npos,
+          "the core hears what is selected: " + sent_);
     Check(GetForegroundWindow() == below_, "selecting leaves the keyboard");
+    sent = ClickAt(copy());
+    Check(sent == "copy_result {" + turn() + "}",
+          "the button copies it: " + sent);
+    sent = ClickAt({text.left, text.top - 400});
+    Check(sent == selected("\"}"), "a click elsewhere ends it: " + sent);
+    DWORD from = 0, to = 0;
+    SendMessageW(card_.text(), EM_GETSEL, reinterpret_cast<WPARAM>(&from),
+                 reinterpret_cast<LPARAM>(&to));
+    Check(from == to, "and the card shows that");
     Hide();
 
     Show(page);

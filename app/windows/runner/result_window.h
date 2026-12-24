@@ -58,6 +58,8 @@ class ResultWindow {
                    COLORREF color);
   size_t TargetAt(POINT place) const;
   void Press(size_t target);
+  // Tells the core what is selected.
+  void Select();
   void Copy();
   Refused Say(const wchar_t* key);
 
