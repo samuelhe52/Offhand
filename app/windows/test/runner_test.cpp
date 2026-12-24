@@ -574,9 +574,9 @@ class CardTest {
     Pump(60);
     Click();
     Pump(200);
-    Check(sent_.starts_with(selected("The")) &&
-              sent_.find("first") == sent_.npos,
-          "a double-click selects a word: " + sent_);
+    Check(
+        sent_.starts_with(selected("The")) && sent_.find("first") == sent_.npos,
+        "a double-click selects a word: " + sent_);
     Check(GetForegroundWindow() == below_, "and leaves the keyboard");
     Hide();
 
