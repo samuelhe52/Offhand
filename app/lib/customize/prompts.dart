@@ -1,5 +1,6 @@
 import '../core.dart';
 import '../desktop.dart';
+import '../shortcuts.dart';
 import 'lists.dart';
 
 /// What a style is when none was chosen, as in `crates/app/src/styles.rs`.
@@ -131,7 +132,7 @@ extension Prompts on Desktop {
         'presetShortcuts': {
           // One shortcut chooses one style. The last one to ask for it wins.
           for (final MapEntry(:key, :value) in shortcuts.entries)
-            if (key != id && value != shortcut) key: value,
+            if (key != id && !sameKeys(value, shortcut)) key: value,
           if (shortcut.isNotEmpty) id: shortcut,
         },
     };

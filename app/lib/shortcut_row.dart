@@ -35,6 +35,9 @@ class ShortcutRow extends StatefulWidget {
 }
 
 class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
+  /// The style that loses this shortcut when it is saved.
+  String _loser = '';
+
   /// Why the last try was refused.
   String _problem = '';
 
@@ -93,7 +96,7 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
     }
     if (listening) return endCapture();
     setState(() {
-      _problem = '';
+      _problem = _loser = '';
       _taken = null;
     });
     unawaited(beginCapture());
@@ -117,8 +120,10 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
       except: widget.name,
     );
     if (owner != null && widget.onChanged != null) {
-      // Freeing it would have to wait until the rest is saved.
-      setState(() => _problem = _usedBy(owner));
+      // Saving takes it from another style, but not from anything else.
+      final style = owner.without.containsKey('presetShortcuts');
+      if (style) unawaited(_save(shortcut));
+      setState(() => style ? _loser = owner.name : _problem = _usedBy(owner));
       return;
     }
     if (owner != null) {
@@ -171,6 +176,8 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
                 'Press the keys, then let go. Esc cancels.',
                 '按下按键后松开，按 Esc 取消。',
               )
+            : _loser.isNotEmpty
+            ? t('No longer for $_loser.', '不再用于「$_loser」。')
             // Otherwise macOS answers the key too.
             : saved.split('+').contains('Fn') && desktop.health.mac
             ? desktop.l('settings.shortcuts.fnHint')
@@ -211,7 +218,11 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
                         saved.isNotEmpty &&
                         !listening &&
                         taken == null
-                    ? () => desktop.busy ? _begin() : unawaited(_save(''))
+                    ? () {
+                        if (desktop.busy) return _begin();
+                        setState(() => _loser = '');
+                        unawaited(_save(''));
+                      }
                     : null,
               ),
             ),

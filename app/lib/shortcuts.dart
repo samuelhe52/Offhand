@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'customize/prompts.dart';
@@ -211,13 +212,17 @@ extension ShortcutUses on Desktop {
   }
 }
 
+/// The order in which the keys were pressed does not matter.
+bool sameKeys(String one, String two) =>
+    setEquals(one.split('+').toSet(), two.split('+').toSet());
+
 bool _clash(String one, bool holdOne, String two, bool holdTwo) {
   final (a, b) = (one.split('+').toSet(), two.split('+').toSet());
   // Held keys count from the moment they are down, so nothing longer can
   // start with them.
   bool begins(Set<String> held, Set<String> keys) =>
       held.every(isModifier) && keys.containsAll(held);
-  return a.length == b.length && a.containsAll(b) ||
+  return sameKeys(one, two) ||
       holdOne && begins(a, b) ||
       holdTwo && begins(b, a);
 }

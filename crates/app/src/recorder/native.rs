@@ -59,7 +59,10 @@ impl Host for Desktop {
             return;
         }
         let phase = self.view.phase;
+        // First, because `select_result` trusts it.
+        *self.app.view.lock().unwrap() = self.view.clone();
         if phase != previous {
+            self.app.selected.lock().unwrap().clear();
             if let Some(listener) = self.app.keys.lock().unwrap().as_ref() {
                 listener
                     .set_cleanup_enabled(phase == Phase::Recording && self.view.cleanup.is_some());
@@ -68,7 +71,6 @@ impl Host for Desktop {
             }
             self.app.busy.store(phase.busy(), Ordering::Release);
         }
-        *self.app.view.lock().unwrap() = self.view.clone();
         self.app.shell.present(&self.view);
     }
 }
@@ -136,7 +138,7 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
         Update::Inserting => Phase::Inserting,
         Update::CopyFailed(detail) => {
             view.detail = detail;
-            Phase::Paste
+            view.phase
         }
         Update::Feedback(feedback) => {
             let (phase, text, detail) = match feedback {
@@ -246,6 +248,9 @@ mod tests {
         assert_eq!(view.detail, "question");
         assert_eq!(view.text, "answer");
         assert_eq!(view.sources, ["source"]);
+        apply(&mut view, Update::CopyFailed("in use".into()));
+        assert_eq!(view.phase, Phase::Answer);
+        assert_eq!(view.detail, "in use");
         apply(&mut view, Update::Idle);
         assert!(view.text.is_empty() && view.detail.is_empty() && view.sources.is_empty());
     }

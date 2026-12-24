@@ -9,7 +9,6 @@ import 'package:prism_ui/prism_ui.dart';
 import 'core.dart';
 import 'desktop.dart';
 import 'look.dart';
-import 'result_card.dart';
 import 'scale.dart';
 import 'shell/messages.dart';
 import 'shell/shell.dart';
@@ -67,7 +66,7 @@ class OffhandApp extends StatelessWidget {
               child: ViewScope(
                 size: media.size,
                 isMobile: media.size.width < 600,
-                child: Messages(child: ResultCard(child: child!)),
+                child: Messages(child: child!),
               ),
             );
           },

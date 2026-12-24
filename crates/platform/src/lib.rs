@@ -7,6 +7,8 @@ use std::{
 
 #[cfg(any(windows, test))]
 mod editable;
+#[cfg(windows)]
+pub use editable::own_field;
 mod paste;
 pub use paste::{insert, Delivery, DeliveryPermit, Destination, Insertion};
 

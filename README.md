@@ -77,7 +77,7 @@ Your settings, API keys, history and recordings are in `~/Library/Application Su
 
 ## Windows
 
-Offhand builds for Windows and its automatic tests pass there, but nobody has used it on a real PC yet. Expect bugs; reports are welcome. Recording shows in a small floating pill, as on the Mac. Answers, and text that could not be typed, open in the main window.
+Offhand builds for Windows and its automatic tests pass there, but nobody has used it on a real PC yet. Expect bugs; reports are welcome. Recording shows in a small floating pill, as on the Mac, and answers, or text that could not be typed, in a small floating card.
 
 To try it, sign in to GitHub, open the latest successful [CI run](https://github.com/samuelhe52/Offhand/actions/workflows/ci.yml?query=branch%3Amain) and download **Offhand for Windows** under **Artifacts**. There is no installer: unzip the folder where you want to keep it and start `Offhand.exe`. It isn't signed, so Windows will warn you. It needs Windows 10 version 1903 or later. If you installed an earlier version of Offhand, uninstall it first and keep its data, because both would use the same profile.
 

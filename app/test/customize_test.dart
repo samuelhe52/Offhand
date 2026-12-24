@@ -308,7 +308,9 @@ void main() {
     testApp('a shortcut chooses one style, and Escape only ends recording it', (
       tester,
     ) async {
-      final core = FakeCore(prefs: _full(chinese: false));
+      final core = FakeCore(
+        prefs: {..._full(chinese: false), 'shortcutHandsFree': 'AltRight'},
+      );
       await openApp(tester, core);
       await openPage(tester, AppPage.ai);
       await tap(tester, await reach(tester, _button('Edit Clean')));
@@ -317,8 +319,12 @@ void main() {
       await tester.pump(_second);
       expect(find.text('Edit “Clean”'), findsOneWidget);
       await tap(tester, find.text('Not set').last);
+      await tester.sendKeyEvent(LogicalKeyboardKey.altRight);
+      await tester.pump(_second);
+      expect(find.text('Already used by Start and stop.'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.f13);
       await tester.pump(_second);
+      expect(find.text('No longer for Light.'), findsOneWidget);
       expect(core.argsOf('configure'), isEmpty);
       await tap(tester, find.text('Save'));
       expect(core.prefs['presetShortcuts'], {

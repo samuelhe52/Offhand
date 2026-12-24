@@ -60,6 +60,7 @@ class _ShellState extends State<Shell> {
   late final StreamSubscription<AppPage> _menus;
   late Desktop _desktop;
   ThemeMode? _mode;
+  bool _inField = false;
 
   @override
   void initState() {
@@ -69,6 +70,20 @@ class _ShellState extends State<Shell> {
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_desktop.returned()),
     );
+    FocusManager.instance.addListener(_reportField);
+  }
+
+  /// A dictation can only go to a text field here. On Windows the core cannot
+  /// see whether one has the keyboard.
+  void _reportField() {
+    final focus = FocusManager.instance.primaryFocus;
+    final field = focus?.context
+        ?.findAncestorStateOfType<EditableTextState>()
+        ?.widget;
+    final inField = field != null && !field.readOnly;
+    if (!_desktop.health.windows || inField == _inField) return;
+    _inField = inField;
+    unawaited(_desktop.core.call('own_field', {'focused': inField}));
   }
 
   @override
@@ -81,6 +96,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_reportField);
     _lifecycle.dispose();
     unawaited(_menus.cancel());
     super.dispose();

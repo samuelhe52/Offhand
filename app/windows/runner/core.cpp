@@ -187,14 +187,17 @@ JsonObject OpenCore(HWND window, const std::wstring& folder,
   return start;
 }
 
-void SendFromPill(const char* action, uint64_t turn,
-                  std::function<void(const std::wstring&)> refused) {
+void AskCore(const char* name, const std::string& arguments,
+             std::function<void(const std::wstring&)> refused) {
   on_refusal = std::move(refused);
-  const std::string arguments = "{\"action\":\"" + std::string(action) +
-                                "\",\"turn\":" + std::to_string(turn) + "}";
-  oh_panel("command", arguments.c_str(), [](char* error) {
+  oh_panel(name, arguments.c_str(), [](char* error) {
     const std::wstring reason = Utf16(error);
     oh_free(error);
     OnMainThread([reason] { on_refusal(reason); });
   });
+}
+
+std::string Command(const char* action, uint64_t turn) {
+  return "{\"action\":\"" + std::string(action) +
+         "\",\"turn\":" + std::to_string(turn) + "}";
 }

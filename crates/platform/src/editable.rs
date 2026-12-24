@@ -3,6 +3,8 @@
 //! report text. The order and the names below come from v0.2.7, where each was
 //! added after a paste failed in that app.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// Shared layout: native/platform.h. Names are NUL-terminated.
 #[repr(C)]
 pub(crate) struct Control {
@@ -15,6 +17,16 @@ pub(crate) struct Control {
     read_only: i32,
     caret: bool,
     focusable: bool,
+    /// It belongs to Offhand itself.
+    own: bool,
+}
+
+static OWN_FIELD: AtomicBool = AtomicBool::new(false);
+
+/// Says whether a text field on Offhand's own pages has the keyboard. Flutter
+/// keeps a caret in its window either way.
+pub fn own_field(focused: bool) {
+    OWN_FIELD.store(focused, Ordering::Relaxed);
 }
 
 #[cfg(windows)]
@@ -97,6 +109,9 @@ impl Control {
         if process.contains("explorer") && classes.iter().any(|c| DESKTOP.contains(c)) {
             return false;
         }
+        if self.own && control == "flutterview" {
+            return OWN_FIELD.load(Ordering::Relaxed);
+        }
         if self.caret
             || EDITORS
                 .iter()
@@ -155,6 +170,31 @@ mod tests {
             read_only: -1,
             caret: false,
             focusable: false,
+            own: false,
+        }
+    }
+
+    #[test]
+    fn its_own_pages_say_themselves_whether_a_text_field_is_in_use() {
+        let page = Control {
+            caret: true,
+            own: true,
+            ..control("Offhand.exe", "OffhandWindow", "FLUTTERVIEW")
+        };
+        assert!(!page.accepts_text());
+        own_field(true);
+        assert!(page.accepts_text());
+        own_field(false);
+        assert!(!page.accepts_text());
+        // The name in a dialog for saving a file, and another Flutter app.
+        for other in [
+            Control {
+                own: true,
+                ..control("Offhand.exe", "#32770", "Edit")
+            },
+            Control { own: false, ..page },
+        ] {
+            assert!(other.accepts_text());
         }
     }
 

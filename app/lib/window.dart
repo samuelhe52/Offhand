@@ -40,10 +40,6 @@ abstract final class AppWindow {
     unawaited(_channel.invokeMethod('color'));
   }
 
-  /// Keeps the window open when the result that opened it is gone, because it
-  /// is in use for something else now. Only Windows needs it.
-  static void keep() => unawaited(_channel.invokeMethod('keep'));
-
   static Future<void> connect() async {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {

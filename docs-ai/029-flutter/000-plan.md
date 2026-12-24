@@ -20,7 +20,7 @@ A throwaway prototype tested the two doubts first. The panel, in SwiftUI and dri
 | Commands take a name and JSON, and return JSON, through one entry point in that crate. | The Svelte app already calls them this way, so it exercises the same contract the Flutter app will use. A generated bridge such as flutter_rust_bridge would add a tool to every build. |
 | Keep the Tauri app working until the Flutter app does everything it does. | The maintainer dictates with it every day. |
 | Give the Flutter app its own identifier until the switch. | Two apps must not open one profile, and macOS ties permissions to the identifier. |
-| On Windows, a small native pill for recording, and results in the main window. | The first plan had only the tray and the main window, because nobody uses Offhand on Windows. The maintainer wanted to keep the floating pill, which the Tauri app had there. Cards stay in the main window, so the pill needs no selectable text or scrolling. |
+| On Windows, a small native pill for recording, and results in the main window. | The first plan had only the tray and the main window, because nobody uses Offhand on Windows. The maintainer wanted to keep the floating pill, which the Tauri app had there. Cards stay in the main window, so the pill needs no selectable text or scrolling. Superseded for the cards by [008](008-windows-results.md): they have a small window of their own. |
 | Pin `prism_ui`, and require Flutter 3.50. | It is at 0.2.0 and serves mainly one app. It declares 3.47 but does not compile there. |
 
 Text scaling is left out on purpose. `prism_ui` is sized for touch, and the maintainer wants to tune that later.
@@ -55,3 +55,4 @@ Stage 1: every existing test still runs, the core crate does not depend on Tauri
 - Updated 2026-12-24: stage 4, the switch, and how the old login item goes away — see [005-switch.md](005-switch.md)
 - Updated 2026-12-24: the Windows app and its recording pill — see [006-windows.md](006-windows.md)
 - Updated 2026-12-24: one place for the default of every setting — see [007-setting-defaults.md](007-setting-defaults.md)
+- Updated 2026-12-24: results on Windows in a window of their own — see [008-windows-results.md](008-windows-results.md)
