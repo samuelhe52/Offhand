@@ -1,3 +1,4 @@
+NEXT = io.github.samuelhe52.offhand.next
 APP = app/build/macos/Build/Products/Release/Offhand Next.app
 
 .PHONY: help setup dev check test bench types clean release install verify core core-dev next next-dev
@@ -51,6 +52,9 @@ core-dev:
 	cargo build --locked -p offhand-bridge
 
 next: core
+	@# An open copy would only come to the front, still running the old build.
+	@osascript -e 'tell application id "$(NEXT)" to if it is running then quit' 2>/dev/null || true
+	@while pgrep -qx 'Offhand Next'; do sleep 0.2; done
 	cd app && flutter build macos --release
 	node release/local-mac.mjs sign-next
 	open '$(APP)'

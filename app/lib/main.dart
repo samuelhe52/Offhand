@@ -109,9 +109,8 @@ class _ShellState extends State<Shell> {
       if (page >= 0) setState(() => _page = page);
     });
     unawaited(AppWindow.connect());
-    // Permissions change in System Settings while this window is behind it.
     _lifecycle = AppLifecycleListener(
-      onResume: () => unawaited(_desktop.reconnect()),
+      onResume: () => unawaited(_desktop.returned()),
     );
   }
 

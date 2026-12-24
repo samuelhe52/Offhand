@@ -32,7 +32,7 @@ struct Pill: View {
                     }
                 }
             if state.isWorking, recorded, !reduceMotion {
-                FoldingBars(colors: state.palette.bars, samples: samples).transition(Self.cut)
+                FoldingBars(colors: bars, samples: samples).transition(Self.cut)
             }
         }
         .frame(width: width, height: 20, alignment: .leading)
@@ -63,11 +63,13 @@ struct Pill: View {
             Waiting().transition(Self.cut)
         case "recording":
             HStack(spacing: 6) {
-                Bars(colors: state.palette.bars, samples: samples)
+                Bars(colors: bars, samples: samples)
                 if state.showTime {
-                    Text("\(state.elapsedMs / 1000)s")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Color(hex: state.palette.timer))
+                    Text(left > 60
+                        ? "\(state.elapsedMs / 1000)s"
+                        : Strings.l("recording.remainingSeconds", ["seconds": String(left)]))
+                        .font(.system(size: 12, weight: left > 60 ? .regular : .semibold, design: .monospaced))
+                        .foregroundStyle(Color(hex: left > 60 ? state.palette.timer : left > 10 ? "#fbbf24" : "#fb923c"))
                 }
             }
             .modifier(Reveal())
@@ -89,6 +91,15 @@ struct Pill: View {
                 .modifier(Reveal(delay: 0.05))
                 .transition(Self.cut)
         }
+    }
+
+    /// A recording stops by itself after five minutes.
+    private var left: Int { max(0, 300 - state.elapsedMs / 1000) }
+
+    /// The countdown is wider than the timer, so it takes the place of some bars.
+    private var bars: [String] {
+        let all = state.palette.bars
+        return state.showTime && left <= 60 ? Array(all.prefix(all.count * 2 / 3)) : all
     }
 
     private var sparkle: Bool { state.phase == "processing" && (state.detail == "ai" || state.action != "dictate") }

@@ -155,6 +155,17 @@ class Desktop extends ChangeNotifier {
     }
   }
 
+  /// The window is in front again. Permissions and the login item may have
+  /// changed in System Settings.
+  Future<void> returned() async {
+    await reconnect();
+    try {
+      await readPrefs();
+    } catch (failure) {
+      error(failure);
+    }
+  }
+
   Future<void> refreshHistory() async {
     final [rows, sums] = await Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),

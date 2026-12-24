@@ -76,11 +76,7 @@ enum Core {
         opens_at_login: { SMAppService.mainApp.status == .enabled },
         set_open_at_login: { on in
             let login = SMAppService.mainApp
-            do {
-                if on { try login.register() } else { try login.unregister() }
-            } catch {
-                return false
-            }
+            if on { try? login.register() } else { try? login.unregister() }
             // Once turned off in System Settings, it can only be allowed there.
             if on, login.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
             return (login.status == .enabled) == on

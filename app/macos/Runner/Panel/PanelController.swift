@@ -94,7 +94,7 @@ final class PanelController {
 
     /// One size for every state. The window never resizes, so nothing can
     /// flicker; clicks on its transparent parts reach the app behind it.
-    static let size = CGSize(width: 470, height: 318)
+    static let size = CGSize(width: 470, height: 360)
 
     let model = PanelModel()
     private let window: NSPanel
