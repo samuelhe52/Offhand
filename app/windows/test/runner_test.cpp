@@ -448,6 +448,34 @@ void Results(const std::wstring& folder, const std::wstring& profile,
   Check(until(false), "the window leaves with the result");
   Check(keyboard_below(), "the keyboard still stays where it was");
 
+  main->Present(result);
+  Check(until(true), "a second result opens it");
+  SetForegroundWindow(below);
+  SetWindowPos(below, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  Pump(500);
+  Check(on_top(), "nothing covers an open result, which has Esc and Ctrl+C");
+  RECT area;
+  GetWindowRect(window, &area);
+  MovePointer({(area.left + area.right) / 2, area.top + 12});
+  Click();
+  Pump(500);
+  Check(GetForegroundWindow() == window, "a click gives it the keyboard");
+  main->Present(idle);
+  Check(until(false), "it still leaves with the result");
+  Check(keyboard_below(), "the keyboard goes back");
+
+  // The menu of the notification area icon leaves it like this.
+  SetForegroundWindow(window);
+  Pump(200);
+  Check(GetForegroundWindow() == window && !IsWindowVisible(window),
+        "a hidden window has the keyboard");
+  main->Present(result);
+  Check(until(true), "a result opens it then, too");
+  main->Present(idle);
+  Check(until(false), "and it leaves again");
+  SetForegroundWindow(below);
+  Check(keyboard_below(), "the window below has the keyboard again");
+
   main->Reveal();
   Check(until(true), "the menu opens it");
   Pump(500);
@@ -460,8 +488,25 @@ void Results(const std::wstring& folder, const std::wstring& profile,
   main->Present(idle);
   Pump(500);
   Check(IsWindowVisible(window), "a window that was open stays open");
+  SetForegroundWindow(below);
+  Check(keyboard_below() && !on_top(), "another window can cover it again");
+
+  ShowWindow(window, SW_MINIMIZE);
+  main->Present(result);
+  Pump(500);
+  Check(!IsIconic(window) && on_top(), "a result opens a minimized window");
+  main->Present(idle);
+  Pump(500);
+  Check(IsIconic(window), "which is minimized again afterwards");
+  Check(keyboard_below(), "and leaves the keyboard alone");
+
+  main->Reveal();
+  main->Present(result);
   SendMessageW(window, WM_CLOSE, 0, 0);
   Check(!IsWindowVisible(window), "closing hides it");
+  main->Present(idle);
+  Pump(500);
+  Check(!IsWindowVisible(window), "and the end of the result leaves it so");
   SetForegroundWindow(below);
   Pump(500);
 }
