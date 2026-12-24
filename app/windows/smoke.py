@@ -187,9 +187,10 @@ def run():
     check("the window stays hidden", app.poll() is None and not shown(app))
     other = subprocess.Popen(["charmap.exe"])
     started.append(other)
-    until("another app is open", lambda: windows_of(other), other)
+    seen = lambda: [w for w in windows_of(other) if user32.IsWindowVisible(w)]
+    until("another app is open", seen, other)
     time.sleep(2)
-    user32.SetForegroundWindow(next(w for w in windows_of(other) if user32.IsWindowVisible(w)))
+    user32.SetForegroundWindow(seen()[0])
     time.sleep(1)
     before = user32.GetForegroundWindow()
     print("  in front:", text_of(before), flush=True)
