@@ -19,7 +19,7 @@ SIZE OuterSize(int width, int height, UINT dpi) {
   return {frame.right - frame.left, frame.bottom - frame.top};
 }
 
-HWND CreateHiddenWindow(MainWindow* owner, WNDPROC handler) {
+HWND CreateHiddenWindow(WNDPROC handler) {
   const HINSTANCE app = GetModuleHandleW(nullptr);
   WNDCLASSW type{};
   type.lpszClassName = L"OffhandWindow";
@@ -33,7 +33,6 @@ HWND CreateHiddenWindow(MainWindow* owner, WNDPROC handler) {
                       CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
                       CW_USEDEFAULT, nullptr, nullptr, app, nullptr);
   if (!window) Fail(L"Windows did not create the window.");
-  SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(owner));
 
   MONITORINFO screen{sizeof(screen)};
   GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &screen);
@@ -50,14 +49,14 @@ HWND CreateHiddenWindow(MainWindow* owner, WNDPROC handler) {
 }  // namespace
 
 MainWindow::MainWindow(const std::wstring& folder, bool background) {
-  window_ = CreateHiddenWindow(
-      this,
-      [](HWND window, UINT message, WPARAM wparam, LPARAM lparam) -> LRESULT {
-        const auto self = reinterpret_cast<MainWindow*>(
-            GetWindowLongPtrW(window, GWLP_USERDATA));
-        return self ? self->Handle(message, wparam, lparam)
-                    : DefWindowProcW(window, message, wparam, lparam);
-      });
+  window_ = CreateHiddenWindow([](HWND window, UINT message, WPARAM wparam,
+                                  LPARAM lparam) -> LRESULT {
+    const auto self =
+        reinterpret_cast<MainWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    return self ? self->Handle(message, wparam, lparam)
+                : DefWindowProcW(window, message, wparam, lparam);
+  });
+  SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
   ApplyTheme();
   const auto start = OpenCore(
       window_, folder, [this](const PillState& state) { Present(state); });

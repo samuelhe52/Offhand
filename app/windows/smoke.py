@@ -89,6 +89,14 @@ def shown(app, kind=MAIN):
     return bool(window and user32.IsWindowVisible(window))
 
 
+def title_bar(app):
+    """How much taller the window is than what is in it."""
+    outer, inner = wintypes.RECT(), wintypes.RECT()
+    user32.GetWindowRect(window_of(app), ctypes.byref(outer))
+    user32.GetClientRect(window_of(app), ctypes.byref(inner))
+    return outer.bottom - outer.top - inner.bottom
+
+
 def message(app):
     """What a message box of the app says, or nothing."""
     for window in windows_of(app):
@@ -158,6 +166,7 @@ def run():
     ended("the other leaves in peace", gone[0])
     app = next(app for app in two if app is not gone[0])
     until("the window opens", lambda: shown(app), app)
+    check("it has a title bar", title_bar(app) > 20)
     shoot("1-first-start")
 
     user32.PostMessageW(window_of(app), WM_CLOSE, 0, 0)
