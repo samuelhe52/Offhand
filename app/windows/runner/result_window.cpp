@@ -83,6 +83,14 @@ std::wstring Hint(const PillState& state) {
   return Text(L"overlay.pasteHint");
 }
 
+// Whether a mouse button is down, or was since the last call. A tap on a
+// trackpad is over before a timer can see it.
+bool Clicked() {
+  const SHORT left = GetAsyncKeyState(VK_LBUTTON);
+  const SHORT right = GetAsyncKeyState(VK_RBUTTON);
+  return left != 0 || right != 0;
+}
+
 }  // namespace
 
 ResultWindow::ResultWindow(Ask ask)
@@ -223,9 +231,7 @@ LRESULT ResultWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         // After a click elsewhere, Ctrl+C is for what is selected there. While
         // the text has the mouse, the person is only dragging outside.
         POINT pointer;
-        if ((GetAsyncKeyState(VK_LBUTTON) < 0 ||
-             GetAsyncKeyState(VK_RBUTTON) < 0) &&
-            GetCapture() != text_ && GetCursorPos(&pointer) &&
+        if (Clicked() && GetCapture() != text_ && GetCursorPos(&pointer) &&
             GetAncestor(WindowFromPoint(pointer), GA_ROOT) != window_) {
           SendMessageW(text_, EM_SETSEL, static_cast<WPARAM>(-1), 0);
           Select();
@@ -475,6 +481,8 @@ void ResultWindow::Select() {
   if (from == to) {
     KillTimer(window_, kSelected);
   } else {
+    // The click that selected the text does not count.
+    Clicked();
     SetTimer(window_, kSelected, 30, nullptr);
   }
 }
