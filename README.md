@@ -20,8 +20,8 @@ The interface is in English and Chinese.
 There is no download yet, so you build Offhand yourself. You need macOS 14 or later, [Xcode](https://developer.apple.com/xcode/), [stable Rust](https://rustup.rs), CMake and Node.js 22.12 or later.
 
 ```sh
-git clone https://github.com/samuelhe52/SayIt.git offhand
-cd offhand
+git clone https://github.com/samuelhe52/Offhand.git
+cd Offhand
 make setup
 make install
 ```
