@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -530,8 +531,8 @@ void main() {
     await fromWindow(tester, 'fn', false);
     await settle(tester);
     expect(
-      find.text(
-        'Already used by ${desktop.l('settings.shortcuts.handsFree')} and '
+      find.textContaining(
+        'is already used by ${desktop.l('settings.shortcuts.handsFree')} and '
         '${desktop.l('settings.shortcuts.toggleAi')}.',
       ),
       findsOneWidget,
@@ -591,4 +592,186 @@ void main() {
     await settle(tester);
     check('beside a folded sidebar');
   }, skip: !Platform.isMacOS);
+
+  testApp('a form in the guide for new profiles asks before it closes', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: {'onboardingComplete': false});
+    final desktop = await openApp(tester, core);
+    while (find.text('Next').evaluate().isNotEmpty) {
+      await tap(tester, find.text('Next'));
+    }
+    await tap(tester, find.text(desktop.l('mode.cloudApi')));
+    await tap(tester, find.text(desktop.l('asr.add')).last);
+    await tester.enterText(inPanel(find.byType(TextField)).last, 'typed');
+    await settle(tester);
+    await closePanel(tester);
+    expect(_question, findsOneWidget);
+    await tap(tester, find.text('Discard'));
+    expect(find.byType(Panel), findsNothing);
+  });
+
+  for (final from in [AppPage.home, AppPage.diagnostics]) {
+    testApp('what is typed in a rule stays when ${from.name} leads to AI', (
+      tester,
+    ) async {
+      final core = filled(prefs: {'aiEnabled': true});
+      final desktop = await openApp(tester, core);
+      await openPage(tester, AppPage.rules);
+      await tap(
+        tester,
+        inPanel(find.byTooltip(desktop.l('appPrompt.newRule'))),
+      );
+      await tester.enterText(inPanel(find.byType(TextField)).first, 'My rule');
+      await settle(tester);
+      if (from == AppPage.home) {
+        core.prefs['cloudAi.profiles'] = <Object?>[];
+        core.send('preferences-changed', null);
+      }
+      await openPage(tester, from);
+      await tap(
+        tester,
+        from == AppPage.home
+            ? find.text('Set up')
+            : inPanel(find.text(desktop.l('titleBar.aiCleanup'))).first,
+      );
+      expect(find.text('My rule'), findsOneWidget);
+      expect(_question, findsOneWidget);
+    });
+  }
+
+  testApp('the back button of a mouse can be a shortcut', (tester) async {
+    final core = filled();
+    final desktop = await openApp(tester, core);
+    await openPage(tester, AppPage.ask);
+    final row = inPanel(find.byType(ShortcutRow));
+    Future<void> back() async {
+      await tester.tapAt(
+        tester.getCenter(row),
+        buttons: kBackMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+    }
+
+    await tap(tester, row);
+    await back();
+    expect(desktop.prefs.text('shortcutAsk'), 'XButton1');
+    expect(find.byType(Panel), findsOneWidget);
+    // And otherwise it goes back.
+    await back();
+    expect(find.byType(Panel), findsNothing);
+  });
+
+  for (final (page, size, scale) in [
+    (AppPage.ask, const Size(1120, 768), 1.0),
+    (AppPage.general, const Size(800, 600), 1.4),
+  ]) {
+    testApp('a shortcut that is taken fits on ${page.name}', (tester) async {
+      final core = filled(prefs: {'shortcutAsk': '', 'interfaceScale': scale});
+      final desktop = await openApp(tester, core, size: size);
+      await openPage(tester, page);
+      await tap(
+        tester,
+        await reach(
+          tester,
+          find.byWidgetPredicate(
+            (widget) => widget is ShortcutRow && widget.name == 'shortcutAsk',
+          ),
+        ),
+      );
+      const keys = [
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.altLeft,
+        LogicalKeyboardKey.keyT,
+      ];
+      for (final key in keys) {
+        await tester.sendKeyDownEvent(key);
+      }
+      for (final key in keys.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await settle(tester);
+      await shoot(tester, 'taken-${page.name}');
+      await tap(tester, find.text('Use it here'));
+      expect(desktop.prefs.text('shortcutAsk'), isNotEmpty);
+      expect(desktop.prefs.text('shortcutTranslate'), '');
+    });
+  }
+
+  testApp('a shortcut can be clicked twice in a moment', (tester) async {
+    await openApp(tester, filled());
+    await openPage(tester, AppPage.general);
+    final row = await reach(tester, find.byType(ShortcutRow).first);
+    for (var click = 0; click < 3; click++) {
+      await tester.tap(row);
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await settle(tester);
+  });
+
+  testApp('a backup that cannot be read is told without its page', (
+    tester,
+  ) async {
+    final core = filled();
+    final done = Completer<Object?>();
+    core.replies['backup_inspect'] = (_) => done.future;
+    await openApp(tester, core);
+    answer(tester, 'offhand/files', (_) => ['/tmp/backup.zip']);
+    await openPage(tester, AppPage.backup);
+    await tap(tester, inPanel(find.text('Import')).last);
+    await closePanel(tester);
+    done.completeError(const CoreError('The disk went away.'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('disk went away'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testApp('Home offers no style to a speech service that cleans up itself', (
+    tester,
+  ) async {
+    final models = (FakeCore.samples['catalog']! as Json)['asr']! as List;
+    final omni = models.cast<Json>().firstWhere(
+      (model) => model['integrated'] == true,
+    );
+    final core = filled(
+      prefs: {
+        'aiEnabled': true,
+        'workMode': 'cloud_api',
+        'cloudAsr.activeProfileId': 'omni',
+        'cloudAsr.profiles': [
+          {
+            'id': 'omni',
+            'name': '',
+            'provider': omni['provider'],
+            'model': omni['id'],
+            'apiUrl': '',
+            'apiKey': '',
+            'apiKeyRef': 'saved',
+          },
+        ],
+      },
+    );
+    await openApp(tester, core);
+    // The switch in the title bar is left.
+    expect(find.text('AI cleanup'), findsOneWidget);
+  });
+
+  testApp('a screen reader hears the size and can change it', (tester) async {
+    final handle = tester.ensureSemantics();
+    final desktop = await openApp(tester, filled());
+    await openPage(tester, AppPage.appearance);
+    final slider = await reach(tester, find.byType(Slider));
+    SemanticsNode node() => tester.getSemantics(slider);
+    expect(
+      (node().label, node().value, node().increasedValue),
+      ('Size', '100%', '105%'),
+    );
+    node().owner!.performAction(node().id, SemanticsAction.increase);
+    await settle(tester);
+    expect(desktop.prefs['interfaceScale'], 1.05);
+    expect(node().value, '105%');
+    handle.dispose();
+  });
 }

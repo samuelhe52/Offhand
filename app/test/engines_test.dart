@@ -695,25 +695,6 @@ void main() {
     expect(core.prefs['workMode'], 'cloud_api');
   });
 
-  testApp('the state of memory is only watched while it is on screen', (
-    tester,
-  ) async {
-    final core = _Core(
-      prefs: {'localAsr.unloadIdleSeconds': 600},
-      health: {'loaded': _sensevoice},
-    );
-    await openApp(tester, core);
-    await openPage(tester, AppPage.speech);
-    int asked() => core.argsOf('health').length;
-    var before = asked();
-    await tester.pump(const Duration(seconds: 10));
-    expect(asked(), greaterThan(before));
-    await openPage(tester, AppPage.about);
-    before = asked();
-    await tester.pump(const Duration(seconds: 10));
-    expect(asked(), before);
-  });
-
   // Voice translate and Ask anything.
 
   testApp('the search key is saved on leaving it, and never shown again', (

@@ -24,6 +24,7 @@ import '../pages/storage.dart';
 import '../pages/usage.dart';
 import '../pages/words.dart';
 import '../scale.dart';
+import '../shortcut_capture.dart';
 import '../welcome.dart';
 import '../window.dart';
 import 'panel.dart';
@@ -62,15 +63,11 @@ class _ShellState extends State<Shell> {
   late Desktop _desktop;
   ThemeMode? _mode;
   bool _inField = false;
-  final _window = GlobalKey<_WindowState>();
 
   @override
   void initState() {
     super.initState();
-    _menus = AppWindow.pages.listen((page) {
-      final window = _window.currentState;
-      window == null ? _desktop.page.value = page : window.open(page);
-    });
+    _menus = AppWindow.pages.listen((page) => _desktop.open(page));
     unawaited(AppWindow.connect());
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_desktop.returned()),
@@ -127,7 +124,7 @@ class _ShellState extends State<Shell> {
     if (!desktop.prefs.flag('onboardingComplete')) {
       return ColoredBox(color: surface, child: const Welcome());
     }
-    return _Window(key: _window);
+    return const _Window();
   }
 }
 
@@ -154,7 +151,7 @@ class _Problem extends StatelessWidget {
 }
 
 class _Window extends StatefulWidget {
-  const _Window({super.key});
+  const _Window();
 
   @override
   State<_Window> createState() => _WindowState();
@@ -168,19 +165,25 @@ class _WindowState extends State<_Window> {
     for (final place in AppPage.places) place: GlobalKey<NavigatorState>(),
   };
 
-  ValueNotifier<AppPage>? _page;
+  Desktop? _desktop;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _page ??= Desktop.of(context).page..addListener(_closeMenus);
+    if (_desktop != null) return;
+    _desktop = Desktop.of(context)
+      ..open = _goTo
+      ..page.addListener(_closeMenus);
   }
 
   @override
   void dispose() {
-    _page?.removeListener(_closeMenus);
+    _desktop?.page.removeListener(_closeMenus);
+    _desktop?.closed();
     super.dispose();
   }
+
+  ValueNotifier<AppPage> get _page => _desktop!.page;
 
   /// A menu covers only its place, so another one can be chosen while it is
   /// open.
@@ -193,22 +196,22 @@ class _WindowState extends State<_Window> {
   /// Another place comes back as it was left. The one that is already in front
   /// closes its panels.
   void _choose(AppPage place) {
-    if (_page!.value.place == place) {
+    if (_page.value.place == place) {
       _close(place);
     } else {
-      _page!.value = _open[place] ?? place;
+      _page.value = _open[place] ?? place;
     }
   }
 
   /// Shows [page], unless a panel in its place holds text that is not saved.
   /// The person then sees that one, and is asked about it.
-  Future<void> open(AppPage page) async {
+  Future<void> _goTo(AppPage page) async {
     final place = page.place;
     if (_open[place] != page && !await _close(place)) {
-      _page!.value = _open[place] ?? place;
+      _page.value = _open[place] ?? place;
       return;
     }
-    _page!.value = page;
+    _page.value = page;
   }
 
   /// Closes the panels of [place], and says whether all of them did.
@@ -263,7 +266,11 @@ class _WindowState extends State<_Window> {
             autofocus: true,
             child: Listener(
               onPointerDown: (event) {
-                if (event.buttons == kBackMouseButton) _back(current);
+                // It can also be the shortcut that is being chosen.
+                if (event.buttons == kBackMouseButton &&
+                    !ShortcutCapture.active) {
+                  _back(current);
+                }
               },
               child: Row(
                 children: [

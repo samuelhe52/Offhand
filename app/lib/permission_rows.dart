@@ -50,6 +50,7 @@ class _PermissionSectionState extends State<PermissionSection> {
               duration: context.motionDuration(
                 const Duration(milliseconds: 200),
               ),
+              layoutBuilder: swapsAt(Alignment.center),
               child: granted
                   ? const _Granted()
                   : FilledButton(

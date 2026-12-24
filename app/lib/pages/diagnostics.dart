@@ -75,7 +75,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                 subtitle: part.detail,
                 problem: part.status == Status.bad,
                 end: Glyphs.chevronForward,
-                onTap: () => desktop.page.value = part.page,
+                onTap: () => desktop.open(part.page),
               ),
           ],
         ),

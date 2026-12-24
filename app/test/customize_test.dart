@@ -323,7 +323,10 @@ void main() {
       await tap(tester, find.text('Not set').last);
       await tester.sendKeyEvent(LogicalKeyboardKey.altRight);
       await tester.pump(_second);
-      expect(find.text('Already used by Start and stop.'), findsOneWidget);
+      expect(
+        find.textContaining('is already used by Start and stop.'),
+        findsOneWidget,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.f13);
       await tester.pump(_second);
       expect(find.text('No longer for Light.'), findsOneWidget);

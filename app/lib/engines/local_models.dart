@@ -104,7 +104,7 @@ class _LocalModelsState extends State<LocalModels> {
   late Desktop _desktop;
   bool _more = false;
 
-  /// The model being read into memory or removed from it.
+  /// The model being read into memory.
   Object? _working;
 
   @override
@@ -126,20 +126,18 @@ class _LocalModelsState extends State<LocalModels> {
     await desktop.model('download', model['id']! as String);
   }
 
-  /// `select`, `load` or `unload`. A model that never stays in memory is only
-  /// loaded once it is needed.
-  Future<void> _load(Json model, String action) => widget.hold(() async {
+  /// Loads it at once, so that the first dictation does not wait. A model that
+  /// never stays in memory is only loaded once it is needed.
+  Future<void> _use(Json model) => widget.hold(() async {
     final desktop = _desktop;
     final id = model['id']! as String;
     setState(() => _working = id);
-    if (action != 'select' ||
-        await desktop.save({
-          'localAsr.modelId': id,
-          'localAsr.language': 'auto',
-        })) {
-      if (action == 'unload' ||
-          desktop.prefs['localAsr.unloadIdleSeconds'] != 0) {
-        await desktop.model(action == 'unload' ? 'unload' : 'load', id);
+    if (await desktop.save({
+      'localAsr.modelId': id,
+      'localAsr.language': 'auto',
+    })) {
+      if (desktop.prefs['localAsr.unloadIdleSeconds'] != 0) {
+        await desktop.model('load', id);
       } else {
         await desktop.refreshHealth().catchError(desktop.error);
       }
@@ -197,14 +195,13 @@ class _LocalModelsState extends State<LocalModels> {
   }
 
   List<Widget> _rows(Json model, Json? download) {
-    final Desktop(:l, :t, :health, :prefs, :failedDownload) = _desktop;
+    final Desktop(:l, :t, :prefs, :failedDownload) = _desktop;
     final id = model['id'];
     final progress = download?['id'] == id ? download : null;
     final installed = model['installed'] == true;
     final partial = model['partial'] as num? ?? 0;
     final selected = prefs.text('localAsr.modelId') == id;
-    final loaded = health.json['loaded'] == id;
-    final loading = _working == id && !loaded;
+    final loading = _working == id;
     final idle = widget.locked || download != null;
     return [
       SettingRow(
@@ -226,7 +223,7 @@ class _LocalModelsState extends State<LocalModels> {
             : _modelText(_desktop, model, 'description'),
         // A click on a model that is here uses it.
         onTap: installed && !selected && !widget.locked
-            ? () => _load(model, 'select')
+            ? () => _use(model)
             : null,
         trailingInset: loading
             ? 0

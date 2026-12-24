@@ -16,6 +16,8 @@ The maintainer used the first version and found that it had gone too far in plac
 | --- | --- |
 | Everything with details opens as a panel from the right: the pages behind a place, and every form. | One movement for all of it. The page behind stays in sight, so the person knows where they are, and a click on it goes back. FlClash uses the same side sheets on desktops. Rows that expand were the alternative, but some details are too long for that, and mixing both on one page looks arbitrary. |
 | `PanelRoute` is not a `PopupRoute`. | The window closes menus and other `PopupRoute`s when the person goes to another place, and a half-written prompt would be lost with them. A panel stays with its place, and the sidebar works beside it. |
+| Everything that leads to a page calls `Desktop.open`, and never sets `Desktop.page` itself. | A page can be replaced while a panel over it holds text that is not saved. The window then shows that panel and asks. |
+| Choosing a local model loads it. There are no buttons for loading and unloading. | How long a model stays in memory is a setting. |
 | The interface size is a setting from 0.8 to 1.4, at 1.0 by default. It applies when the slider is let go. | The size changes the slider too, which would move away under the pointer. The same mechanism scales controls and text together, unlike a text size alone. |
 | The size and the folded sidebar are left out of backups. | They belong to the screen in front of the person. |
 | The AI cleanup switch is in the title bar of every place, and nowhere else. | It is the one setting that changes from one dictation to the next. |

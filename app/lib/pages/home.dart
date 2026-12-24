@@ -50,7 +50,7 @@ class HomePage extends StatelessWidget {
           rows: [
             const _Microphone(),
             const _Speech(),
-            if (desktop.prefs.flag('aiEnabled'))
+            if (desktop.prefs.flag('aiEnabled') && !desktop.speechCleansUp)
               const _Cleanup(key: ValueKey('cleanup')),
           ],
         ),
@@ -80,23 +80,16 @@ class HomePage extends StatelessWidget {
             key: const ValueKey('numbers'),
             children: [
               ListHeader(title: l('nav.usage')),
-              Figures(
-                columns: 4,
-                onTap: () => desktop.page.value = AppPage.usage,
-                [
-                  (
-                    'totalChars',
-                    NumberFormat.decimalPattern(desktop.locale)
-                        .format(characters),
-                  ),
-                  ('dictationTime', readableTime(desktop, seconds)),
-                  (
-                    'savedTime',
-                    readableTime(desktop, typingSeconds(characters)),
-                  ),
-                  ('avgSpeed', readableSpeed(desktop, characters, seconds)),
-                ],
-              ),
+              Figures(columns: 4, onTap: () => desktop.open(AppPage.usage), [
+                (
+                  'totalChars',
+                  NumberFormat.decimalPattern(desktop.locale)
+                      .format(characters),
+                ),
+                ('dictationTime', readableTime(desktop, seconds)),
+                ('savedTime', readableTime(desktop, typingSeconds(characters))),
+                ('avgSpeed', readableSpeed(desktop, characters, seconds)),
+              ]),
             ],
           ),
         if (recent.isNotEmpty)
@@ -137,7 +130,7 @@ class _Unready extends StatelessWidget {
       problem: true,
       trailingInset: blankAfterText,
       trailing: TextButton(
-        onPressed: () => desktop.page.value = page,
+        onPressed: () => desktop.open(page),
         child: Text(desktop.t('Set up', '去设置')),
       ),
     );
@@ -190,7 +183,8 @@ class _Speech extends StatelessWidget {
   }
 }
 
-/// How AI edits the next dictation. The title bar has the switch for it.
+/// How AI edits the next dictation, unless the speech service does that by
+/// itself. The title bar has the switch for it.
 class _Cleanup extends StatelessWidget {
   const _Cleanup({super.key});
 
@@ -198,8 +192,7 @@ class _Cleanup extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t, :prefs, :styles, aiService: service) = desktop;
-    if (!desktop.speechCleansUp &&
-        (service == null || desktop.missing(service).isNotEmpty)) {
+    if (service == null || desktop.missing(service).isNotEmpty) {
       return _Unready(
         AppPage.ai,
         title: l('titleBar.aiCleanup'),

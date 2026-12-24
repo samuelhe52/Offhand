@@ -599,10 +599,6 @@ pub async fn act(app: &crate::App, action: String, id: String) -> Result<(), Str
             core.models.cancel();
             Ok(())
         }
-        "unload" => {
-            core.engine.unload();
-            Ok(())
-        }
         "delete" => {
             if app.busy.load(Ordering::Acquire) {
                 return Err("Wait until dictation finishes".into());

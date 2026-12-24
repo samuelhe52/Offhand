@@ -312,6 +312,7 @@ class _Check extends StatelessWidget {
           decoration: ShapeDecoration(color: color, shape: AppShape.full),
           child: AnimatedSwitcher(
             duration: duration,
+            layoutBuilder: swapsAt(Alignment.center),
             child: testing
                 ? ActivityIndicator(
                     key: const ValueKey('testing'),

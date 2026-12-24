@@ -53,6 +53,15 @@ class Desktop extends ChangeNotifier {
   /// The page on screen.
   final page = ValueNotifier(AppPage.home);
 
+  /// Goes to another page. The window decides how, because a panel there can
+  /// hold text that is not saved.
+  late void Function(AppPage page) open = _show;
+
+  void _show(AppPage page) => this.page.value = page;
+
+  /// The window with the pages is gone.
+  void closed() => open = _show;
+
   /// Grows whenever History changed, and [historyReplaced] when a restore
   /// replaced it.
   int historyVersion = 0;

@@ -124,7 +124,10 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
       // Saving takes it from another style, but not from anything else.
       final style = owner.without.keys.every((key) => key == 'presetShortcuts');
       if (style) unawaited(_save(shortcut));
-      setState(() => style ? _loser = owner.names : _problem = _usedBy(owner));
+      setState(
+        () =>
+            style ? _loser = owner.names : _problem = _usedBy(shortcut, owner),
+      );
       return;
     }
     if (owner != null) {
@@ -155,8 +158,13 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
     unawaited(_save(shortcut, owner.without));
   }
 
-  String _usedBy(ShortcutUse owner) =>
-      desktop.t('Already used by ${owner.names}.', '已用于「${owner.names}」。');
+  String _usedBy(String shortcut, ShortcutUse owner) {
+    final keys = shortcutKeys(desktop, shortcut).join(' ');
+    return desktop.t(
+      '$keys is already used by ${owner.names}.',
+      '$keys 已用于「${owner.names}」。',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -170,7 +178,7 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
         title: widget.title,
         problem: _problem.isNotEmpty || taken != null || waits,
         subtitle: taken != null
-            ? _usedBy(taken.owner)
+            ? _usedBy(taken.shortcut, taken.owner)
             : _problem.isNotEmpty
             ? _problem
             : waits
@@ -187,46 +195,48 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
             ? desktop.l('settings.shortcuts.fnHint')
             : null,
         onTap: taken == null ? _begin : null,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            if (taken != null) ...[
-              TextButton(
-                onPressed: endCapture,
-                child: Text(desktop.l('common.cancel')),
-              ),
-              FilledButton(
-                onPressed: _take,
-                child: Text(t('Use it here', '改用于此')),
-              ),
-            ],
-            _Keys(
-              label: '${widget.title}, ${shortcutName(desktop, saved)}',
-              keys: shortcutKeys(
-                desktop,
-                taken?.shortcut ?? (listening ? codes.join('+') : saved),
-              ),
-              listening: listening,
-              refused: _problem.isNotEmpty && listening,
-              placeholder: listening
-                  ? t('Press keys', '请按键')
-                  : desktop.l('shortcut.notSet'),
-              onTap: taken == null ? _begin : null,
-              clear: t('Clear', '清除'),
-              onClear:
-                  widget.clearable &&
-                      saved.isNotEmpty &&
-                      !listening &&
-                      taken == null
-                  ? () {
-                      if (desktop.busy) return _begin();
-                      setState(() => _loser = '');
-                      unawaited(_save(''));
-                    }
-                  : null,
-            ),
-          ],
+        // There is no room for the keys beside the buttons.
+        trailing: AnimatedSwitcher(
+          duration: context.motionDuration(_Keys._duration),
+          layoutBuilder: swapsAt(AlignmentDirectional.centerEnd),
+          child: taken != null
+              ? Row(
+                  key: const ValueKey('taken'),
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: endCapture,
+                      child: Text(desktop.l('common.cancel')),
+                    ),
+                    FilledButton(
+                      onPressed: _take,
+                      child: Text(t('Use it here', '改用于此')),
+                    ),
+                  ],
+                )
+              : _Keys(
+                  key: const ValueKey('keys'),
+                  label: '${widget.title}, ${shortcutName(desktop, saved)}',
+                  keys: shortcutKeys(
+                    desktop,
+                    listening ? codes.join('+') : saved,
+                  ),
+                  listening: listening,
+                  refused: _problem.isNotEmpty && listening,
+                  placeholder: listening
+                      ? t('Press keys', '请按键')
+                      : desktop.l('shortcut.notSet'),
+                  onTap: _begin,
+                  clear: t('Clear', '清除'),
+                  onClear: widget.clearable && saved.isNotEmpty && !listening
+                      ? () {
+                          if (desktop.busy) return _begin();
+                          setState(() => _loser = '');
+                          unawaited(_save(''));
+                        }
+                      : null,
+                ),
         ),
       ),
     );
@@ -237,6 +247,7 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
 /// line up.
 class _Keys extends StatelessWidget {
   const _Keys({
+    super.key,
     required this.label,
     required this.keys,
     required this.listening,
@@ -301,9 +312,8 @@ class _Keys extends StatelessWidget {
                       alignment: AlignmentDirectional.centerStart,
                       child: AnimatedSwitcher(
                         duration: context.motionDuration(_duration),
-                        layoutBuilder: (current, previous) => Stack(
-                          alignment: AlignmentDirectional.centerStart,
-                          children: [...previous, ?current],
+                        layoutBuilder: swapsAt(
+                          AlignmentDirectional.centerStart,
                         ),
                         child: keys.isEmpty
                             ? Padding(

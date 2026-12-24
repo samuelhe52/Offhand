@@ -125,7 +125,7 @@ VoidCallback unlessComposing(VoidCallback action) => () {
 
 /// The frame of what [showPanel] opens. While it is [dirty], closing it asks
 /// first, so that a long text is not lost.
-class Panel extends StatelessWidget {
+class Panel extends StatefulWidget {
   const Panel({
     super.key,
     required this.title,
@@ -151,26 +151,34 @@ class Panel extends StatelessWidget {
   final VoidCallback? onSave;
   final Widget body;
 
-  Future<void> _ask(BuildContext context) async {
-    // The menu can ask for another page while a question is open.
-    if (Navigator.of(context, rootNavigator: true).canPop()) return;
-    if (await confirmDiscard(context) && context.mounted) {
-      Navigator.of(context).pop();
-    }
+  @override
+  State<Panel> createState() => _PanelState();
+}
+
+class _PanelState extends State<Panel> {
+  bool _asking = false;
+
+  Future<void> _ask() async {
+    // The menu can ask for another page while the question is open.
+    if (_asking) return;
+    _asking = true;
+    final discard = await confirmDiscard(context);
+    _asking = false;
+    if (discard && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !dirty && !busy,
+    canPop: !widget.dirty && !widget.busy,
     onPopInvokedWithResult: (popped, _) {
-      if (!popped && !busy) _ask(context);
+      if (!popped && !widget.busy) _ask();
     },
     child: CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): unlessComposing(
           () => Navigator.of(context).maybePop(),
         ),
-        if (onSave case final onSave?)
+        if (widget.onSave case final onSave?)
           for (final meta in const [true, false])
             SingleActivator(
               LogicalKeyboardKey.enter,
@@ -190,7 +198,7 @@ class Panel extends StatelessWidget {
               // The kit would leave room for the title bar of a place.
               child: TopInsetScope(
                 inset: _FadedTop.height,
-                child: _FadedTop(child: body),
+                child: _FadedTop(child: widget.body),
               ),
             ),
           ],
@@ -226,14 +234,14 @@ class Panel extends StatelessWidget {
                 spacing: 2,
                 children: [
                   Text(
-                    title,
+                    widget.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyle.headline.of(context),
                   ),
-                  if (description.isNotEmpty)
+                  if (widget.description.isNotEmpty)
                     Text(
-                      description,
+                      widget.description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: context.listCaptionStyle,
@@ -242,7 +250,7 @@ class Panel extends StatelessWidget {
               ),
             ),
           ),
-          ...actions,
+          ...widget.actions,
           SizedBox(width: insets.margin),
         ],
       ),

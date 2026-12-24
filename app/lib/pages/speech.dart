@@ -24,25 +24,12 @@ class SpeechPage extends StatefulWidget {
 class _SpeechPageState extends State<SpeechPage> {
   late Desktop _desktop;
   bool _opened = false;
-  late final Timer _timer;
-  late final AppLifecycleListener _lifecycle;
-  bool _windowShown = true;
 
   /// The graphics cards found, or null while that is unknown.
   List<String>? _devices;
 
   /// A model is being loaded, or the models are being moved.
   bool _held = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _watchMemory());
-    _lifecycle = AppLifecycleListener(
-      onHide: () => _windowShown = false,
-      onShow: () => _windowShown = true,
-    );
-  }
 
   @override
   void didChangeDependencies() {
@@ -56,8 +43,6 @@ class _SpeechPageState extends State<SpeechPage> {
 
   @override
   void dispose() {
-    _timer.cancel();
-    _lifecycle.dispose();
     _desktop.page.removeListener(_turned);
     super.dispose();
   }
@@ -88,23 +73,6 @@ class _SpeechPageState extends State<SpeechPage> {
       // Then there is no choice of a graphics card.
     }
     if (mounted) setState(() => _devices = devices);
-  }
-
-  /// A model enters and leaves memory without telling, so ask while that can
-  /// happen and be seen.
-  void _watchMemory() {
-    final desktop = _desktop;
-    if (!_shown || !_windowShown || !_local) return;
-    final idle = desktop.prefs['localAsr.unloadIdleSeconds'];
-    final loaded = desktop.health.json['loaded'];
-    final chosen = desktop.prefs.text('localAsr.modelId');
-    final model = Fields(desktop.localModel ?? const {});
-    final changes = loaded == null
-        ? idle != 0 && model.flag('installed')
-        : idle != null || loaded != chosen;
-    if (changes) {
-      unawaited(desktop.refreshHealth().catchError(desktop.error));
-    }
   }
 
   bool get _local => _desktop.prefs.text('workMode') == 'local';

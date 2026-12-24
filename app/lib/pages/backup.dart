@@ -124,6 +124,7 @@ class _LocalBackupState extends State<_LocalBackup> {
       _problem = l('backup.importFailed', {
         'message': transferError(desktop, failure),
       });
+      if (!mounted) desktop.error(_problem);
     } finally {
       _task = '';
       if (mounted) {

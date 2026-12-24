@@ -21,7 +21,10 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
 
   /// What began last. One that goes away late must not turn the app's shortcuts
   /// on again under the next.
-  static State? _last;
+  static ShortcutCapture? _last;
+
+  /// Whether the next keys and mouse buttons are for a shortcut.
+  static bool get active => _last?.listening ?? false;
 
   /// The keys held down now, in the order they were pressed.
   final codes = <String>[];

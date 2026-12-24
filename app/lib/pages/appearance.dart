@@ -215,6 +215,11 @@ class _SizeState extends State<_Size> {
   /// While the button is down on it.
   bool _held = false;
 
+  static String _percent(double scale) => '${(scale * 100).round()}%';
+
+  static double _stepped(double scale, int steps) =>
+      (scale + steps * _step).clamp(leastScale, mostScale);
+
   Future<void> _save(Desktop desktop, double scale) async {
     // Without what adding up steps leaves behind, such as 1.1500000000000001.
     await desktop.save({'interfaceScale': (scale * 100).round() / 100});
@@ -227,7 +232,7 @@ class _SizeState extends State<_Size> {
     final t = desktop.t;
     final colors = context.colorScheme;
     final scale = _draft ?? interfaceScale;
-    final percent = '${(scale * 100).round()}%';
+    final percent = _percent(scale);
     Widget letter(AppTextStyle style) => ExcludeSemantics(
       child: Text(
         'A',
@@ -257,8 +262,17 @@ class _SizeState extends State<_Size> {
                   children: [
                     letter(AppTextStyle.footnote),
                     Expanded(
+                      // The slider would say how far along it is instead.
                       child: Semantics(
+                        container: true,
+                        slider: true,
                         label: t('Size', '大小'),
+                        value: percent,
+                        increasedValue: _percent(_stepped(scale, 1)),
+                        decreasedValue: _percent(_stepped(scale, -1)),
+                        onIncrease: () => _save(desktop, _stepped(scale, 1)),
+                        onDecrease: () => _save(desktop, _stepped(scale, -1)),
+                        excludeSemantics: true,
                         child: Listener(
                           onPointerDown: (_) => _held = true,
                           onPointerUp: (_) => _held = false,

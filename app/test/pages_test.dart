@@ -218,7 +218,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.sendKeyEvent(LogicalKeyboardKey.f7);
       await settle(tester);
-      expect(find.text('Already used by Switch AI cleanup.'), findsOneWidget);
+      expect(
+        find.textContaining('is already used by Switch AI cleanup.'),
+        findsOneWidget,
+      );
       expect(core.argsOf('configure'), isEmpty);
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
       await shoot(tester, 'taken');

@@ -94,6 +94,21 @@ class Turning extends StatelessWidget {
   );
 }
 
+/// For an [AnimatedSwitcher] whose child can come back while it still fades
+/// out. Two with one key would be an error, so only the latest is drawn.
+AnimatedSwitcherLayoutBuilder swapsAt(AlignmentGeometry alignment) =>
+    (current, previous) {
+      final drawn = {current?.key};
+      final leaving = [
+        for (final child in previous.reversed)
+          if (drawn.add(child.key)) child,
+      ];
+      return Stack(
+        alignment: alignment,
+        children: [...leaving.reversed, ?current],
+      );
+    };
+
 /// Fades from one text to the next in place.
 class SwapText extends StatelessWidget {
   const SwapText(this.text, {super.key, this.style, this.maxLines});
@@ -105,10 +120,7 @@ class SwapText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
     duration: context.motionDuration(const Duration(milliseconds: 160)),
-    layoutBuilder: (current, previous) => Stack(
-      alignment: AlignmentDirectional.topStart,
-      children: [...previous, ?current],
-    ),
+    layoutBuilder: swapsAt(AlignmentDirectional.topStart),
     child: Text(
       text,
       key: ValueKey(text),
@@ -342,7 +354,7 @@ class PageRow extends StatelessWidget {
       subtitle: subtitle,
       problem: problem,
       end: Glyphs.chevronForward,
-      onTap: () => desktop.page.value = page,
+      onTap: () => desktop.open(page),
     );
   }
 }
