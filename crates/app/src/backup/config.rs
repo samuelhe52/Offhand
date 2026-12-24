@@ -294,7 +294,7 @@ fn validate_rows(key: &str, array: &mut Value) -> Result<(), String> {
 }
 
 fn read_settings(mut s: Object, cleared: &mut usize) -> Result<Object, String> {
-    // Version 0.3.0 wrote these two values and could select a private server.
+    // UNTIL 0.6.0. Version 0.3.0 wrote these two values and could select a private server.
     if text(&s, "ui.language") == "auto" {
         s.insert("ui.language".into(), json!("system"));
     }

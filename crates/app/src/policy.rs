@@ -95,7 +95,7 @@ pub fn service<'a>(p: &'a Preferences, collection: &str, id: &str) -> Result<&'a
     p.list(collection)
         .iter()
         .find(|r| !id.is_empty() && r["id"] == id)
-        .ok_or_else(|| "Select a saved service first. / 请先选择已保存的服务。".into())
+        .ok_or_else(|| "no_service".into())
 }
 
 pub fn ai(p: &Preferences, override_id: &str) -> Option<AiProfile> {
@@ -174,8 +174,7 @@ pub fn text_read(p: &Preferences, action: &str) -> TextRead {
 pub fn cloud(p: &Preferences, words: Vec<String>) -> Result<Cloud, String> {
     let id = p.text("cloudAsr.activeProfileId");
     let row = service(p, "cloudAsr.profiles", id)?;
-    let profile = speech_profile(row)
-        .map_err(|_| "Complete the speech service settings first. / 请先补全语音识别服务设置。")?;
+    let profile = speech_profile(row).map_err(|_| "speech_service_incomplete")?;
     cloud_profile(p, profile, words)
 }
 

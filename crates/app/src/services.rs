@@ -42,7 +42,7 @@ pub async fn test_search(app: &App, key: String, profile_id: String) -> Result<u
         } else {
             profile
                 .filter(|p| policy::search_support(p).reuse_key)
-                .ok_or("Enter a DeepSeek search key")?
+                .ok_or("search_key_missing")?
                 .api_key
         }
     } else {
@@ -59,7 +59,7 @@ pub async fn test_search(app: &App, key: String, profile_id: String) -> Result<u
         .json(&json!({"query":"Offhand","ori_question":"Offhand","count":1}))
         .send()
         .await
-        .map_err(|_| "Search request failed")?;
+        .map_err(|_| "search_unreachable")?;
     if !r.status().is_success()
         || !r
             .json::<Value>()
@@ -67,7 +67,7 @@ pub async fn test_search(app: &App, key: String, profile_id: String) -> Result<u
             .map_err(|_| "Invalid search response")?["results"]
             .is_array()
     {
-        return Err("Search test failed. Check your key.".into());
+        return Err("search_key_refused".into());
     }
     Ok(start.elapsed().as_millis() as u64)
 }
@@ -147,7 +147,7 @@ pub async fn test_service(
         .maintenance
         .clone()
         .try_read_owned()
-        .map_err(|_| "Please finish the current operation")?;
+        .map_err(|_| "app_busy")?;
     let core = app.core.clone();
     let (p, lease) = if kind == "local" {
         app.recognition_settings()?
@@ -160,7 +160,7 @@ pub async fn test_service(
     let id = profile_id.as_deref().unwrap_or_default();
     if kind == "ai" {
         let ai = policy::configured(policy::service(&p, "cloudAi.profiles", id)?)
-            .ok_or("Complete the AI service settings first. / 请先补全 AI 服务设置。")?;
+            .ok_or("ai_service_incomplete")?;
         let text = writing::generate(&ai, "Reply only with OK.", "Connection test", None).await?;
         return Ok(result(text, ai.model, ai.provider));
     }
@@ -177,15 +177,13 @@ pub async fn test_service(
             .await
             .map_err(message)??;
             if text.trim().is_empty() {
-                return Err("No speech recognized".into());
+                return Err("no_speech".into());
             }
             Ok(result(text, name, "local".into()))
         }
         "asr" => {
             let profile = policy::speech_profile(policy::service(&p, "cloudAsr.profiles", id)?)
-                .map_err(|_| {
-                    "Complete the speech service settings first. / 请先补全语音识别服务设置。"
-                })?;
+                .map_err(|_| "speech_service_incomplete")?;
             let r = recognize_sample(&p, profile, &pcm).await?;
             Ok(result(r.text, r.model, r.route))
         }

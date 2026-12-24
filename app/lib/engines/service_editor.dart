@@ -1,15 +1,13 @@
-import 'dart:convert';
-
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
-import '../customize/lists.dart';
 import '../desktop.dart';
 import '../editor.dart';
 import '../forms.dart';
 import '../rows.dart';
+import 'service_draft.dart';
 import 'services.dart';
 import '../shell/panel.dart';
 
@@ -33,21 +31,6 @@ Future<void> editService(
     delete: delete,
   ),
 );
-
-const _faithful =
-    '你是一个语音转文字助手。请将用户的语音内容准确转写为文字，保持原意，'
-    '适当添加标点符号，不要添加任何额外的解释或评论。';
-const _polish = '''
-你是语音文本精炼助手。输入是 ASR 语音识别的原始转写，你的任务是清洗为可直接使用的干净文本。
-核心原则：保留用户全部有效信息，只清除语音噪声和识别错误。
-处理规则：
-1. 移除口语填充词（嗯、啊、那个、就是说、然后呢）和无意义的重复、犹豫。
-2. 识别自我修正——"不对"、"不是"、"应该是"、"改到"后以最终表达为准，删除前序错误。
-3. 修正明显的语音识别错误：同音字、音近字、专有名词、英文大小写、数字和时间。
-4. 添加标点符号，必要时分段。中英文混合保留合理空格。
-5. 检测到"第一/第二/首先/然后"等结构化表达时，输出为有序列表。
-约束：不添加原文没有的内容，不改变用户核心语义；不回答、解释、总结或续写文本中提到的问题。
-只输出精炼后的文本。''';
 
 class _ServiceEditor extends StatefulWidget {
   const _ServiceEditor({
@@ -73,324 +56,33 @@ class _ServiceEditor extends StatefulWidget {
 }
 
 class _ServiceEditorState extends State<_ServiceEditor> {
-  /// The service as it will be saved, except for what [_text] holds.
-  Json _draft = const {};
-  final _text = {
-    for (final name in const [
-      'name',
-      'model',
-      'apiUrl',
-      'appId',
-      'apiKey',
-      'workspaceId',
-      'omniPrompt',
-    ])
-      name: TextEditingController(),
-  };
-
+  late final _draft = ServiceDraft(widget.desktop, widget.kind, widget.initial);
   bool _saving = false;
   String _error = '';
 
-  /// All that can be changed here, when the form opened.
-  late final String _before;
-  String get _state =>
-      jsonEncode([_draft, for (final field in _text.values) field.text]);
-
-  /// The address before the last change to it.
-  String _lastAddress = '';
-
   Desktop get _desktop => widget.desktop;
-  ServiceKind get _kind => widget.kind;
-  bool get _asr => _kind == ServiceKind.asr;
-
-  String get _provider => _draft['provider']! as String;
-  bool get _compatible => _asr && _provider == 'openai_compat';
-  bool get _legacy =>
-      _asr && _provider == 'doubao' && _draft['console'] == 'legacy';
-
-  /// The models of this speech provider, and the chosen one.
-  List<Json> get _choices => _modelsOf(_provider);
-  Json get _model =>
-      _choices.where((row) => row['id'] == _text['model']!.text).firstOrNull ??
-      _choices.firstOrNull ??
-      const {};
-
-  /// What is on offer from this AI provider.
-  Json get _offer =>
-      _desktop
-          .offers(ServiceKind.ai)
-          .where((row) => row['id'] == _provider)
-          .firstOrNull ??
-      const {};
-  bool get _keyless => !_asr && _offer['keyless'] == true;
-
-  /// The provider's own address is used when none is given.
-  bool get _optionalAddress => _asr ? !_compatible : _provider == 'openrouter';
-  String get _usualAddress =>
-      !_asr && _optionalAddress ? _offer['url']! as String : '';
-  String get _address => _value('apiUrl', or: _usualAddress);
-
-  String _value(String name, {String or = ''}) {
-    final text = _text[name]!.text.trim();
-    return text.isEmpty ? or : text;
-  }
-
-  /// The saved service that the hidden keys belong to.
-  Json? get _source {
-    final refs = {_draft['apiKeyRef'], _draft['otherKeyRef']}
-      ..removeAll([null, '']);
-    return _desktop
-        .services(_kind)
-        .where(
-          (row) =>
-              refs.contains(row['apiKeyRef']) ||
-              refs.contains(row['otherKeyRef']),
-        )
-        .firstOrNull;
-  }
-
-  /// Whether the saved keys may go to where this service now sends them. Rust
-  /// has the last word, and also compares the path of an AI address.
-  bool get _sameDestination {
-    final source = _source;
-    if (source == null || source['provider'] != _provider) return false;
-    final row = Fields(source);
-    if (!_asr) {
-      return origin(row.text('apiUrl', _usualAddress)) == origin(_address);
-    }
-    final space = _desktop.recognitionModel(source)?['workspace'] == true
-        ? row.text('workspaceId').trim()
-        : '';
-    return row.text('apiUrl').trim() == _address &&
-        space == (_model['workspace'] == true ? _value('workspaceId') : '');
-  }
-
-  String? get _savedKey =>
-      _sameDestination ? _draft['apiKeyRef'] as String? : null;
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initial;
-    if (initial == null) {
-      // An AI service for another model of the provider in use is common.
-      final provider = _asr
-          ? null
-          : _desktop
-                .services(_kind)
-                .where((row) => row['id'] == _desktop.prefs.text(_kind.active))
-                .firstOrNull?['provider'];
-      _fill(_defaults(provider as String? ?? _providers.first, newId()));
-    } else if (_asr) {
-      // Older settings name the provider and model by their route.
-      final model = _desktop.recognitionModel(initial);
-      _fill({
-        ...initial,
-        'provider': model?['provider'] ?? initial['provider'],
-        if (model != null && model['provider'] != 'openai_compat')
-          'model': model['id'],
-      });
-    } else {
-      _fill({
-        ..._defaults(initial['provider']! as String, initial['id']! as String),
-        ...initial,
-        'apiKeyRef': initial['apiKeyRef'],
-      });
-    }
-    _before = _state;
-  }
 
   @override
   void dispose() {
-    for (final field in _text.values) {
-      field.dispose();
-    }
+    _draft.dispose();
     super.dispose();
   }
 
-  List<Json> _modelsOf(String provider) => [
-    for (final row in _desktop.offers(ServiceKind.asr))
-      if (row['provider'] == provider) row,
-  ];
-
-  List<String> get _providers {
-    if (_asr) {
-      return {
-        for (final row in _desktop.offers(_kind)) row['provider']! as String,
-      }.toList();
-    }
-    return {
-      _desktop.t('openrouter', 'deepseek'),
-      for (final row in _desktop.offers(_kind)) row['id']! as String,
-    }.toList();
-  }
-
-  /// A fresh service, with the address and keys of the last one like it.
-  Json _defaults(String provider, String id) {
-    final last = _desktop
-        .services(_kind)
-        .where(
-          (row) =>
-              row['provider'] == provider &&
-              row['id'] != id &&
-              (!_asr ||
-                  provider != 'openai_compat' &&
-                      Fields(row).text('apiUrl').isEmpty),
-        )
-        .lastOrNull;
-    final offer = _asr
-        ? null
-        : _desktop
-              .offers(_kind)
-              .where((row) => row['id'] == provider)
-              .firstOrNull;
-    return {
-      'id': id,
-      'provider': provider,
-      'name': '',
-      'model':
-          (offer?['models'] as List?)?.firstOrNull ??
-          _modelsOf(provider).firstOrNull?['id'] ??
-          '',
-      'apiUrl': last?['apiUrl'] ?? offer?['url'] ?? '',
-      'apiKey': '',
-      'apiKeyRef': last?['apiKeyRef'],
-      'console': last?['console'] ?? 'new',
-      'otherKey': '',
-      'otherKeyRef': last?['otherKeyRef'],
-      'appId': last?['appId'] ?? '',
-      'workspaceId': last?['workspaceId'] ?? '',
-      'protocol': 'auto',
-      'omniPrompt': _faithful,
-    };
-  }
-
-  void _fill(Json draft) {
-    _draft = {...draft};
-    for (final MapEntry(:key, value: field) in _text.entries) {
-      field.text = draft[key] as String? ?? '';
-    }
-    _lastAddress = _address;
-    _error = '';
-  }
-
-  void _changeProvider(String provider) =>
-      setState(() => _fill(_defaults(provider, _draft['id']! as String)));
-
-  /// A key typed for one address must not go to another.
-  void _changedAddress() => setState(() {
-    if (origin(_lastAddress) != origin(_address)) {
-      _text['apiKey']!.clear();
-      _draft['otherKey'] = '';
-    }
-    _lastAddress = _address;
+  /// Another address may well have solved the problem.
+  void _changedAddress(VoidCallback change) => setState(() {
+    change();
     _error = '';
   });
 
-  void _changeModel(String id) {
-    _text['model']!.text = id;
-    if (_model['customUrl'] != true) _text['apiUrl']!.clear();
-    _changedAddress();
-  }
-
-  /// Each console has a key of its own, and the other one is kept.
-  void _changeConsole(String console) {
-    if (console == _draft['console']) return;
-    setState(() {
-      final key = _text['apiKey']!.text;
-      _text['apiKey']!.text = _draft['otherKey'] as String? ?? '';
-      _draft = {
-        ..._draft,
-        'console': console,
-        'otherKey': key,
-        'apiKeyRef': _draft['otherKeyRef'],
-        'otherKeyRef': _draft['apiKeyRef'],
-      };
-    });
-  }
-
-  String get _keyWarning {
-    final Desktop(:l) = _desktop;
-    final key = _value('apiKey');
-    if (key.isEmpty) return '';
-    if (key.contains(RegExp(r'\s'))) {
-      return l(_asr ? 'asr.hint.key' : 'aiProvider.keyHasSpace');
-    }
-    if (!key.startsWith('sk-') &&
-        const {'deepseek', 'qwen'}.contains(_provider)) {
-      return !_asr
-          ? l('aiProvider.keyPrefix', {
-              'provider': _desktop.providerName(_kind, _provider),
-            })
-          : l(
-              _provider == 'qwen'
-                  ? 'asr.hint.bailianKey'
-                  : 'asr.hint.deepseekKey',
-            );
-    }
-    return _asr && _provider == 'xai' && !key.startsWith('xai-')
-        ? l('asr.hint.xaiKey')
-        : '';
-  }
-
-  String get _addressProblem {
-    final Desktop(:l) = _desktop;
-    final address = _address;
-    if (address.isEmpty) {
-      return _asr
-          ? ''
-          : l(_keyless ? 'ai.err.ollamaUrlEmpty' : 'ai.err.apiUrlEmpty');
-    }
-    if (origin(address).isNotEmpty && !address.contains('#')) return '';
-    return l(
-      address.contains(RegExp('^https?://', caseSensitive: false))
-          ? 'aiProvider.urlInvalid'
-          : 'aiProvider.urlNeedsScheme',
-    );
-  }
-
-  /// What to save. A hidden key goes along as a reference, and never together
-  /// with a typed one.
-  Json get _row {
-    final key = _value('apiKey');
-    final keyRef = key.isEmpty ? _savedKey : null;
-    if (!_asr) {
-      return {
-        'id': _draft['id'],
-        'model': _value('model'),
-        'provider': _provider,
-        'apiUrl': _address,
-        'apiKey': _keyless ? '' : key,
-        if (!_keyless) 'apiKeyRef': ?keyRef,
-      };
-    }
-    final otherKey = (_draft['otherKey'] as String? ?? '').trim();
-    return {
-      for (final MapEntry(:key, :value) in _draft.entries)
-        if (!key.endsWith('Ref')) key: value,
-      'name': _value('name'),
-      'model': _value('model', or: _model['id'] as String? ?? ''),
-      'apiUrl': _model['customUrl'] == true ? _address : '',
-      'appId': _value('appId'),
-      'workspaceId': _value('workspaceId'),
-      'omniPrompt': _text['omniPrompt']!.text,
-      'apiKey': key,
-      'apiKeyRef': ?keyRef,
-      'otherKey': otherKey,
-      if (otherKey.isEmpty && _sameDestination)
-        'otherKeyRef': ?_draft['otherKeyRef'],
-    };
-  }
-
   Future<void> _save() async {
     if (_saving) return;
-    final problem = _addressProblem;
+    final problem = _draft.addressProblem;
     if (problem.isNotEmpty) return setState(() => _error = problem);
     setState(() {
       _error = '';
       _saving = true;
     });
-    final saved = await widget.submit(_row);
+    final saved = await widget.submit(_draft.row);
     if (!mounted) return;
     if (saved) return Navigator.of(context).pop();
     setState(() => _saving = false);
@@ -401,10 +93,10 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     final Desktop(:l) = Desktop.of(context);
     return EditorPanel(
       title: l(
-        '${_kind.name}.${widget.initial == null ? 'add' : 'editorEdit'}',
+        '${widget.kind.name}.${widget.initial == null ? 'add' : 'editorEdit'}',
       ),
       busy: _saving,
-      dirty: _state != _before,
+      dirty: _draft.changed,
       status: _error,
       failed: true,
       side: widget.delete == null
@@ -419,85 +111,86 @@ class _ServiceEditorState extends State<_ServiceEditor> {
             ),
       save: l('common.save'),
       onSave: _save,
-      children: [
-        SettingSection(rows: _serviceRows()),
-        SettingSection(rows: _accessRows()),
-        if (_asr && _model['integrated'] == true)
-          SettingSection(rows: _promptRows()),
-      ],
+      children: switch (_draft) {
+        final AiDraft draft => _ai(draft),
+        final SpeechDraft draft => _speech(draft),
+      },
     );
   }
 
-  /// Rows that come and go have a key, so that they do it with motion.
-  List<Widget> _serviceRows() {
-    final Desktop(:l) = _desktop;
-    final choices = _choices;
+  // Rows that come and go have a key, so that they do it with motion.
+
+  List<Widget> _ai(AiDraft draft) => [
+    SettingSection(
+      rows: [
+        _provider((id) => _desktop.providerName(draft.kind, id)),
+        _model(offered: draft.models),
+      ],
+    ),
+    SettingSection(
+      rows: [
+        _address(optional: draft.optionalAddress, example: draft.usualAddress),
+        if (!draft.keyless) _key('API Key', platform: draft.providerName),
+      ],
+    ),
+  ];
+
+  List<Widget> _speech(SpeechDraft draft) {
+    final l = _desktop.l;
+    final models = draft.models;
+    final model = draft.model;
     return [
-      ChoiceRow(
-        label: l('${_kind.name}.provider'),
-        options: [
-          for (final id in {..._providers, _provider}) (id, _menuLabel(id)),
-        ],
-        value: _provider,
-        onChanged: _changeProvider,
-      ),
-      if (!_asr || _compatible)
-        FieldRow(
-          key: const ValueKey('model name'),
-          label: l('asr.model'),
-          field: _field(
-            'model',
-            hint: _compatible ? _model['id'] as String? ?? '' : '',
-            offered: (_offer['models'] as List? ?? const []).cast<String>(),
+      SettingSection(
+        rows: [
+          // A provider with a single model is named together with it.
+          _provider((id) {
+            final models = draft.modelsOf(id);
+            final label = _desktop.providerName(draft.kind, id);
+            return models.length == 1 && id != 'openai_compat'
+                ? '$label · ${models.single['id']}'
+                : label;
+          }),
+          if (draft.compatible)
+            _model(hint: model['id'] as String? ?? '')
+          else if (models.length > 1)
+            ChoiceRow(
+              key: const ValueKey('model'),
+              label: l('asr.model'),
+              note: const {'openrouter', 'groq'}.contains(draft.provider)
+                  ? ''
+                  : _desktop.blurb(model),
+              options: [
+                for (final row in models)
+                  (row['id']! as String, row['id']! as String),
+              ],
+              value: model['id']! as String,
+              onChanged: (id) => _changedAddress(() => draft.changeModel(id)),
+            ),
+          FieldRow(
+            key: const ValueKey('name'),
+            label: l('asr.cardName'),
+            field: _field('name', hint: draft.providerName),
           ),
-        )
-      else if (choices.length > 1)
-        ChoiceRow(
-          key: const ValueKey('model'),
-          label: l('asr.model'),
-          note: const {'openrouter', 'groq'}.contains(_provider)
-              ? ''
-              : _desktop.blurb(_model),
-          options: [
-            for (final row in choices)
-              (row['id']! as String, row['id']! as String),
-          ],
-          value: _model['id']! as String,
-          onChanged: _changeModel,
-        ),
-      if (_asr)
-        FieldRow(
-          key: const ValueKey('name'),
-          label: l('asr.cardName'),
-          field: _field('name', hint: _desktop.providerName(_kind, _provider)),
-        ),
+        ],
+      ),
+      SettingSection(rows: _speechAccess(draft)),
+      if (model['integrated'] == true)
+        SettingSection(rows: _instructions(draft)),
     ];
   }
 
-  /// Where requests go, and the key that lets them in.
-  List<Widget> _accessRows() {
+  /// Where recordings go, and the key that lets them in.
+  List<Widget> _speechAccess(SpeechDraft draft) {
     final Desktop(:l, :t) = _desktop;
-    final provider = _desktop.providerName(_kind, _provider);
-    final platform = _asr ? _desktop.platformName(_provider) : provider;
-    final typed = _text['apiKey']!.text.isNotEmpty;
-    final keyLabel = _legacy ? 'Access Token' : 'API Key';
-    final appId = _value('appId');
+    final model = draft.model;
+    final realtime = model['route'] == 'qwen_realtime';
     return [
-      if (!_asr || _model['customUrl'] == true)
-        FieldRow(
-          key: const ValueKey('address'),
-          label: l('ai.apiUrl'),
-          field: _field(
-            'apiUrl',
-            hint: _optionalAddress
-                ? t('Leave empty for the usual one', '留空使用默认地址')
-                : _compatible
-                ? 'http://127.0.0.1:8000/v1'
-                : _offer['url'] as String? ?? '',
-            onChanged: _changedAddress,
-          ),
+      if (model['customUrl'] == true)
+        _address(
+          optional: !draft.compatible,
+          example: 'http://127.0.0.1:8000/v1',
         ),
-      if (_compatible)
+      if (draft.compatible)
         ChoiceRow(
           key: const ValueKey('protocol'),
           label: l('asr.protocol'),
@@ -510,10 +203,10 @@ class _ServiceEditorState extends State<_ServiceEditor> {
             ])
               (id, l('asr.protocol.$id')),
           ],
-          value: _draft['protocol'] as String? ?? 'auto',
-          onChanged: (id) => setState(() => _draft['protocol'] = id),
+          value: draft.protocol,
+          onChanged: (id) => setState(() => draft.protocol = id),
         ),
-      if (_asr && _provider == 'doubao')
+      if (draft.provider == 'doubao')
         ChoiceRow(
           key: const ValueKey('console'),
           label: l('asr.consoleVersion'),
@@ -521,70 +214,48 @@ class _ServiceEditorState extends State<_ServiceEditor> {
             for (final id in const ['new', 'legacy'])
               (id, l('asr.console.$id')),
           ],
-          value: _legacy ? 'legacy' : 'new',
-          onChanged: _changeConsole,
+          value: draft.legacy ? 'legacy' : 'new',
+          onChanged: (id) => setState(() => draft.changeConsole(id)),
         ),
-      if (_legacy)
+      if (draft.legacy)
         FieldRow(
           key: const ValueKey('app'),
           label: 'App ID',
-          warnings: [if (appId.contains(RegExp(r'\D'))) l('asr.hint.appId')],
+          warnings: [
+            if (draft.value('appId').contains(RegExp(r'\D')))
+              l('asr.hint.appId'),
+          ],
           field: _field('appId'),
         ),
-      if (!_keyless)
-        FieldRow(
-          key: const ValueKey('key'),
-          label: keyLabel,
-          warnings: [
-            if (_draft['apiKeyRef'] != null && _savedKey == null && !typed)
-              t('Enter the key for this address.', '请输入此地址的密钥。'),
-            _keyWarning,
-          ],
-          links: [
-            if (consoleUrl(_kind, _provider) case final url?)
-              if (_savedKey == null && !typed)
-                LinkButton(t('Get one from $platform', '在$platform获取'), url),
-          ],
-          field: SecretField(
-            // Another key starts hidden.
-            key: ValueKey((_provider, _legacy)),
-            controller: _text['apiKey']!,
-            onClear: _savedKey == null
-                ? null
-                : () => setState(() {
-                    _draft['apiKeyRef'] = null;
-                  }),
-            onChanged: (_) => setState(() {}),
-          ),
-        ),
-      if (_asr && _model['workspace'] == true)
+      _key(
+        draft.legacy ? 'Access Token' : 'API Key',
+        platform: _desktop.platformName(draft.provider),
+      ),
+      if (model['workspace'] == true)
         FieldRow(
           key: const ValueKey('workspace'),
           label: l('asr.workspaceId'),
-          note: _model['route'] == 'qwen_realtime'
-              ? l('asr.workspaceHint')
-              : '',
+          note: realtime ? l('asr.workspaceHint') : '',
           field: SecretField(
-            controller: _text['workspaceId']!,
-            hint: _model['route'] == 'qwen_realtime'
-                ? 'ws-…'
-                : t('Optional', '选填'),
+            controller: draft.text('workspaceId'),
+            hint: realtime ? 'ws-…' : t('Optional', '选填'),
             onChanged: (_) => setState(() {}),
           ),
         ),
     ];
   }
 
-  List<Widget> _promptRows() {
-    final Desktop(:l) = _desktop;
-    final prompt = _text['omniPrompt']!;
+  /// For a speech model that follows a prompt.
+  List<Widget> _instructions(SpeechDraft draft) {
+    final l = _desktop.l;
+    final prompt = draft.text('omniPrompt');
     return [
       ChoiceRow(
         label: l('asr.systemPromptPreset'),
         options: [
-          (_faithful, l('asr.omniPreset.faithful')),
-          (_polish, l('asr.omniPreset.polish')),
-          if (!const {_faithful, _polish}.contains(prompt.text))
+          (faithfulPrompt, l('asr.omniPreset.faithful')),
+          (polishPrompt, l('asr.omniPreset.polish')),
+          if (!const {faithfulPrompt, polishPrompt}.contains(prompt.text))
             (prompt.text, l('asr.omniPreset.own')),
         ],
         value: prompt.text,
@@ -603,6 +274,61 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     ];
   }
 
+  Widget _provider(String Function(String id) name) => ChoiceRow(
+    label: _desktop.l('${widget.kind.name}.provider'),
+    options: [
+      for (final id in {..._draft.providers, _draft.provider}) (id, name(id)),
+    ],
+    value: _draft.provider,
+    onChanged: (id) => _changedAddress(() => _draft.changeProvider(id)),
+  );
+
+  Widget _model({String hint = '', List<String> offered = const []}) =>
+      FieldRow(
+        key: const ValueKey('model name'),
+        label: _desktop.l('asr.model'),
+        field: _field('model', hint: hint, offered: offered),
+      );
+
+  Widget _address({required bool optional, required String example}) =>
+      FieldRow(
+        key: const ValueKey('address'),
+        label: _desktop.l('ai.apiUrl'),
+        field: _field(
+          'apiUrl',
+          hint: optional
+              ? _desktop.t('Leave empty for the usual one', '留空使用默认地址')
+              : example,
+          onChanged: () => _changedAddress(_draft.changedAddress),
+        ),
+      );
+
+  /// The key, and where to get one from the [platform].
+  Widget _key(String label, {required String platform}) {
+    final t = _desktop.t;
+    final saved = _draft.savedKey != null;
+    return FieldRow(
+      key: const ValueKey('key'),
+      label: label,
+      warnings: [
+        if (_draft.needsKey) t('Enter the key for this address.', '请输入此地址的密钥。'),
+        _draft.keyWarning,
+      ],
+      links: [
+        if (consoleUrl(widget.kind, _draft.provider) case final url?)
+          if (!saved && !_draft.typedKey)
+            LinkButton(t('Get one from $platform', '在$platform获取'), url),
+      ],
+      field: SecretField(
+        // Another key starts hidden.
+        key: ValueKey((_draft.provider, label)),
+        controller: _draft.text('apiKey'),
+        onClear: saved ? () => setState(_draft.forgetKey) : null,
+        onChanged: (_) => setState(() {}),
+      ),
+    );
+  }
+
   /// With models [offered], a menu fills one of them in.
   Widget _field(
     String name, {
@@ -610,7 +336,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     List<String> offered = const [],
     VoidCallback? onChanged,
   }) {
-    final text = _text[name]!;
+    final text = _draft.text(name);
     return TextField(
       controller: text,
       autocorrect: false,
@@ -633,14 +359,5 @@ class _ServiceEditorState extends State<_ServiceEditor> {
               ),
       ),
     );
-  }
-
-  /// A provider with a single model is named together with it.
-  String _menuLabel(String id) {
-    final models = _modelsOf(id);
-    final label = _desktop.providerName(_kind, id);
-    return _asr && models.length == 1 && id != 'openai_compat'
-        ? '$label · ${models.single['id']}'
-        : label;
   }
 }

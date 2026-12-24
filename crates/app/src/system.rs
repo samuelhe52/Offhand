@@ -74,11 +74,11 @@ pub async fn test_microphone(app: &App) -> Result<f32, String> {
                 }
                 Ok(offhand_input::Event::Fault(e)) => return Err(e),
                 Err(mpsc::RecvTimeoutError::Timeout) => break,
-                Err(_) => return Err("Microphone disconnected".into()),
+                Err(_) => return Err("microphone_lost".into()),
             }
         }
         peak.map(|v| v as f32 / 32768.)
-            .ok_or_else(|| "No microphone data".into())
+            .ok_or_else(|| "microphone_silent".into())
     })
     .await
     .map_err(message)?
@@ -105,7 +105,7 @@ pub fn open_link(app: &App, url: &str) -> Result<(), String> {
 pub fn read_words(path: PathBuf) -> Result<String, String> {
     let m = path.metadata().map_err(message)?;
     if !m.is_file() || m.len() > 2_097_152 {
-        return Err("Choose a text file under 2 MB".into());
+        return Err("word_file_too_large".into());
     }
     std::fs::read_to_string(path).map_err(message)
 }

@@ -384,10 +384,7 @@ impl App {
     }
 
     pub(crate) fn remove(&self, id: &str) -> Result<(), String> {
-        let _guard = self
-            .maintenance
-            .try_read()
-            .map_err(|_| "Please finish the current operation")?;
+        let _guard = self.maintenance.try_read().map_err(|_| "app_busy")?;
         self.core.store.delete(id)?;
         self.shell.emit("history-changed", Value::Null);
         Ok(())
@@ -430,7 +427,7 @@ pub(crate) fn chinese(locale: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::Path;
 
@@ -461,15 +458,27 @@ mod tests {
         fn localize(&self, _: bool) {}
     }
 
+    type Copied = Arc<Mutex<Vec<String>>>;
+
+    fn resting(dir: &Path, tx: mpsc::Sender<Message>) -> (App, Copied) {
+        let store = Store::open(dir).unwrap();
+        let models = Models::new(dir.join("models")).unwrap();
+        let copied = Copied::default();
+        let shell = Clipboard(copied.clone());
+        let app = App::at_rest(dir.to_owned(), store, models, shell, tx).unwrap();
+        (app, copied)
+    }
+
+    /// An app at rest, and what it has copied so far.
+    pub(crate) fn copying(dir: &Path) -> (App, Copied) {
+        resting(dir, mpsc::channel().0)
+    }
+
     #[test]
     fn copying_takes_what_is_selected_in_the_card_or_else_everything() {
         let folder = tempfile::tempdir().unwrap();
-        let dir = folder.path().to_owned();
-        let store = Store::open(&dir).unwrap();
-        let models = Models::new(dir.join("models")).unwrap();
-        let copied = Arc::<Mutex<Vec<String>>>::default();
         let (tx, rx) = mpsc::channel();
-        let app = App::at_rest(dir, store, models, Clipboard(copied.clone()), tx).unwrap();
+        let (app, copied) = resting(folder.path(), tx);
         *app.view.lock().unwrap() = View {
             phase: Phase::Answer,
             turn: 3,

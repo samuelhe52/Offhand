@@ -2,7 +2,7 @@
 //! `include/offhand.h` describes each function.
 mod palette;
 
-use offhand_app::{panel_may, App, Report, Shell, View};
+use offhand_app::{panel_may, App, Phase, Report, Shell, View};
 use palette::{palette, Custom, Palette};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -14,6 +14,9 @@ use std::{
 };
 
 type Listener = extern "C" fn(*mut c_char);
+
+const ENGLISH: &str = include_str!("../strings/en.json");
+const CHINESE: &str = include_str!("../strings/zh-CN.json");
 
 static APP: OnceLock<App> = OnceLock::new();
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
@@ -75,10 +78,25 @@ fn text(raw: *const c_char) -> String {
         .into_owned()
 }
 
+/// What an error says to the person. The core sends a code for the ones that
+/// people meet, with what it is about after a colon. The code is the name of a
+/// text, `error.<code>`. Everything else stays as it is, such as the words of a
+/// service, or a code that the interface looks up itself.
+fn worded(error: &str, chinese: bool) -> String {
+    static TABLES: OnceLock<[Value; 2]> = OnceLock::new();
+    let tables = TABLES.get_or_init(|| {
+        [ENGLISH, CHINESE].map(|table| serde_json::from_str(table).unwrap_or_default())
+    });
+    let (code, about) = error.split_once(':').unwrap_or((error, ""));
+    tables[usize::from(chinese)][format!("error.{code}")]
+        .as_str()
+        .map_or_else(|| error.into(), |text| text.replace("{it}", about))
+}
+
 fn answered(reply: Result<Value, String>) -> *mut c_char {
     let reply = match reply {
         Ok(value) => json!({ "ok": value }),
-        Err(error) => json!({ "error": error }),
+        Err(error) => json!({ "error": worded(&error, oh_in_chinese()) }),
     };
     owned(reply.to_string())
 }
@@ -109,6 +127,10 @@ fn pass(
 
 impl Shell for Callbacks {
     fn emit(&self, event: &str, payload: Value) {
+        let payload = match payload.as_str() {
+            Some(error) if event == "storage-error" => worded(error, oh_in_chinese()).into(),
+            _ => payload,
+        };
         send(event, payload)
     }
     fn present(&self, view: &View) {
@@ -121,9 +143,12 @@ impl Shell for Callbacks {
             view,
             palette: wave.palette(),
         };
-        let Ok(frame) = serde_json::to_value(frame) else {
+        let Ok(mut frame) = serde_json::to_value(frame) else {
             return;
         };
+        if view.phase == Phase::Error {
+            frame["detail"] = worded(&view.detail, oh_in_chinese()).into();
+        }
         if let Ok(raw) = CString::new(frame.to_string()) {
             (self.present)(raw.as_ptr());
         }
@@ -184,11 +209,7 @@ pub extern "C" fn oh_open(folder: *const c_char, shell: Callbacks) -> *mut c_cha
 
 #[no_mangle]
 pub extern "C" fn oh_strings(chinese: bool) -> *mut c_char {
-    owned(if chinese {
-        include_str!("../strings/zh-CN.json")
-    } else {
-        include_str!("../strings/en.json")
-    })
+    owned(if chinese { CHINESE } else { ENGLISH })
 }
 
 #[no_mangle]
@@ -284,7 +305,7 @@ pub extern "C" fn oh_panel(
     }
     app.call(&name, args, move |result| {
         if let Err(error) = result {
-            failed(owned(error))
+            failed(owned(worded(&error, oh_in_chinese())))
         }
     });
 }
@@ -351,6 +372,31 @@ mod tests {
         let reply = taken(answered(Ok(json!({ "text": said }))));
         let reply: Value = serde_json::from_str(&reply).unwrap();
         assert_eq!(reply["ok"]["text"], said);
+    }
+
+    #[test]
+    fn a_code_becomes_words_and_anything_else_stays() {
+        for (error, english, chinese) in [
+            (
+                "dictation_running",
+                "Finish the dictation first.",
+                "请先结束听写。",
+            ),
+            (
+                "model_damaged:Tiny",
+                "Tiny is damaged. Download it again.",
+                "Tiny 已损坏，请重新下载。",
+            ),
+            ("download_paused", "download_paused", "download_paused"),
+            (
+                "HTTP 401: bad key",
+                "HTTP 401: bad key",
+                "HTTP 401: bad key",
+            ),
+        ] {
+            assert_eq!(worded(error, false), english);
+            assert_eq!(worded(error, true), chinese);
+        }
     }
 
     #[test]

@@ -127,7 +127,7 @@ fn reclaim_recording_pages(db: &Connection) -> rusqlite::Result<()> {
     result
 }
 
-// Version 0.3.0 could use a private server. Its settings, identifiers and
+// UNTIL 0.6.0. Version 0.3.0 could use a private server. Its settings, identifiers and
 // submission receipts have no owner any more. A server that also handled AI
 // cleanup must not hand that text to a saved provider without being asked.
 fn retire_server_mode(db: &Connection) -> Result<(), String> {
@@ -166,6 +166,7 @@ fn retire_server_mode(db: &Connection) -> Result<(), String> {
     .map_err(message)
 }
 
+// UNTIL 0.6.0, with `styles::upgrade`.
 fn upgrade_styles(db: &Connection) -> Result<(), String> {
     let saved: Option<String> = db
         .query_row("SELECT data FROM kv WHERE name='settings'", [], |row| {

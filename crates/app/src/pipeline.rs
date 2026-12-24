@@ -238,7 +238,7 @@ pub fn retry(
     }
     .run_until(core, None)?;
     if result.text.is_empty() {
-        return Err("No speech recognized. Original entry preserved.".into());
+        return Err("nothing_heard_again".into());
     }
     Ok(result.record)
 }

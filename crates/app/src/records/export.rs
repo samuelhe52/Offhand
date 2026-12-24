@@ -50,12 +50,10 @@ pub(super) fn save(
                 .file_name()
                 .is_some_and(|name| name.to_string_lossy().contains(':')))
     {
-        return Err(format!(
-            "Choose a .{extension} file. / 请选择 .{extension} 文件。"
-        ));
+        return Err(format!("wrong_file_type:{extension}"));
     }
     if matches!(format, Format::Wav) != id.is_some() {
-        return Err("Choose one recording for WAV export. / 导出 WAV 时请选择一条录音。".into());
+        return Err("Choose one recording for WAV export".into());
     }
     // Write beside the destination, not on top of an existing export. A failed
     // read, write or flush must leave the file the user chose intact.

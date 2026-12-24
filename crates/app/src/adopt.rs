@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// UNTIL 0.6.0: this, `rename_locations`, and the warning about the old app on
+/// Home. A debug build needs the rest.
 const SAYIT_LOCAL: &str = "io.github.samuelhe52.sayit";
 const OFFHAND: &str = "io.github.samuelhe52.offhand";
 /// Debug builds of this app, which work on a copy of the real profile.
