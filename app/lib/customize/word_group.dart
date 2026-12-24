@@ -259,12 +259,16 @@ class _Word extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
-            child: Text(
-              word,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _style(context)
-                  .copyWith(color: faint ? colors.onSurfaceVariant : null),
+            // Or the words would all be part of the field's name.
+            child: Semantics(
+              container: true,
+              child: Text(
+                word,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _style(context)
+                    .copyWith(color: faint ? colors.onSurfaceVariant : null),
+              ),
             ),
           ),
           Semantics(

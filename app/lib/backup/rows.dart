@@ -61,9 +61,12 @@ class CheckRow extends StatelessWidget {
         child: OverflowBox(
           maxWidth: 48,
           maxHeight: 48,
-          child: Checkbox(
-            value: value,
-            onChanged: onChanged == null ? null : (on) => onChanged(on!),
+          child: Semantics(
+            label: title,
+            child: Checkbox(
+              value: value,
+              onChanged: onChanged == null ? null : (on) => onChanged(on!),
+            ),
           ),
         ),
       ),

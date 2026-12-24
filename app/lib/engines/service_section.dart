@@ -292,40 +292,45 @@ class _Check extends StatelessWidget {
         : ms == null
         ? l('asr.status.available')
         : latency(ms);
-    return Tooltip(
-      message: !tested
-          ? l('common.test')
-          : desktop.t(
-              'Tested ${desktop.dateAndTime(at)}. Click to test again',
-              '测试于 ${desktop.dateAndTime(at)}，点击重新测试',
-            ),
-      child: PressRegion(
-        onTap: testing ? null : onTap,
-        shape: AppShape.full,
-        overlay: PressRegion.hoverOverlay,
-        child: AnimatedContainer(
-          duration: duration,
-          height: 30,
-          constraints: const BoxConstraints(minWidth: 72),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
-          decoration: ShapeDecoration(color: color, shape: AppShape.full),
-          child: AnimatedSwitcher(
+    return Semantics(
+      // Apart from the row, which does something else or nothing.
+      container: true,
+      button: true,
+      child: Tooltip(
+        message: !tested
+            ? l('common.test')
+            : desktop.t(
+                'Tested ${desktop.dateAndTime(at)}. Click to test again',
+                '测试于 ${desktop.dateAndTime(at)}，点击重新测试',
+              ),
+        child: PressRegion(
+          onTap: testing ? null : onTap,
+          shape: AppShape.full,
+          overlay: PressRegion.hoverOverlay,
+          child: AnimatedContainer(
             duration: duration,
-            layoutBuilder: swapsAt(Alignment.center),
-            child: testing
-                ? ActivityIndicator(
-                    key: const ValueKey('testing'),
-                    size: 16,
-                    semanticLabel: l('asr.status.testing'),
-                  )
-                : Text(
-                    text,
-                    key: ValueKey(text),
-                    style: AppTextStyle.footnote
-                        .of(context)
-                        .copyWith(color: ink),
-                  ),
+            height: 30,
+            constraints: const BoxConstraints(minWidth: 72),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(color: color, shape: AppShape.full),
+            child: AnimatedSwitcher(
+              duration: duration,
+              layoutBuilder: swapsAt(Alignment.center),
+              child: testing
+                  ? ActivityIndicator(
+                      key: const ValueKey('testing'),
+                      size: 16,
+                      semanticLabel: l('asr.status.testing'),
+                    )
+                  : Text(
+                      text,
+                      key: ValueKey(text),
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(color: ink),
+                    ),
+            ),
           ),
         ),
       ),

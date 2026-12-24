@@ -34,11 +34,23 @@ class Look {
   final Color accent;
   final ColorStyle style;
 
-  ThemeData theme(Brightness brightness) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: accent,
-      brightness: brightness,
-      style: style,
-    ),
-  );
+  static final _themes = <Brightness, (Color, ColorStyle, ThemeData)>{};
+
+  /// The same one until its colors change. For another, the kit fades from a
+  /// picture of the whole window, which doubles whatever moves meanwhile.
+  ThemeData theme(Brightness brightness) {
+    if (_themes[brightness] case (final color, final look, final theme)
+        when color == accent && look == style) {
+      return theme;
+    }
+    final theme = ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: brightness,
+        style: style,
+      ),
+    );
+    _themes[brightness] = (accent, style, theme);
+    return theme;
+  }
 }
