@@ -5,6 +5,7 @@
 
 #include <offhand.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Foundation.Collections.h>
 
 #include <functional>
 #include <string>
