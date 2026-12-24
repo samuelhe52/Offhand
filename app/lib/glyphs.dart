@@ -27,6 +27,18 @@ abstract final class AppGlyphs {
     ),
   ]);
 
+  static const book = Glyph([
+    GlyphBox(5, 3.5, 19, 20.5, 2.5),
+    GlyphPath('M5 16.5 H19 M9 7.5 H15', role: GlyphRole.line),
+  ]);
+
+  static const chart = Glyph([
+    GlyphPath(
+      'M4 20 H20 M7 16 V11 M12 16 V5 M17 16 V8.5',
+      role: GlyphRole.line,
+    ),
+  ]);
+
   static const volume = Glyph([
     GlyphPath('M4 9.5 H7.5 L12 5.5 V18.5 L7.5 14.5 H4 Z'),
     GlyphPath(

@@ -5,6 +5,7 @@ import FlutterMacOS
 class MainFlutterWindow: NSWindow, NSWindowDelegate {
     private(set) var start: Core.Start!
     private var channel: FlutterMethodChannel?
+    private var player: Player?
     /// The page a menu asked for before the Flutter side was listening.
     private var requestedPage: String?
 
@@ -37,6 +38,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         setFrameAutosaveName("main")
 
         RegisterGeneratedPlugins(registry: flutter)
+        Files.register(with: flutter.engine.binaryMessenger, window: self)
+        player = Player(messenger: flutter.engine.binaryMessenger)
         channel = FlutterMethodChannel(name: "offhand/window", binaryMessenger: flutter.engine.binaryMessenger)
         channel?.setMethodCallHandler { [weak self] call, result in
             switch call.method {

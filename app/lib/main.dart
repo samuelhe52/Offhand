@@ -13,8 +13,16 @@ import 'glyphs.dart';
 import 'look.dart';
 import 'pages/about.dart';
 import 'pages/appearance.dart';
+import 'pages/backup.dart';
+import 'pages/cleanup.dart';
+import 'pages/diagnostics.dart';
 import 'pages/general.dart';
+import 'pages/history.dart';
 import 'pages/home.dart';
+import 'pages/hotwords.dart';
+import 'pages/providers.dart';
+import 'pages/speech.dart';
+import 'pages/usage.dart';
 import 'ui_strings.dart';
 import 'window.dart';
 
@@ -28,18 +36,69 @@ Future<void> main() async {
 
 /// The pages, in the order of the sidebar.
 const _pages = [
-  (id: 'home', glyph: AppGlyphs.dashboard, page: HomePage()),
-  (id: 'general', glyph: AppGlyphs.settings, page: GeneralPage()),
-  (id: 'appearance', glyph: AppGlyphs.appearance, page: AppearancePage()),
-  (id: 'about', glyph: AppGlyphs.info, page: AboutPage()),
+  (id: 'home', title: 'nav.home', glyph: AppGlyphs.dashboard, page: HomePage()),
+  (
+    id: 'history',
+    title: 'nav.history',
+    glyph: AppGlyphs.clock,
+    page: HistoryPage(),
+  ),
+  (
+    id: 'speech',
+    title: 'nav.voiceEngine',
+    glyph: AppGlyphs.mic,
+    page: SpeechPage(),
+  ),
+  (
+    id: 'hotwords',
+    title: 'nav.hotwords',
+    glyph: AppGlyphs.book,
+    page: HotwordsPage(),
+  ),
+  (
+    id: 'cleanup',
+    title: 'nav.aiInstructions',
+    glyph: AppGlyphs.sparkle,
+    page: CleanupPage(),
+  ),
+  (
+    id: 'providers',
+    title: 'nav.aiService',
+    glyph: AppGlyphs.bolt,
+    page: ProvidersPage(),
+  ),
+  (
+    id: 'general',
+    title: 'settingsNav.general',
+    glyph: AppGlyphs.settings,
+    page: GeneralPage(),
+  ),
+  (
+    id: 'appearance',
+    title: 'settingsNav.appearance',
+    glyph: AppGlyphs.appearance,
+    page: AppearancePage(),
+  ),
+  (
+    id: 'backup',
+    title: 'backup.title',
+    glyph: AppGlyphs.backupRestore,
+    page: BackupPage(),
+  ),
+  (
+    id: 'usage',
+    title: 'settingsNav.personalization',
+    glyph: AppGlyphs.chart,
+    page: UsagePage(),
+  ),
+  (
+    id: 'diagnostics',
+    title: 'settingsNav.diagnostics',
+    glyph: AppGlyphs.logs,
+    page: DiagnosticsPage(),
+  ),
+  (id: 'about', title: 'nav.about', glyph: AppGlyphs.info, page: AboutPage()),
 ];
-
-String _titleOf(Desktop desktop, String page) => desktop.l(switch (page) {
-  'home' => 'nav.home',
-  'general' => 'nav.settings',
-  'appearance' => 'appearance.title',
-  _ => 'nav.about',
-});
 
 class OffhandApp extends StatelessWidget {
   const OffhandApp({super.key, required this.desktop});
@@ -99,15 +158,14 @@ class _ShellState extends State<Shell> {
   late Desktop _desktop;
   ThemeMode? _mode;
   bool _expanded = true;
-  int _page = 0;
+
+  /// Pages load what they show when first opened, and then keep their place.
+  final _opened = {'home'};
 
   @override
   void initState() {
     super.initState();
-    _menus = AppWindow.pages.listen((id) {
-      final page = _pages.indexWhere((page) => page.id == id);
-      if (page >= 0) setState(() => _page = page);
-    });
+    _menus = AppWindow.pages.listen((id) => _desktop.page.value = id);
     unawaited(AppWindow.connect());
     // Permissions change in System Settings while this window is behind it.
     _lifecycle = AppLifecycleListener(
@@ -142,7 +200,18 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
+    return ValueListenableBuilder(
+      valueListenable: desktop.page,
+      builder: (context, page, _) {
+        _opened.add(page);
+        return _build(context, desktop, page);
+      },
+    );
+  }
+
+  Widget _build(BuildContext context, Desktop desktop, String current) {
     final colors = context.colorScheme;
+    final selected = _pages.indexWhere((page) => page.id == current);
     return Row(
       children: [
         // Half-transparent, so the system's blurred material shows through.
@@ -154,14 +223,14 @@ class _ShellState extends State<Shell> {
               for (final page in _pages)
                 SidebarDestination(
                   glyph: page.glyph,
-                  label: _titleOf(desktop, page.id),
+                  label: desktop.l(page.title),
                 ),
             ],
-            selectedIndex: _page,
+            selectedIndex: selected,
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
             windowControls: const Size(78, 28),
-            onSelected: (page) => setState(() => _page = page),
+            onSelected: (index) => desktop.page.value = _pages[index].id,
           ),
         ),
         Expanded(
@@ -171,21 +240,23 @@ class _ShellState extends State<Shell> {
               listenable: _scrolled,
               loading: const _Never(),
               builder: (_) => AppBar(
-                title: Text(_titleOf(desktop, _pages[_page].id)),
+                title: Text(desktop.l(_pages[selected].title)),
                 actions: [_CleanupToggle(desktop: desktop)],
               ),
             ),
             body: desktop.ready
                 ? IndexedStack(
-                    index: _page,
+                    index: selected,
                     children: [
-                      for (final (index, page) in _pages.indexed)
+                      for (final page in _pages)
                         // A hidden page must not animate or hold the focus.
                         TickerMode(
-                          enabled: index == _page,
+                          enabled: page.id == current,
                           child: ExcludeFocus(
-                            excluding: index != _page,
-                            child: page.page,
+                            excluding: page.id != current,
+                            child: _opened.contains(page.id)
+                                ? page.page
+                                : const SizedBox.shrink(),
                           ),
                         ),
                     ],
