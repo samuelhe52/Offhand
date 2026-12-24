@@ -87,10 +87,7 @@ impl App {
             key_error: Mutex::default(),
             settings_lock: Mutex::default(),
             tx: tx.clone(),
-            view: Mutex::new(View {
-                phase: "idle",
-                ..View::default()
-            }),
+            view: Mutex::default(),
             busy: AtomicBool::new(false),
             maintenance: Arc::default(),
             transfers,

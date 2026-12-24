@@ -321,10 +321,10 @@ void main() {
     await _press(tester, 'Keep this input: Podcast Microphone');
     expect(ready(), isTrue);
 
-    core.send('session', {'phase': 'recording', 'turn': 1});
+    core.send('session', {'busy': true, 'turn': 1});
     await settle(tester);
     expect(ready(), isFalse, reason: 'a recording is running');
-    core.send('session', {'phase': 'idle', 'turn': 1});
+    core.send('session', {'busy': false, 'turn': 1});
     await settle(tester);
 
     await tester.tap(button);

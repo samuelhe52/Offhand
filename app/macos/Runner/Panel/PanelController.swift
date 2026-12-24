@@ -9,12 +9,23 @@ struct PanelState: Decodable, Equatable {
         var progress = "#ffffff"
     }
 
+    /// What to show. The core sorts every phase into one of these.
+    enum Kind: String, Decodable {
+        case hidden, preparing, recording, working, notice, warning, failure, result
+    }
+
+    var kind = Kind.hidden
+    /// Only for choosing the words.
     var phase = "idle"
     var turn: UInt64 = 0
     var action = ""
     var elapsedMs = 0
+    /// Until a recording stops by itself.
+    var secondsLeft = 0
     var level = 0.0
     var cleanup: Bool?
+    /// The AI is at work, not only the speech engine.
+    var thinking = false
     var detail = ""
     var text = ""
     var caption = ""
@@ -23,12 +34,7 @@ struct PanelState: Decodable, Equatable {
     var showTime = true
     var palette = Palette()
 
-    /// The panel leaves before the text is typed, so that it cannot cover the
-    /// field or catch the paste.
-    var isHidden: Bool { ["idle", "", "inserting"].contains(phase) }
-    var isFailure: Bool { ["error", "timeout"].contains(phase) }
-    var isCard: Bool { isFailure || ["answer", "paste", "translation_error"].contains(phase) }
-    var isWorking: Bool { ["processing", "grace"].contains(phase) }
+    var isCard: Bool { kind == .failure || kind == .result }
 }
 
 @MainActor @Observable
@@ -44,7 +50,7 @@ final class PanelModel {
     func apply(_ next: PanelState) {
         if next.turn != state.turn { recorded = false }
         if next.turn != state.turn || next.phase != state.phase { issue = "" }
-        if next.phase == "recording", next.elapsedMs != state.elapsedMs || !recorded {
+        if next.kind == .recording, next.elapsedMs != state.elapsedMs || !recorded {
             let peak = tanh(next.level * 1.7)
             samples = recorded ? samples.dropFirst() + [peak] : Array(repeating: peak, count: samples.count)
             recorded = true
@@ -124,7 +130,7 @@ final class PanelController {
         let visible = window.isVisible, turn = model.state.turn, card = model.state.isCard
         guard state.turn >= turn else { return }
         model.apply(state)
-        if state.isHidden {
+        if state.kind == .hidden {
             window.orderOut(nil)
         } else if !visible || state.turn != turn || state.isCard != card {
             // On the display in use now, which may not be where the turn began.

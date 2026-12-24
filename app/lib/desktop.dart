@@ -150,13 +150,7 @@ class Desktop extends ChangeNotifier {
 
   void _session(Json view) {
     session.value = view;
-    final next = const {
-      'preparing',
-      'recording',
-      'processing',
-      'grace',
-      'inserting',
-    }.contains(view['phase']);
+    final next = view['busy'] == true;
     if (next != busy) {
       busy = next;
       notifyListeners();

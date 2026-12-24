@@ -15,7 +15,7 @@ struct Pill: View {
     @State private var width: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var cleaning: Bool { state.phase == "recording" && state.cleanup == true }
+    private var cleaning: Bool { state.kind == .recording && state.cleanup == true }
     private var progress: Color { Color(hex: state.palette.progress) }
 
     var body: some View {
@@ -31,7 +31,7 @@ struct Pill: View {
                         withAnimation(Self.morph) { width = natural }
                     }
                 }
-            if state.isWorking, recorded, !reduceMotion {
+            if state.kind == .working, recorded, !reduceMotion {
                 FoldingBars(colors: bars, samples: samples).transition(Self.cut)
             }
         }
@@ -58,10 +58,10 @@ struct Pill: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch state.phase {
-        case "preparing":
+        switch state.kind {
+        case .preparing:
             Waiting().transition(Self.cut)
-        case "recording":
+        case .recording:
             HStack(spacing: 6) {
                 Bars(colors: bars, samples: samples)
                 if state.showTime {
@@ -74,10 +74,10 @@ struct Pill: View {
             }
             .modifier(Reveal())
             .transition(Self.cut)
-        case "processing", "grace":
+        case .working:
             HStack(spacing: 4) {
                 Track(color: progress, estimate: estimate).padding(.trailing, 4)
-                if sparkle { Glint() }
+                if state.thinking { Glint() }
                 Text(label).contentTransition(.opacity)
             }
             .font(.system(size: 12))
@@ -93,8 +93,7 @@ struct Pill: View {
         }
     }
 
-    /// A recording stops by itself after five minutes.
-    private var left: Int { max(0, 300 - state.elapsedMs / 1000) }
+    private var left: Int { state.secondsLeft }
 
     /// The countdown is wider than the timer, so it takes the place of some bars.
     private var bars: [String] {
@@ -102,9 +101,7 @@ struct Pill: View {
         return state.showTime && left <= 60 ? Array(all.prefix(all.count * 2 / 3)) : all
     }
 
-    private var sparkle: Bool { state.phase == "processing" && (state.detail == "ai" || state.action != "dictate") }
-
-    private var warning: Bool { ["muted", "interrupted"].contains(state.phase) }
+    private var warning: Bool { state.kind == .warning }
 
     private var label: String {
         switch state.phase {

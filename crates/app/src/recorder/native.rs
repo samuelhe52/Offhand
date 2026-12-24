@@ -1,5 +1,5 @@
 use super::{Feedback, History, Host, Message, Turn, Update};
-use crate::{preferences::Preferences, App, View};
+use crate::{preferences::Preferences, store::MAX_SECONDS, view::Phase, App, View};
 use serde_json::Value;
 use std::sync::{
     atomic::Ordering,
@@ -61,17 +61,12 @@ impl Host for Desktop {
         let phase = self.view.phase;
         if phase != previous {
             if let Some(listener) = self.app.keys.lock().unwrap().as_ref() {
-                listener.set_cleanup_enabled(phase == "recording" && self.view.cleanup.is_some());
-                listener.set_cancel_enabled(phase != "idle");
-                listener.set_copy_enabled(phase == "paste");
+                listener
+                    .set_cleanup_enabled(phase == Phase::Recording && self.view.cleanup.is_some());
+                listener.set_cancel_enabled(phase != Phase::Idle);
+                listener.set_copy_enabled(phase == Phase::Paste);
             }
-            self.app.busy.store(
-                matches!(
-                    phase,
-                    "preparing" | "recording" | "processing" | "grace" | "inserting"
-                ),
-                Ordering::Release,
-            );
+            self.app.busy.store(phase.busy(), Ordering::Release);
         }
         *self.app.view.lock().unwrap() = self.view.clone();
         self.app.shell.present(&self.view);
@@ -110,9 +105,9 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 view.remaining = 0;
                 view.level = 0.;
                 view.elapsed_ms = 0;
-                "idle"
+                Phase::Idle
             }
-            Update::Preparing => "preparing",
+            Update::Preparing => Phase::Preparing,
             Update::Recording {
                 elapsed_ms,
                 level,
@@ -120,41 +115,42 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
             } => {
                 view.cleanup = cleanup;
                 view.elapsed_ms = elapsed_ms;
+                view.seconds_left = u64::from(MAX_SECONDS).saturating_sub(elapsed_ms / 1000);
                 view.level = level;
-                "recording"
+                Phase::Recording
             }
             Update::Caption(text) => {
                 view.caption = text;
                 // While recording the next meter tick will publish the caption.
-                return view.phase == "processing";
+                return view.phase == Phase::Processing;
             }
             Update::Processing => {
                 view.remaining = 0;
-                "processing"
+                Phase::Processing
             }
             Update::Writing => {
                 view.detail = "ai".into();
-                "processing"
+                Phase::Processing
             }
             Update::Grace(remaining) => {
                 view.remaining = remaining;
-                "grace"
+                Phase::Grace
             }
-            Update::Inserting => "inserting",
+            Update::Inserting => Phase::Inserting,
             Update::CopyFailed(detail) => {
                 view.detail = detail;
-                "paste"
+                Phase::Paste
             }
             Update::Feedback(feedback) => {
                 let (phase, text, detail) = match feedback {
-                    Feedback::Interrupted => ("interrupted", String::new(), String::new()),
-                    Feedback::Muted => ("muted", String::new(), String::new()),
-                    Feedback::Timeout => ("timeout", String::new(), String::new()),
-                    Feedback::Empty => ("empty", String::new(), String::new()),
-                    Feedback::Error(detail) => ("error", String::new(), detail),
-                    Feedback::Paste { text, detail } => ("paste", text, detail),
+                    Feedback::Interrupted => (Phase::Interrupted, String::new(), String::new()),
+                    Feedback::Muted => (Phase::Muted, String::new(), String::new()),
+                    Feedback::Timeout => (Phase::Timeout, String::new(), String::new()),
+                    Feedback::Empty => (Phase::Empty, String::new(), String::new()),
+                    Feedback::Error(detail) => (Phase::Error, String::new(), detail),
+                    Feedback::Paste { text, detail } => (Phase::Paste, text, detail),
                     Feedback::TranslationError { text, detail } => {
-                        ("translation_error", text, detail)
+                        (Phase::TranslationError, text, detail)
                     }
                     Feedback::Answer {
                         text,
@@ -162,7 +158,7 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                         sources,
                     } => {
                         view.sources = sources;
-                        ("answer", text, question)
+                        (Phase::Answer, text, question)
                     }
                 };
                 view.text = text;
@@ -170,9 +166,11 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 phase
             }
         };
-    if view.phase != "recording" {
+    if view.phase != Phase::Recording {
         view.cleanup = None;
     }
+    view.thinking =
+        view.phase == Phase::Processing && (view.detail == "ai" || view.action != "dictate");
     true
 }
 
@@ -199,7 +197,39 @@ mod tests {
         assert_eq!(view.cleanup, None);
         assert!(apply(&mut view, Update::Caption("complete".into())));
         assert_eq!(view.caption, "complete");
-        assert_eq!(view.phase, "processing");
+        assert_eq!(view.phase, Phase::Processing);
+    }
+
+    #[test]
+    fn a_recording_says_when_it_will_stop() {
+        let mut view = View::default();
+        for (elapsed_ms, left) in [(0, 300), (299_900, 1), (301_000, 0)] {
+            let update = Update::Recording {
+                elapsed_ms,
+                level: 0.,
+                cleanup: None,
+            };
+            apply(&mut view, update);
+            assert_eq!(view.seconds_left, left);
+        }
+    }
+
+    #[test]
+    fn the_ai_is_at_work_only_once_there_is_something_for_it() {
+        let mut view = View {
+            action: "dictate",
+            ..View::default()
+        };
+        apply(&mut view, Update::Processing);
+        assert!(!view.thinking);
+        apply(&mut view, Update::Writing);
+        assert!(view.thinking);
+        apply(&mut view, Update::Inserting);
+        assert!(!view.thinking);
+        view.action = "ask";
+        view.detail.clear();
+        apply(&mut view, Update::Processing);
+        assert!(view.thinking);
     }
 
     #[test]
