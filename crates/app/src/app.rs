@@ -1,7 +1,8 @@
 //! The running app: its profile, shortcuts, recorder and settings.
 use crate::{
     adopt, backup, credentials, models, models::Models, preferences::Preferences, recorder,
-    recorder::Message, reports, store::message, store::Store, system, webdav, Shell, View,
+    recorder::Message, reports, store::message, store::Store, system, view::Phase, webdav, Shell,
+    View,
 };
 use offhand_keys::{Edge, Event, Listener};
 use serde_json::{json, Map, Value};
@@ -26,6 +27,8 @@ pub struct State {
     pub(crate) settings_lock: Mutex<()>,
     tx: mpsc::Sender<Message>,
     pub(crate) view: Mutex<View>,
+    /// What the person selected in the result on screen.
+    pub(crate) selected: Mutex<String>,
     pub(crate) busy: AtomicBool,
     pub(crate) maintenance: Arc<tokio::sync::RwLock<()>>,
     pub(crate) transfers: backup::Transfers,
@@ -68,33 +71,14 @@ impl App {
             }
         }
         store.expire(prefs.audio_retention_days)?;
-        let engine = offhand_speech::Engine::new();
-        engine.set_idle(prefs.idle);
         let root: Option<PathBuf> = store.get("model_root")?;
         let models = Models::new(
             root.filter(|dir| dir.is_dir())
                 .unwrap_or_else(|| dir.join("models")),
         )?;
-        let transfers = backup::Transfers::open(&dir, &store)?;
         let (tx, rx) = mpsc::channel();
-        let app = App(Arc::new(State {
-            core: Arc::new(Core {
-                store,
-                models,
-                engine,
-            }),
-            keys: Mutex::new(None),
-            key_error: Mutex::default(),
-            settings_lock: Mutex::default(),
-            tx: tx.clone(),
-            view: Mutex::default(),
-            busy: AtomicBool::new(false),
-            maintenance: Arc::default(),
-            transfers,
-            webdav: webdav::Service::default(),
-            dir,
-            shell: Box::new(shell),
-        }));
+        let app = App::at_rest(dir, store, models, shell, tx.clone())?;
+        app.core.engine.set_idle(prefs.idle);
         if offhand_platform::permissions(false) {
             app.connect(&prefs)
         }
@@ -115,6 +99,36 @@ impl App {
             may_hide: !adopted && prefs.onboarding_complete,
             start_hidden: prefs.start_hidden,
         })
+    }
+
+    /// Without shortcuts, a recorder or anything else that runs by itself.
+    fn at_rest(
+        dir: PathBuf,
+        store: Store,
+        models: Models,
+        shell: impl Shell,
+        tx: mpsc::Sender<Message>,
+    ) -> Result<App, String> {
+        let transfers = backup::Transfers::open(&dir, &store)?;
+        Ok(App(Arc::new(State {
+            core: Arc::new(Core {
+                store,
+                models,
+                engine: offhand_speech::Engine::new(),
+            }),
+            keys: Mutex::new(None),
+            key_error: Mutex::default(),
+            settings_lock: Mutex::default(),
+            tx,
+            view: Mutex::default(),
+            selected: Mutex::default(),
+            busy: AtomicBool::new(false),
+            maintenance: Arc::default(),
+            transfers,
+            webdav: webdav::Service::default(),
+            dir,
+            shell: Box::new(shell),
+        })))
     }
 
     /// Ends the current dictation and unloads the speech engine. The process
@@ -316,8 +330,30 @@ impl App {
         }
         let text = snapshot.text.clone();
         drop(snapshot);
+        let selected = self.selected.lock().unwrap().clone();
+        if !selected.is_empty() {
+            // The card stays open, to copy more of it.
+            return self.shell.copy(selected);
+        }
         self.shell.copy(text)?;
         self.tx.send(Message::Copied(turn)).map_err(message)
+    }
+
+    /// Ctrl+C goes to the app in use, which knows nothing of a selection in the
+    /// card. So the card tells the core, also when nothing is selected anymore.
+    pub(crate) fn select_result(&self, turn: u64, text: String) -> Result<(), String> {
+        // Held to the end, so that the next phase takes the key back after this.
+        let view = self.view.lock().unwrap();
+        if view.turn != turn || view.text.is_empty() {
+            return Err("Result no longer available".into());
+        }
+        let before = std::mem::replace(&mut *self.selected.lock().unwrap(), text.clone());
+        if let Some(take) = copy_key(view.phase, &before, &text) {
+            if let Some(listener) = self.keys.lock().unwrap().as_ref() {
+                listener.set_copy_enabled(take);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn health(&self) -> Result<Value, String> {
@@ -367,6 +403,17 @@ impl App {
     }
 }
 
+/// Whether the card takes Ctrl+C from the app in use after its selection changed
+/// from `before` to `now`, or gives it back. `None` leaves it where it is.
+fn copy_key(phase: Phase, before: &str, now: &str) -> Option<bool> {
+    if !now.is_empty() {
+        return Some(true);
+    }
+    // Text that could not be typed has the key without a selection too, but only
+    // in the app where the card opened. A selection may have moved it.
+    (phase != Phase::Paste || !before.is_empty()).then_some(false)
+}
+
 fn stop(tx: &mpsc::Sender<Message>, core: &Core) {
     let (done, rx) = mpsc::channel();
     if tx.send(Message::Exit(done)).is_ok() {
@@ -380,4 +427,78 @@ pub(crate) fn chinese(locale: &str) -> bool {
     locale == "zh-CN"
         || (locale == "system"
             && sys_locale::get_locale().is_some_and(|lang| lang.starts_with("zh")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    struct Clipboard(Arc<Mutex<Vec<String>>>);
+
+    impl Shell for Clipboard {
+        fn copy(&self, text: String) -> Result<(), String> {
+            self.0.lock().unwrap().push(text);
+            Ok(())
+        }
+        fn emit(&self, _: &str, _: Value) {}
+        fn present(&self, _: &View) {}
+        fn open_url(&self, _: &str) -> Result<(), String> {
+            unreachable!()
+        }
+        fn open_path(&self, _: &Path) -> Result<(), String> {
+            unreachable!()
+        }
+        fn reveal(&self, _: &Path) -> Result<(), String> {
+            unreachable!()
+        }
+        fn opens_at_login(&self) -> Result<bool, String> {
+            unreachable!()
+        }
+        fn set_open_at_login(&self, _: bool) -> Result<(), String> {
+            unreachable!()
+        }
+        fn localize(&self, _: bool) {}
+    }
+
+    #[test]
+    fn copying_takes_what_is_selected_in_the_card_or_else_everything() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path().to_owned();
+        let store = Store::open(&dir).unwrap();
+        let models = Models::new(dir.join("models")).unwrap();
+        let copied = Arc::<Mutex<Vec<String>>>::default();
+        let (tx, rx) = mpsc::channel();
+        let app = App::at_rest(dir, store, models, Clipboard(copied.clone()), tx).unwrap();
+        *app.view.lock().unwrap() = View {
+            phase: Phase::Answer,
+            turn: 3,
+            text: "all of it".into(),
+            ..View::default()
+        };
+        let ask = |name: &str, args: Value| {
+            let (send, reply) = mpsc::channel();
+            app.call(name, args, move |result| send.send(result.is_ok()).unwrap());
+            reply.recv().unwrap()
+        };
+
+        assert!(ask("select_result", json!({"turn": 3, "text": "of it"})));
+        assert!(ask("copy_result", json!({"turn": 3})));
+        assert!(rx.try_recv().is_err(), "the card stays, to copy more");
+        assert!(!ask("select_result", json!({"turn": 2, "text": "older"})));
+        assert!(ask("select_result", json!({"turn": 3, "text": ""})));
+        assert!(ask("copy_result", json!({"turn": 3})));
+        assert!(matches!(rx.try_recv(), Ok(Message::Copied(3))));
+        assert_eq!(*copied.lock().unwrap(), ["of it", "all of it"]);
+    }
+
+    #[test]
+    fn ctrl_c_goes_back_to_the_app_in_use_when_a_selection_ends() {
+        for phase in [Phase::Answer, Phase::Paste] {
+            assert_eq!(copy_key(phase, "", "a word"), Some(true));
+            assert_eq!(copy_key(phase, "a word", ""), Some(false));
+        }
+        // A click on the card selects nothing and changes nothing.
+        assert_eq!(copy_key(Phase::Paste, "", ""), None);
+    }
 }

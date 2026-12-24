@@ -44,6 +44,7 @@ typedef struct {
     wchar_t process[260], window[256], control[256]; // executable and class names
     int32_t type, readOnly; // UIA control type or 0; ValuePattern or -1
     bool caret, focusable;
+    bool own; // of this process
 } SIControl;
 bool si_accepts_text(const SIControl *control);
 enum { SI_NOT_SENT, SI_SENT, SI_TIMED_OUT }; // after a timeout, the app may still paste

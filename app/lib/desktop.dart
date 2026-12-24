@@ -55,9 +55,7 @@ class Desktop extends ChangeNotifier {
   /// because most dictations happen while the window is closed.
   String unsaved = '';
 
-  /// What the current dictation is doing: `View` in `crates/app/src/view.rs`. It changes many times a second,
-  /// so it has its own listeners; [busy] tells everyone else.
-  final session = ValueNotifier<Json>(const {});
+  /// A dictation is running.
   bool busy = false;
 
   final _notices = StreamController<Notice>.broadcast();
@@ -149,7 +147,6 @@ class Desktop extends ChangeNotifier {
   }
 
   void _session(Json view) {
-    session.value = view;
     final next = view['busy'] == true;
     if (next != busy) {
       busy = next;
@@ -301,7 +298,6 @@ class Desktop extends ChangeNotifier {
     _retry?.cancel();
     unawaited(_events.cancel());
     unawaited(_notices.close());
-    session.dispose();
     download.dispose();
     page.dispose();
     super.dispose();

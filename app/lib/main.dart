@@ -24,7 +24,6 @@ import 'pages/hotwords.dart';
 import 'pages/providers.dart';
 import 'pages/speech.dart';
 import 'pages/usage.dart';
-import 'result_card.dart';
 import 'ui_strings.dart';
 import 'welcome.dart';
 import 'window.dart';
@@ -94,7 +93,7 @@ class OffhandApp extends StatelessWidget {
             return ViewScope(
               size: size,
               isMobile: size.width < 600,
-              child: ResultCard(child: child!),
+              child: child!,
             );
           },
           home: const Shell(),
@@ -120,6 +119,7 @@ class _ShellState extends State<Shell> {
   late Desktop _desktop;
   ThemeMode? _mode;
   bool _expanded = true;
+  bool _inField = false;
 
   /// Pages load what they show when first opened, and then keep their place.
   final _opened = {AppPage.home};
@@ -132,6 +132,20 @@ class _ShellState extends State<Shell> {
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_desktop.returned()),
     );
+    FocusManager.instance.addListener(_reportField);
+  }
+
+  /// A dictation can only go to a text field here. On Windows the core cannot
+  /// see whether one has the keyboard.
+  void _reportField() {
+    final focus = FocusManager.instance.primaryFocus;
+    final field = focus?.context
+        ?.findAncestorStateOfType<EditableTextState>()
+        ?.widget;
+    final inField = field != null && !field.readOnly;
+    if (!_desktop.health.windows || inField == _inField) return;
+    _inField = inField;
+    unawaited(_desktop.core.call('own_field', {'focused': inField}));
   }
 
   @override
@@ -151,6 +165,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_reportField);
     _lifecycle.dispose();
     unawaited(_menus.cancel());
     unawaited(_notices?.cancel());

@@ -40,6 +40,9 @@ struct PillState {
   std::wstring action;
   std::wstring detail;
   std::wstring caption;
+  // Of a result.
+  std::wstring text;
+  std::vector<std::wstring> sources;
   uint64_t elapsed_ms = 0;
   // Until a recording stops by itself.
   int seconds_left = 0;
@@ -55,7 +58,7 @@ struct PillState {
   uint32_t timer = 0xffffff;
   uint32_t progress = 0xffffff;
 
-  // The main window shows results.
+  // ResultWindow shows results.
   bool Hidden() const { return kind == Kind::kHidden || kind == Kind::kResult; }
   bool Recording() const { return kind == Kind::kRecording; }
   bool Working() const { return kind == Kind::kWorking; }
