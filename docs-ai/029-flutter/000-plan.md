@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | In progress |
+| **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-24 |
 | **Related** | [Settings, overlay and History](../019-desktop/000-plan.md) · [Desktop ownership](../025-desktop-boundary/000-plan.md) · [Standalone app](../028-standalone/000-plan.md) |
 
@@ -53,3 +53,4 @@ Stage 1: every existing test still runs, the core crate does not depend on Tauri
 - Updated 2026-12-24: stage 2, the Mac app, and why it starts from a copy of Offhand's profile — see [003-mac-app.md](003-mac-app.md)
 - Updated 2026-12-24: stage 3, the remaining pages, and where they differ from the Svelte ones — see [004-pages.md](004-pages.md)
 - Updated 2026-12-24: stage 4, the switch, and how the old login item goes away — see [005-switch.md](005-switch.md)
+- Updated 2026-12-24: the Windows app and its recording pill — see [006-windows.md](006-windows.md)
