@@ -1,0 +1,19 @@
+name: Vulkan SDK
+description: Install the SDK that the Windows speech engine is built with
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        # Both values come from https://vulkan.lunarg.com/sdk/files.json
+        VERSION: 1.4.370.0
+        SHA256: 05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102
+      run: |
+        $file = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+        curl.exe -fsSL --retry 3 -o $file "https://sdk.lunarg.com/sdk/download/$env:VERSION/windows/vulkansdk-windows-X64-$env:VERSION.exe"
+        if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $env:SHA256) { throw 'The Vulkan SDK download is not the expected file' }
+        Start-Process $file -Wait -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install'
+        $sdk = "C:\VulkanSDK\$env:VERSION"
+        if (-not (Test-Path "$sdk\Bin\glslc.exe")) { throw 'The Vulkan SDK did not install' }
+        "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+        "$sdk\Bin" >> $env:GITHUB_PATH
