@@ -9,13 +9,13 @@ fn main() {
     }
     let from = env::var("DEP_OFFHAND_SPEECH_RUNTIME_DIR").expect("Missing speech runtime");
     println!("cargo:rerun-if-changed={from}");
-    // OUT_DIR is target/<profile>/build/<package>/out.
+    // OUT_DIR is somewhere in target/<profile>/build. How deep depends on Cargo.
     let out = env::var("OUT_DIR").unwrap();
     let to = Path::new(&out)
         .ancestors()
-        .nth(3)
-        .unwrap()
-        .join("speech-runtime");
+        .find(|folder| folder.ends_with("build"))
+        .expect("Unknown build folder")
+        .with_file_name("speech-runtime");
     // The runtime loads every backend it finds, so none may stay from before.
     let _ = fs::remove_dir_all(&to);
     fs::create_dir_all(&to).unwrap();
