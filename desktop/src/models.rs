@@ -366,14 +366,16 @@ impl Models {
         }
         fs::create_dir_all(dest).map_err(message)?;
         let dest = dest.canonicalize().map_err(message)?;
-        let mut dir = self.dir.lock().unwrap();
-        if dir.canonicalize().ok().as_ref() == Some(&dest) {
+        // Settings lists the models on the main thread, so do not keep the folder
+        // locked while gigabytes are copied. `warming` already keeps out other changes.
+        let old = self.dir.lock().unwrap().clone();
+        if old.canonicalize().ok().as_ref() == Some(&dest) {
             return Ok(dest);
         }
         release();
         let mut staged = Vec::new();
         for w in weights {
-            let from = dir.join(w.file);
+            let from = old.join(w.file);
             for source in [w.partial(&from), from] {
                 if !source.try_exists().map_err(message)? {
                     continue;
@@ -413,7 +415,7 @@ impl Models {
             }
             return Err(e);
         }
-        dir.clone_from(&dest);
+        self.dir.lock().unwrap().clone_from(&dest);
         *self.verified.lock().unwrap() = None;
         for (source, _) in moved {
             let _ = fs::remove_file(source);
@@ -821,6 +823,7 @@ mod tests {
                 &new,
                 || released = true,
                 |dir| {
+                    assert!(models.dir.try_lock().is_ok(), "Settings would freeze");
                     for folder in [&old, dir] {
                         assert_eq!(fs::read(folder.join(&full)).unwrap(), b"abc");
                         assert_eq!(fs::read(folder.join(&part)).unwrap(), b"unfinished");
