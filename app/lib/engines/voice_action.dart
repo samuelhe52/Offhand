@@ -2,165 +2,78 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../core.dart';
+import '../customize/prompt_row.dart';
+import '../customize/prompts.dart';
 import '../desktop.dart';
-import '../fields.dart';
-import '../glyphs.dart';
+import '../forms.dart';
 import '../rows.dart';
-import 'forms.dart';
+import '../shell/page.dart';
+import '../shortcut_row.dart';
 import 'languages.dart';
+import 'service_row.dart';
 import 'services.dart';
 
-/// The service chosen for `translate` or `ask`, if it still exists.
-Json? _chosen(Desktop desktop, String action) => desktop
-    .services(ServiceKind.ai)
-    .where((row) => row['id'] == desktop.prefs.text('$action.aiProfileId'))
-    .firstOrNull;
+/// What Voice translate or Ask anything does, and with which keys.
+class VoiceActionPage extends StatelessWidget {
+  const VoiceActionPage(this.page, {super.key});
 
-String _usualService(Desktop desktop, String action) => desktop.l(
-  action == 'ask'
-      ? 'voiceActions.model.askAuto'
-      : 'voiceActions.model.followCurrent',
-);
-
-String _target(Desktop desktop) =>
-    desktop.prefs.text('translate.targetLanguage');
-
-/// What Voice translate and Ask anything do, in a line under their shortcut.
-class VoiceActionRow extends StatelessWidget {
-  const VoiceActionRow(this.action, {super.key});
-
-  /// `translate` or `ask`.
-  final String action;
-
-  @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final service = _chosen(desktop, action);
-    return SettingRow(
-      glyph: AppGlyphs.sliders,
-      title: desktop.l('voiceActions.details'),
-      subtitle: [
-        if (action == 'translate') languageName(desktop, _target(desktop)),
-        service == null
-            ? _usualService(desktop, action)
-            : desktop.nameOf(ServiceKind.ai, service),
-      ].join(' · '),
-      trailing: const GlyphIcon(Glyphs.chevronForward),
-      onTap: () => showFormSheet<void>(
-        context: context,
-        builder: (_) => _VoiceAction(action),
-      ),
-    );
-  }
-}
-
-class _VoiceAction extends StatelessWidget {
-  const _VoiceAction(this.action);
-
-  final String action;
-
-  @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final Desktop(:l, :prefs) = desktop;
-    final ask = action == 'ask';
-    final name = '$action.aiProfileId';
-    final service = _chosen(desktop, action);
-    return FormFrame(
-      title: l('voiceActions.$action.title'),
-      children: [
-        SettingSection(
-          rows: [
-            if (!ask)
-              ChoiceRow(
-                label: l('voiceActions.translate.target'),
-                hint: l('voiceActions.translate.targetDesc'),
-                options: [
-                  for (final code in translationLanguages)
-                    (code, languageLabel(desktop, code)),
-                ],
-                value: _target(desktop),
-                onChanged: (code) =>
-                    desktop.save({'translate.targetLanguage': code}),
-              ),
-            ChoiceRow(
-              label: l('voiceActions.model.label'),
-              hint: l('voiceActions.model.${ask ? 'askDesc' : 'desc'}'),
-              options: [
-                ('', _usualService(desktop, action)),
-                for (final row in desktop.services(ServiceKind.ai))
-                  (row['id']! as String, desktop.nameOf(ServiceKind.ai, row)),
-              ],
-              value: service?['id'] as String? ?? '',
-              onChanged: (id) => desktop.save({name: id}),
-            ),
-            if (service == null && prefs.text(name).isNotEmpty)
-              WarningRow(
-                l('voiceActions.model.missing'),
-                onDismiss: () => desktop.save({name: ''}),
-              ),
-            if (ask)
-              PrefToggle(
-                'ask.useSelection',
-                title: l('voiceActions.ask.useSelection'),
-                subtitle: l('voiceActions.ask.useSelectionDesc'),
-              ),
-          ],
-        ),
-        if (ask) const _WebSearch(),
-        _Prompt(action),
-      ],
-    );
-  }
-}
-
-/// The instructions for the AI. The built-in ones are saved as nothing, so
-/// that they follow the app.
-class _Prompt extends StatelessWidget {
-  const _Prompt(this.action);
-
-  final String action;
+  /// [AppPage.translate] or [AppPage.ask].
+  final AppPage page;
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :prefs, :library) = desktop;
-    final name = '$action.prompt';
-    final language = prefs.text('ai.builtinPromptLanguage') == 'en'
-        ? 'en'
-        : 'zh-CN';
-    final builtin = (library[action]! as Json)[language]! as String;
-    final saved = prefs.text(name);
-    return SettingSection(
-      title: l('voiceActions.prompt.label'),
-      footer: l('voiceActions.$action.promptHint', {
-        'placeholder': '{{language}}',
-      }),
-      rows: [
-        DecorationListItem(
-          title: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: SavedField(
-              value: saved.isEmpty ? builtin : saved,
-              lines: 10,
-              onSave: (text) {
-                final usual =
-                    text.trim().isEmpty || text.trim() == builtin.trim();
-                return desktop.save({name: usual ? '' : text});
-              },
+    final ask = page == AppPage.ask;
+    final action = page.name;
+    return AppPageView(
+      page,
+      sections: [
+        SettingSection(
+          rows: [
+            ShortcutRow(
+              name: ask ? 'shortcutAsk' : 'shortcutTranslate',
+              title: l('settings.shortcuts.one'),
             ),
-          ),
+            if (!ask)
+              OptionsRow(
+                title: l('voiceActions.translate.target'),
+                options: [
+                  for (final code in translationLanguages)
+                    (code, languageLabel(desktop, code)),
+                ],
+                value: prefs.text('translate.targetLanguage'),
+                onChanged: (code) =>
+                    desktop.save({'translate.targetLanguage': code}),
+              ),
+            if (ask)
+              PrefToggle(
+                'ask.useSelection',
+                title: l('voiceActions.ask.useSelection'),
+              ),
+            ServiceRow(
+              '$action.aiProfileId',
+              title: l('voiceActions.model.label'),
+              usual: ask ? l('voiceActions.model.askAuto') : null,
+            ),
+            PromptRow(
+              name: '$action.prompt',
+              title: l('voiceActions.prompt.label'),
+              ours:
+                  (library[action]! as Json)[promptLanguage(prefs)]! as String,
+              note: ask
+                  ? null
+                  : l('voiceActions.translate.promptHint', {
+                      'placeholder': '{{language}}',
+                    }),
+            ),
+          ],
         ),
-        if (saved.isNotEmpty)
-          SettingRow(
-            glyph: AppGlyphs.backupRestore,
-            title: l('promptPreset.restoreDefault'),
-            onTap: () => desktop.save({name: ''}),
-          ),
+        if (ask) const _WebSearch(key: ValueKey('search')),
       ],
     );
   }
@@ -168,7 +81,7 @@ class _Prompt extends StatelessWidget {
 
 /// Whether Ask anything searches the web, and with which key.
 class _WebSearch extends StatefulWidget {
-  const _WebSearch();
+  const _WebSearch({super.key});
 
   @override
   State<_WebSearch> createState() => _WebSearchState();
@@ -288,14 +201,18 @@ class _WebSearchState extends State<_WebSearch> {
       _ when preview.flag('builtin') => 'Builtin',
       _ => hasKey ? 'AutoExternal' : 'None',
     };
-    final text = l('voiceActions.search.preview$outcome', {
-      'model': preview.text('model'),
-    });
+    final needsKey = const {'None', 'NeedKey'}.contains(outcome);
     return SettingSection(
-      footer: l('voiceActions.search.help'),
+      title: l('voiceActions.search.label'),
       rows: [
-        ChoiceRow<String>(
-          label: l('voiceActions.search.label'),
+        OptionsRow<String>(
+          title: l('voiceActions.search.how'),
+          problem: needsKey,
+          subtitle: _preview == null || outcome == 'Off'
+              ? null
+              : l('voiceActions.search.preview$outcome', {
+                  'model': preview.text('model'),
+                }),
           options: [
             for (final id in const ['auto', 'external', 'off'])
               (id, l('voiceActions.search.$id')),
@@ -306,40 +223,45 @@ class _WebSearchState extends State<_WebSearch> {
             _desktop.save({'ask.searchMode': id});
           },
         ),
-        if (_preview != null)
-          const {'None', 'NeedKey'}.contains(outcome)
-              ? WarningRow(text)
-              : ExplanationRow(text),
-        if (mode != 'off') ...[
+        if (_preview != null && !const {'Off', 'Builtin'}.contains(outcome))
           FieldRow(
+            key: const ValueKey('key'),
             label: l('voiceActions.search.keyLabel'),
-            hint: l('voiceActions.search.keyHint'),
+            note: _failed ? '' : _result,
+            warnings: [if (_failed) _result],
             links: [
-              LinkButton(
-                l('voiceActions.search.keyLink'),
-                'https://platform.deepseek.com/api_keys',
-              ),
+              if (!hasKey)
+                LinkButton(
+                  l('voiceActions.search.keyLink'),
+                  'https://platform.deepseek.com/api_keys',
+                ),
             ],
-            field: SecretField(
-              controller: _key,
-              focusNode: _focus,
-              hint: l('voiceActions.search.keyPlaceholder'),
-              onClear: saved ? () => _save('') : null,
-              onChanged: (_) => setState(_forget),
+            field: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: SecretField(
+                    controller: _key,
+                    focusNode: _focus,
+                    hint: preview.flag('reuseKey') && !saved
+                        ? l('voiceActions.search.keyReused')
+                        : 'sk-…',
+                    onClear: saved ? () => _save('') : null,
+                    onChanged: (_) => setState(_forget),
+                  ),
+                ),
+                TextButton(
+                  // A new button when it turns off, because a press may not
+                  // turn off its own.
+                  key: ValueKey(_testing || !hasKey),
+                  onPressed: _testing || !hasKey ? null : _test,
+                  child: _testing
+                      ? const ActivityIndicator(size: 16)
+                      : Text(l('common.test')),
+                ),
+              ],
             ),
           ),
-          SettingRow(
-            glyph: AppGlyphs.sync,
-            title: l(
-              _testing
-                  ? 'voiceActions.search.testing'
-                  : 'voiceActions.search.test',
-            ),
-            onTap: _testing ? null : _test,
-          ),
-          if (_result.isNotEmpty)
-            _failed ? WarningRow(_result) : ExplanationRow(_result),
-        ],
       ],
     );
   }

@@ -62,7 +62,20 @@ class _LogSectionState extends State<LogSection> {
         .copyWith(fontFamily: 'Menlo', color: colors.onSurfaceVariant);
     return SettingSection(
       title: l('diagnostics.runtimeLog'),
-      footer: l('diagnostics.recentLog'),
+      actions: [
+        IconButtonData(
+          glyph: AppGlyphs.sync,
+          tooltip: l('diagnostics.refreshLog'),
+          onPressed: widget.onRefresh,
+        ),
+        IconButtonData(
+          glyph: AppGlyphs.folder,
+          tooltip: l('diagnostics.openLogFolder'),
+          onPressed: () => unawaited(
+            desktop.core.call('open_log_folder').catchError(desktop.error),
+          ),
+        ),
+      ],
       rows: [
         DecorationListItem(
           title: Column(
@@ -133,18 +146,6 @@ class _LogSectionState extends State<LogSection> {
                   ),
                 ),
             ],
-          ),
-        ),
-        SettingRow(
-          glyph: AppGlyphs.sync,
-          title: l('diagnostics.refreshLog'),
-          onTap: widget.loading ? null : widget.onRefresh,
-        ),
-        SettingRow(
-          glyph: AppGlyphs.openExternal,
-          title: l('diagnostics.openLogFolder'),
-          onTap: () => unawaited(
-            desktop.core.call('open_log_folder').catchError(desktop.error),
           ),
         ),
       ],

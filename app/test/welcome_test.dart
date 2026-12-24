@@ -25,9 +25,9 @@ void main() {
           ),
           size: size,
         );
-        for (var step = 0; step < 6; step++) {
+        for (var step = 0; step < 4; step++) {
           await shoot(tester, 'welcome-$theme-${chinese ? 'zh' : 'en'}-$step');
-          if (step < 5) await tap(tester, find.text(chinese ? '下一步' : 'Next'));
+          if (step < 3) await tap(tester, find.text(chinese ? '下一步' : 'Next'));
         }
         expect(
           find.text(chinese ? '开始使用 Offhand' : 'Start using Offhand'),
@@ -50,7 +50,7 @@ void main() {
     Future<FakeCore> open(WidgetTester tester) async {
       final core = FakeCore(prefs: _new);
       await openApp(tester, core);
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 2; i++) {
         await tap(tester, find.text('Next'));
       }
       expect(core.argsOf('shortcut_edit').last, {'paused': true});
@@ -72,7 +72,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
       await tester.pump();
       expect(core.argsOf('configure'), isEmpty);
-      expect(find.textContaining('are needed for typing'), findsOneWidget);
+      expect(find.textContaining('is needed for typing'), findsOneWidget);
       // Space would press a focused button if the check did not take it first.
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();

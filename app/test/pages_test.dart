@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/app_page.dart';
 import 'package:offhand/look.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -9,10 +12,7 @@ import 'fake_core.dart';
 
 void main() {
   // Text that does not fit fails a test by itself.
-  for (final (chinese, titles) in [
-    (false, ['Home', 'Settings', 'Appearance', 'About']),
-    (true, ['首页', '设置', '外观', '关于']),
-  ]) {
+  for (final chinese in [false, true]) {
     for (final (theme, size) in [
       ('light', const Size(1120, 768)),
       ('dark', const Size(800, 600)),
@@ -21,20 +21,26 @@ void main() {
       testApp('every page fits: $name', (tester) async {
         await openApp(
           tester,
-          FakeCore(
+          filled(
             inChinese: chinese,
             prefs: {'theme': theme, 'overlayWaveTheme': 'custom'},
           ),
           size: size,
         );
-        for (final (index, title) in titles.indexed) {
-          await openPage(tester, title);
-          await shoot(tester, '$name-$index');
-          final list = find.byType(Scrollable).hitTestable().last;
-          for (var part = 1; part < 5; part++) {
-            await tester.drag(list, const Offset(0, -500));
-            await tester.pump(const Duration(seconds: 1));
-            await shoot(tester, '$name-$index-$part');
+        for (final page in AppPage.values) {
+          await openPage(tester, page);
+          await shoot(tester, '$name-${page.name}');
+          final position = tester.state<ScrollableState>(list).position;
+          for (
+            var part = 1;
+            position.pixels < position.maxScrollExtent;
+            part++
+          ) {
+            position.jumpTo(
+              math.min(position.pixels + 500, position.maxScrollExtent),
+            );
+            await settle(tester);
+            await shoot(tester, '$name-${page.name}-$part');
           }
         }
       });
@@ -44,9 +50,11 @@ void main() {
   testApp('a click anywhere on a row changes the setting', (tester) async {
     final core = FakeCore();
     await openApp(tester, core);
-    await openPage(tester, 'Settings');
-    await tester.tap(find.text('Start in the background'));
-    await tester.pump(const Duration(seconds: 1));
+    await openPage(tester, AppPage.general);
+    await tap(
+      tester,
+      await reach(tester, find.text('Start in the background')),
+    );
     expect(core.argsOf('configure').single, {
       'patch': {'startHidden': true},
     });
@@ -65,7 +73,7 @@ void main() {
 
   testApp('Home names the app that answers the same shortcut', (tester) async {
     await openApp(tester, FakeCore(health: {'previousApp': 'SayIt Local'}));
-    expect(find.textContaining('SayIt Local is still open'), findsOneWidget);
+    expect(find.textContaining('Quit SayIt Local.'), findsOneWidget);
   });
 
   testApp('settings that do not load leave a reason and another try', (
@@ -92,9 +100,9 @@ void main() {
   testApp('a refused setting keeps its old value and says why', (tester) async {
     final core = FakeCore();
     final desktop = await openApp(tester, core);
-    await openPage(tester, 'Settings');
+    await openPage(tester, AppPage.general);
     core.failures['configure'] = 'macOS did not change the login item';
-    await tester.tap(find.text('Open at login'));
+    await tester.tap(await reach(tester, find.text('Open at login')));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('macOS did not change the login item'), findsOneWidget);
     expect(desktop.prefs.flag('launchAtLogin'), isFalse);
@@ -107,14 +115,13 @@ void main() {
     final core = FakeCore(
       health: {'permission': false, 'microphone': 'not_determined'},
     );
-    await openApp(tester, core);
-    expect(find.text('Offhand needs your permission first'), findsOneWidget);
+    final desktop = await openApp(tester, core);
+    expect(find.text('Offhand needs your permission'), findsOneWidget);
     await shoot(tester, 'blocked');
     core.health.addAll({'permission': true, 'microphone': 'authorized'});
-    await tester.tap(find.text('Allow microphone'));
-    await tester.pump(const Duration(seconds: 1));
+    await tap(tester, find.text(desktop.l('permissions.allowMicrophone')));
     expect(core.argsOf('grant').single, {'kind': 'microphone'});
-    expect(find.text('Offhand needs your permission first'), findsNothing);
+    expect(find.text('Offhand needs your permission'), findsNothing);
   });
 
   testApp('coming back shows what changed in System Settings', (tester) async {
@@ -142,21 +149,15 @@ void main() {
     Future<FakeCore> begin(WidgetTester tester, String shown) async {
       final core = FakeCore();
       await openApp(tester, core);
-      await openPage(tester, 'Settings');
-      await tester.scrollUntilVisible(
-        find.text(shown),
-        200,
-        scrollable: find.byType(Scrollable).hitTestable().last,
-      );
-      await tester.pump(const Duration(seconds: 1));
-      await tester.tap(find.text(shown));
+      await openPage(tester, AppPage.general);
+      await tester.tap(await reach(tester, find.text(shown)));
       await tester.pump(const Duration(milliseconds: 100));
       expect(core.argsOf('shortcut_edit').single, {'paused': true});
       return core;
     }
 
     testApp('keeps the side of each modifier', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       for (final key in [
         LogicalKeyboardKey.controlLeft,
         LogicalKeyboardKey.altRight,
@@ -175,7 +176,7 @@ void main() {
     });
 
     testApp('Escape leaves the old one', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -185,21 +186,66 @@ void main() {
     });
 
     testApp('refuses what every app needs, and says why', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
       await tester.pump(const Duration(milliseconds: 500));
       expect(core.argsOf('configure'), isEmpty);
-      expect(find.textContaining('Add a second modifier'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 10));
+      expect(find.textContaining('second modifier'), findsOneWidget);
+      // It keeps listening for a better one.
+      await tester.sendKeyEvent(LogicalKeyboardKey.f6);
+      await tester.pump();
+      expect(core.argsOf('configure').single, {
+        'patch': {'shortcutHandsFree': 'F6'},
+      });
+    });
+
+    testApp('one that something else has is taken over only when asked to', (
+      tester,
+    ) async {
+      final core = await begin(tester, 'Right ⌘');
+      core.prefs['shortcutToggleAi'] = 'F7';
+      core.send('preferences-changed', null);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyEvent(LogicalKeyboardKey.f7);
+      await settle(tester);
+      expect(find.text('Already used by Switch AI cleanup.'), findsOneWidget);
+      expect(core.argsOf('configure'), isEmpty);
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+      await shoot(tester, 'taken');
+      await tap(tester, find.text('Use it here'));
+      expect(core.argsOf('configure').single, {
+        'patch': {'shortcutHandsFree': 'F7', 'shortcutToggleAi': ''},
+      });
+    });
+
+    testApp('a click on the one that listens ends it', (tester) async {
+      final core = await begin(tester, 'Right ⌘');
+      await tap(tester, find.text('Press keys'));
+      expect(find.text('Press keys'), findsNothing);
+      expect(core.argsOf('shortcut_edit'), [
+        {'paused': true},
+        {'paused': false},
+      ]);
+    });
+
+    testApp('it says so while a dictation is going on', (tester) async {
+      final core = FakeCore();
+      await openApp(tester, core);
+      await openPage(tester, AppPage.general);
+      core.send('session', {'phase': 'recording', 'busy': true, 'turn': 1});
+      await tester.pump();
+      await tap(tester, await reach(tester, find.text('Right ⌘')));
+      expect(find.text('Finish the dictation first.'), findsOneWidget);
+      expect(core.argsOf('shortcut_edit'), isEmpty);
     });
 
     testApp('a click on another shortcut records that one instead', (
       tester,
     ) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       await tester.tap(find.text('Fn 🌐'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.sendKeyEvent(LogicalKeyboardKey.altRight);
@@ -210,8 +256,8 @@ void main() {
     });
 
     testApp('leaving the page gives the shortcuts back', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
-      await openPage(tester, 'Home');
+      final core = await begin(tester, 'Right ⌘');
+      await openPage(tester, AppPage.home);
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
       await tester.sendKeyEvent(LogicalKeyboardKey.f5);
       await tester.pump();
@@ -219,14 +265,14 @@ void main() {
     });
 
     testApp('a menu that changes the page ends it too', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       await fromWindow(tester, 'page', 'about');
       await tester.pump(const Duration(seconds: 1));
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
     });
 
     testApp('Fn that is only there to reach F5 is left out', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       Future<void> fn(bool down) => fromWindow(tester, 'fn', down);
       await fn(true);
       await tester.sendKeyEvent(LogicalKeyboardKey.f5);
@@ -240,7 +286,7 @@ void main() {
     testApp('a launcher that takes the keyboard changes nothing', (
       tester,
     ) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await fromWindow(tester, 'focus', false);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
@@ -250,7 +296,7 @@ void main() {
     });
 
     testApp('leaving the window gives the shortcuts back', (tester) async {
-      final core = await begin(tester, 'Right ⌘ Command');
+      final core = await begin(tester, 'Right ⌘');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
@@ -268,8 +314,7 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Could not save this recording'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close'));
-    await tester.pump();
+    await tap(tester, find.byTooltip('Close'));
     expect(find.text('Could not save this recording'), findsNothing);
   });
 
@@ -277,7 +322,7 @@ void main() {
     // The core sends this color with the old theme.
     final core = FakeCore(prefs: {'theme': 'claude', 'accentColor': Look.warm});
     await openApp(tester, core);
-    await openPage(tester, 'Appearance');
+    await openPage(tester, AppPage.appearance);
     await tester.tap(find.text('Dark'));
     await tester.pump();
     expect(core.argsOf('configure').single, {
@@ -305,14 +350,8 @@ void main() {
         return null;
       },
     );
-    await openPage(tester, 'Appearance');
-    await tester.scrollUntilVisible(
-      find.byTooltip('Choose a color'),
-      200,
-      scrollable: find.byType(Scrollable).hitTestable().last,
-    );
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.byTooltip('Choose a color'));
+    await openPage(tester, AppPage.appearance);
+    await tester.tap(await reach(tester, find.byTooltip('Choose a color')));
     expect(asked, ['#112233']);
     // The field beside it must not save its old text again on losing focus.
     await tester.tap(find.widgetWithText(TextField, '#112233'));
@@ -329,21 +368,16 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump(const Duration(seconds: 1));
     expect(core.argsOf('configure'), hasLength(saves));
-    await openPage(tester, 'Home');
+    await openPage(tester, AppPage.home);
     expect(asked, ['#112233', null]);
   });
 
   testApp('one side of a gradient changes without the other', (tester) async {
     final core = FakeCore(prefs: {'overlayWaveTheme': 'custom'});
     await openApp(tester, core);
-    await openPage(tester, 'Appearance');
+    await openPage(tester, AppPage.appearance);
     final field = find.widgetWithText(TextField, '#f472b6');
-    await tester.scrollUntilVisible(
-      field,
-      200,
-      scrollable: find.byType(Scrollable).hitTestable().last,
-    );
-    await tester.pump(const Duration(seconds: 1));
+    await reach(tester, field);
     await tester.enterText(field, '22D3EE');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump(const Duration(seconds: 1));

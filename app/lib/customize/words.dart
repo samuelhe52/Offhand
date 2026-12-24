@@ -2,6 +2,9 @@ import '../core.dart';
 import '../desktop.dart';
 import 'lists.dart';
 
+String countedWords(Desktop desktop, int count) =>
+    desktop.t(count == 1 ? '1 word' : '$count words', '$count 个词');
+
 /// The core uses this many hotwords at most.
 const wordLimit = 1000;
 
@@ -111,7 +114,7 @@ extension Words on Desktop {
     (group) => group.name.toLowerCase() == name.trim().toLowerCase(),
   );
 
-  /// Adds a group at the top, turned off. Answers its key.
+  /// Adds a group at the top, turned on unless it is empty. Answers its key.
   Future<String?> createGroup(String name, List<String> words) async {
     final id = 'theme_${newId()}';
     final saved = await edit(
@@ -120,7 +123,10 @@ extension Words on Desktop {
           {'id': id, 'name': name.trim(), 'words': words},
           ..._saved,
         ],
-        'customThemeActive': {...prefs.map('customThemeActive'), id: false},
+        'customThemeActive': {
+          ...prefs.map('customThemeActive'),
+          id: words.isNotEmpty,
+        },
       },
     );
     return saved ? 'custom:$id' : null;
@@ -140,7 +146,8 @@ extension Words on Desktop {
     };
   }
 
-  /// Saves what [change] makes of a group's words. An empty group turns off.
+  /// Saves what [change] makes of a group's words. A group that becomes empty
+  /// turns off, and one that gets its first words turns on.
   Future<bool> changeWords(
     String key,
     List<String> Function(List<String> words) change,
@@ -150,7 +157,10 @@ extension Words on Desktop {
     final words = change(group.words);
     final WordGroup(:id, :defaults) = group;
     return {
-      ..._activity(group, group.active && words.isNotEmpty),
+      ..._activity(
+        group,
+        words.isNotEmpty && (group.active || group.words.isEmpty),
+      ),
       if (defaults == null)
         'customHotwordThemes': [
           for (final row in _saved)

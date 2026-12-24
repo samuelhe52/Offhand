@@ -7,7 +7,7 @@ import '../desktop.dart';
 import '../fields.dart';
 import '../glyphs.dart';
 import '../rows.dart';
-import 'forms.dart';
+import '../editor.dart';
 
 /// Runs work during which nothing else about the speech engine may change.
 typedef Hold = Future<void> Function(Future<void> Function() work);
@@ -90,15 +90,8 @@ Future<void> openModelFolder(Desktop desktop) async {
 
 /// The speech models that run on this computer.
 class LocalModels extends StatefulWidget {
-  const LocalModels({
-    super.key,
-    required this.devices,
-    required this.locked,
-    required this.hold,
-  });
+  const LocalModels({super.key, required this.locked, required this.hold});
 
-  /// The graphics cards found, or null while that is unknown.
-  final List<String>? devices;
   final bool locked;
   final Hold hold;
 
@@ -176,14 +169,6 @@ class _LocalModelsState extends State<LocalModels> {
     await _desktop.model('delete', model['id']! as String);
   }
 
-  Future<void> _guide() async {
-    await showFormSheet<void>(
-      context: context,
-      builder: (_) => const _DownloadGuide(),
-    );
-    await _desktop.weights().catchError(_desktop.error);
-  }
-
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: _desktop.download,
@@ -191,8 +176,7 @@ class _LocalModelsState extends State<LocalModels> {
   );
 
   Widget _build(Json? download) {
-    final Desktop(:l, :models, :localModel, :health) = _desktop;
-    final devices = widget.devices;
+    final Desktop(:l, :models, :localModel) = _desktop;
     // The one in use is never out of sight.
     bool listed(Json model) =>
         model == localModel || (_ratings[model['id']]?.listed ?? true);
@@ -200,52 +184,20 @@ class _LocalModelsState extends State<LocalModels> {
     return SettingSection(
       title: l('local.modelTitle'),
       rows: [
-        if (devices != null)
-          ExplanationRow(
-            devices.isEmpty
-                ? l('local.noGpu')
-                : l(health.mac ? 'local.gpuDetectedMac' : 'local.gpuDetected', {
-                    'gpu': devices.join(l('common.listSeparator')),
-                  }),
-          ),
         if (models.isEmpty) WarningRow(l('local.catalogEmpty')),
-        if (models.isNotEmpty && localModel?['installed'] != true)
-          WarningRow(l('local.notDownloadedWarning')),
         for (final model in models)
           if (_more || listed(model)) ..._rows(model, download),
         if (hidden > 0)
           SettingRow(
-            leading: RotatedBox(
-              quarterTurns: _more ? 2 : 0,
-              child: const GlyphIcon(Glyphs.chevronDown),
-            ),
+            key: const ValueKey('more'),
+            leading: const RowCheck(shown: false),
+            end: Glyphs.chevronDown,
+            turned: _more,
             title: _more
                 ? l('common.collapse')
                 : l('local.moreModels', {'count': hidden}),
             onTap: () => setState(() => _more = !_more),
           ),
-        OptionsRow(
-          glyph: AppGlyphs.cloudDownload,
-          title: l('local.downloadSource'),
-          options: [
-            for (final source in _sources)
-              (source, _sourceName(_desktop, source)),
-          ],
-          value: _source,
-          onChanged: download != null
-              ? null
-              : (source) => _desktop.save({'localAsr.downloadSource': source}),
-        ),
-        SettingRow(
-          glyph: AppGlyphs.folder,
-          title: l('local.openModelDir'),
-          onTap: () => openModelFolder(_desktop),
-        ),
-        SettingRow(
-          glyph: AppGlyphs.info,
-          title: l('local.slowDownloadHint'),
-          onTap: _guide,
-        ),
       ],
     );
   }
@@ -253,154 +205,143 @@ class _LocalModelsState extends State<LocalModels> {
   List<Widget> _rows(Json model, Json? download) {
     final Desktop(:l, :t, :health, :prefs) = _desktop;
     final id = model['id'];
-    final name = modelName(_desktop, model);
     final progress = download?['id'] == id ? download : null;
     final installed = model['installed'] == true;
     final partial = model['partial'] as num? ?? 0;
     final selected = prefs.text('localAsr.modelId') == id;
     final loaded = health.json['loaded'] == id;
-    final locked = widget.locked;
-    final idle = locked || download != null;
-    final (label, action) = progress != null
-        ? (l('asrTest.pause'), () => _desktop.model('pause', id! as String))
-        : _working == id
-        ? (l('local.loadingModel'), null)
-        : !installed
-        ? (
-            partial > 0 ? t('Resume', '继续') : l('local.download'),
-            idle ? null : () => _download(model, _source),
-          )
-        : !selected
-        ? (l('local.select'), locked ? null : () => _load(model, 'select'))
-        : loaded
-        ? (t('Unload', '卸载内存'), locked ? null : () => _load(model, 'unload'))
-        : prefs['localAsr.unloadIdleSeconds'] != 0
-        ? (t('Preload', '预加载'), locked ? null : () => _load(model, 'load'))
-        : ('', null);
+    final loading = _working == id && !loaded;
+    final idle = widget.locked || download != null;
     return [
-      DecorationListItem(
+      SettingRow(
         key: ValueKey(id),
-        leading: SelectionCheck(visible: selected),
-        title: Text(name),
-        subtitle: _Facts(
-          model: model,
-          progress: progress,
-          states: [
-            if (_ratings[id]?.name == 'sensevoice') l('local.recommended'),
-            if (installed) l('local.downloaded'),
-            if (loaded) t('In memory', '已加载'),
-          ],
-        ),
+        leading: RowCheck(shown: selected),
+        title: modelName(_desktop, model),
+        problem: selected && !installed && progress == null,
+        subtitle: loading
+            ? l('local.preloadingNote')
+            : progress != null
+            ? l('local.downloadProgressBytes', {
+                'downloaded': modelSize(progress['bytes']),
+                'total': modelSize(progress['total']),
+              })
+            : partial > 0 && !installed
+            ? l('local.paused', {'downloaded': modelSize(partial)})
+            : selected && !installed
+            ? l('modeStatus.modelNotDownloaded')
+            : _modelText(_desktop, model, 'description'),
+        // A click on a model that is here uses it.
+        onTap: installed && !selected && !widget.locked
+            ? () => _load(model, 'select')
+            : null,
+        trailingInset: loading
+            ? 0
+            : progress != null
+            ? blankAfterButton(context, AppGlyphs.pause)
+            : installed || partial > 0
+            ? blankAfterButton(context, AppGlyphs.delete)
+            : 0,
         trailing: Row(
-          // New buttons when they turn off, as in `FormFrame`.
-          key: ValueKey((label, action == null)),
+          // New buttons when they turn off, because prism_ui 0.2.0 fails when
+          // a press disables its own button.
+          key: ValueKey((installed, progress != null, idle, loading)),
           mainAxisSize: MainAxisSize.min,
-          spacing: 4,
+          spacing: 8,
           children: [
-            if (label.isNotEmpty)
-              Flexible(
-                child: !installed && progress == null
-                    ? FilledButton(onPressed: action, child: Text(label))
-                    : TextButton(onPressed: action, child: Text(label)),
+            if (progress != null) ...[
+              SizedBox(
+                width: 120,
+                child: LinearProgressIndicator(
+                  value:
+                      (progress['bytes']! as num) / (progress['total']! as num),
+                ),
               ),
-            if (progress == null && (installed || partial > 0))
               IconButton(
-                tooltip: l('common.delete'),
-                onPressed: idle ? null : () => _delete(model),
-                icon: const GlyphIcon(AppGlyphs.delete),
+                tooltip: t('Pause', '暂停'),
+                onPressed: () => _desktop.model('pause', id! as String),
+                icon: const GlyphIcon(AppGlyphs.pause),
               ),
+            ] else if (loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: ActivityIndicator(size: 20),
+              )
+            else ...[
+              _Rating(model),
+              if (!installed)
+                Tooltip(
+                  message: modelSize(model['bytes']),
+                  child: FilledButton(
+                    onPressed: idle ? null : () => _download(model, _source),
+                    child: Text(
+                      partial > 0 ? t('Resume', '继续') : l('local.download'),
+                    ),
+                  ),
+                ),
+              if (installed || partial > 0)
+                IconButton(
+                  tooltip:
+                      '${l('common.delete')} (${modelSize(model['bytes'])})',
+                  onPressed: idle ? null : () => _delete(model),
+                  icon: const GlyphIcon(AppGlyphs.delete),
+                ),
+            ],
           ],
         ),
       ),
-      if (_working == id && !loaded)
-        ExplanationRow(
-          '${l('local.preloading', {'name': name})} '
-          '${l('local.preloadingNote')}',
+      if (_failed == id && !installed && progress == null)
+        WarningRow(
+          key: ValueKey((id, 'failed')),
+          _problem,
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              TextButton(
+                onPressed: () => showDownloadGuide(context, _desktop),
+                child: Text(l('local.manualGuide')),
+              ),
+              FilledButton(
+                key: ValueKey(idle),
+                onPressed: idle ? null : () => _download(model, _otherSource),
+                child: Text(
+                  l('local.switchSourceRetry', {
+                    'source': _sourceName(_desktop, _otherSource),
+                  }),
+                ),
+              ),
+            ],
+          ),
         ),
-      if (_failed == id && !installed && progress == null) ...[
-        WarningRow(_problem),
-        SettingRow(
-          glyph: AppGlyphs.sync,
-          title: l('local.switchSourceRetry', {
-            'source': _sourceName(_desktop, _otherSource),
-          }),
-          onTap: idle ? null : () => _download(model, _otherSource),
-        ),
-        SettingRow(
-          glyph: AppGlyphs.folder,
-          title: l('local.manualGuide'),
-          onTap: _guide,
-        ),
-      ],
     ];
   }
 }
 
-/// What a model is good at and what it costs, and how its download goes.
-class _Facts extends StatelessWidget {
-  const _Facts({
-    required this.model,
-    required this.progress,
-    required this.states,
-  });
+/// How quick and how accurate a model is.
+class _Rating extends StatelessWidget {
+  const _Rating(this.model);
 
   final Json model;
-  final Json? progress;
-  final List<String> states;
 
   @override
   Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final Desktop(:l, :t) = desktop;
+    final l = Desktop.of(context).l;
     final rating = _ratings[model['id']];
-    final partial = model['partial'] as num? ?? 0;
-    final progress = this.progress;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        Text(_modelText(desktop, model, 'description')),
-        Text(
-          [
-            modelSize(model['bytes']),
-            l('local.memoryUsage', {
-              'size': '~${_size(model['memoryMb']! as num)}',
-            }),
-            _modelText(desktop, model, 'languages'),
-          ].join(' · '),
-        ),
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
+    if (rating == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: DefaultTextStyle.merge(
+        style: context.listCaptionStyle,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 2,
           children: [
-            if (rating != null) ...[
-              _Meter(l('local.speed'), rating.speed),
-              _Meter(l('local.accuracy'), rating.accuracy),
-            ],
-            for (final state in states)
-              Text(
-                state,
-                style: TextStyle(color: context.colorScheme.onSuccessContainer),
-              ),
+            _Meter(l('local.speed'), rating.speed),
+            _Meter(l('local.accuracy'), rating.accuracy),
           ],
         ),
-        if (progress != null) ...[
-          LinearProgressIndicator(
-            value: (progress['bytes']! as num) / (progress['total']! as num),
-          ),
-          Text(
-            l('local.downloading') +
-                l('local.downloadProgressBytes', {
-                  'downloaded': modelSize(progress['bytes']),
-                  'total': modelSize(progress['total']),
-                }),
-          ),
-        ] else if (partial > 0 && model['installed'] != true)
-          Text(
-            t('Paused', '已暂停') +
-                l('local.downloadedBytes', {'downloaded': modelSize(partial)}),
-          ),
-      ],
+      ),
     );
   }
 }
@@ -444,7 +385,13 @@ class _Meter extends StatelessWidget {
   );
 }
 
-/// Where to get the files of the models without the app's help.
+/// Shows where to get the files of the models without the app's help, and
+/// looks for them afterwards.
+Future<void> showDownloadGuide(BuildContext context, Desktop desktop) async {
+  await showCard<void>(context, const _DownloadGuide());
+  await desktop.weights().catchError(desktop.error);
+}
+
 class _DownloadGuide extends StatelessWidget {
   const _DownloadGuide();
 
@@ -452,58 +399,67 @@ class _DownloadGuide extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l) = desktop;
-    return FormFrame(
-      title: l('local.offlineGuideTitle'),
-      actions: [
-        FilledButton(
-          onPressed: Navigator.of(context).pop,
-          child: Text(l('local.reload')),
-        ),
-      ],
+    return EditorCard(
+      title: l('local.manualGuide'),
+      description: l('local.offlineGuide'),
+      side: TextButton(
+        onPressed: () => openModelFolder(desktop),
+        child: Text(l('local.openModelFolder')),
+      ),
+      save: desktop.t('Done', '完成'),
+      onSave: () => Navigator.of(context).pop(),
       children: [
-        SettingSection(
-          rows: [
-            ExplanationRow(
-              [
-                for (final step in const ['1', '2', '3'])
-                  l('local.offlineStep$step'),
-              ].join('\n'),
-            ),
-          ],
-        ),
         for (final model in desktop.models)
-          SettingSection(
-            title: modelName(desktop, model),
-            rows: [
-              SettingRow(
-                title: '${model['file']}',
-                trailingInset: 8,
-                trailing: IconButton(
-                  tooltip: l('local.openModelFolder'),
-                  onPressed: () => openModelFolder(desktop),
-                  icon: const GlyphIcon(AppGlyphs.folder),
-                ),
-              ),
-              for (final source in _sources) _link(desktop, model, source),
-            ],
-          ),
+          if (model['installed'] != true)
+            SettingSection(
+              title: modelName(desktop, model),
+              rows: [
+                for (final source in _sources)
+                  _link(context, desktop, model, source),
+              ],
+            ),
       ],
     );
   }
 
-  Widget _link(Desktop desktop, Json model, String source) {
+  Widget _link(
+    BuildContext context,
+    Desktop desktop,
+    Json model,
+    String source,
+  ) {
     final host = source == _mirror ? 'hf-mirror.com' : 'huggingface.co';
     final url =
         'https://$host/${model['repo']}/resolve/${model['revision']}/'
         '${model['file']}';
     return SettingRow(
       title: _sourceName(desktop, source),
+      subtitle: '${model['file']}',
       onTap: () => desktop.openLink(url),
-      trailingInset: 8,
-      trailing: IconButton(
-        tooltip: desktop.l('common.copyLink'),
-        onPressed: () => desktop.copy(url),
-        icon: const GlyphIcon(Glyphs.copy),
+      trailingInset: blankAfterButton(context, Glyphs.copy),
+      trailing: CopyButton(() => url, tooltip: desktop.l('common.copyLink')),
+    );
+  }
+}
+
+/// Where models are downloaded from.
+class DownloadSourceRow extends StatelessWidget {
+  const DownloadSourceRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    return ValueListenableBuilder(
+      valueListenable: desktop.download,
+      builder: (context, download, _) => OptionsRow(
+        title: desktop.l('local.downloadSource'),
+        options: [
+          for (final source in _sources) (source, _sourceName(desktop, source)),
+        ],
+        value: desktop.prefs.text('localAsr.downloadSource'),
+        onChanged: download != null
+            ? null
+            : (source) => desktop.save({'localAsr.downloadSource': source}),
       ),
     );
   }

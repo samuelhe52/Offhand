@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'customize/prompts.dart';
 import 'desktop.dart';
 
 /// The name `crates/keys` uses for a physical key, or null for one it cannot
@@ -155,4 +156,68 @@ String shortcutName(Desktop desktop, String shortcut) {
         };
       })
       .join(' + ');
+}
+
+/// The keys of a shortcut one by one, with only the symbol of those that have
+/// one: "Right ⌥".
+List<String> shortcutKeys(Desktop desktop, String shortcut) => [
+  if (shortcut.isNotEmpty)
+    for (final code in shortcut.split('+'))
+      shortcutName(desktop, code).replaceFirst(_word, ''),
+];
+
+final _word = RegExp(r'(?<=[⌘⌥⌃⇧]) \w+$');
+
+/// The settings that hold a shortcut, and what each is called.
+const shortcutTitles = [
+  ('shortcutHandsFree', 'settings.shortcuts.handsFree'),
+  ('shortcutPTT', 'settings.shortcuts.ptt'),
+  ('shortcutToggleAi', 'settings.shortcuts.toggleAi'),
+  ('shortcutTranslate', 'voiceActions.translate.title'),
+  ('shortcutAsk', 'voiceActions.ask.title'),
+];
+
+/// What a shortcut is used for, and the change that frees it.
+typedef ShortcutUse = ({String name, Map<String, Object?> without});
+
+extension ShortcutUses on Desktop {
+  /// What other than the setting [except] has [shortcut], or one that would
+  /// always start with it. The core refuses such a pair, without saying what a
+  /// person can do about it.
+  ShortcutUse? shortcutOwner(
+    String shortcut, {
+    required bool hold,
+    required String except,
+  }) {
+    for (final (name, title) in shortcutTitles) {
+      final other = prefs.text(name);
+      if (name == except || other.isEmpty) continue;
+      if (_clash(shortcut, hold, other, name == 'shortcutPTT')) {
+        return (name: l(title), without: {name: ''});
+      }
+    }
+    final saved = prefs.map('presetShortcuts');
+    for (final MapEntry(:key, :value) in saved.entries) {
+      if (except == 'presetShortcuts.$key') continue;
+      if (!_clash(shortcut, hold, '$value', false)) continue;
+      return (
+        name: styles.where((style) => style.id == key).firstOrNull?.name ?? key,
+        without: {
+          'presetShortcuts': {...saved}..remove(key),
+        },
+      );
+    }
+    return null;
+  }
+}
+
+bool _clash(String one, bool holdOne, String two, bool holdTwo) {
+  final (a, b) = (one.split('+').toSet(), two.split('+').toSet());
+  // Held keys count from the moment they are down, so nothing longer can
+  // start with them.
+  bool begins(Set<String> held, Set<String> keys) =>
+      held.every(isModifier) && keys.containsAll(held);
+  return a.length == b.length && a.containsAll(b) ||
+      holdOne && begins(a, b) ||
+      holdTwo && begins(b, a);
 }

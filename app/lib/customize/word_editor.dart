@@ -3,10 +3,10 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
+import '../editor.dart';
 import '../fields.dart';
 import '../files.dart';
 import '../rows.dart';
-import 'editor.dart';
 import 'words.dart';
 
 /// The words of one group. Each change is saved at once.
@@ -97,7 +97,7 @@ class _WordEditorState extends State<WordEditor> with SavesAndCloses {
                   'Its ${group.words.length} words are deleted too.',
                   '其中的 ${group.words.length} 个词也会删除。',
                 ),
-          action: desktop.l('dict.deleteCategory'),
+          action: desktop.l('common.delete'),
         ) &&
         mounted) {
       await saveAndClose(() => desktop.deleteGroup(group.id));
@@ -121,14 +121,12 @@ class _WordEditorState extends State<WordEditor> with SavesAndCloses {
         title: group.name,
         busy: busy,
         dirty: _new.text.trim().isNotEmpty,
-        note: group.builtIn && !group.modified ? l('dict.resetTipDefault') : '',
         side: group.builtIn
-            ? TextButton(
+            ? RestoreButton(
                 onPressed: group.modified ? () => _reset(desktop, group) : null,
-                child: Text(l('promptPreset.restoreDefault')),
               )
             : DeleteButton(
-                label: l('dict.deleteCategory'),
+                label: l('common.delete'),
                 onPressed: () => _delete(desktop, group),
               ),
         children: [
@@ -216,10 +214,10 @@ class _WordEditorState extends State<WordEditor> with SavesAndCloses {
 const _files = ['txt'];
 
 String _named(Desktop desktop, String name) => desktop.hasGroupNamed(name)
-    ? desktop.t('A category with this name already exists.', '已有同名分类。')
+    ? desktop.t('There is a group with this name already', '已有同名分组')
     : '';
 
-/// Asks for a new group's name, then opens it for its first words.
+/// Asks for a new group's name and its first words.
 class NewGroup extends StatefulWidget {
   const NewGroup({super.key});
 
@@ -229,28 +227,23 @@ class NewGroup extends StatefulWidget {
 
 class _NewGroupState extends State<NewGroup> with SavesAndCloses {
   final _name = TextEditingController();
+  final _words = TextEditingController();
 
   @override
   void dispose() {
     _name.dispose();
+    _words.dispose();
     super.dispose();
   }
 
-  Future<void> _create(Desktop desktop) async {
-    final navigator = Navigator.of(context);
-    String? created;
-    await saveAndClose(() async {
-      created = await desktop.createGroup(_name.text, const []);
-      return created != null;
-    });
-    if (created case final id? when navigator.mounted) {
-      await showEditor(navigator.context, WordEditor(id: id));
-    }
-  }
+  Future<void> _create(Desktop desktop) => saveAndClose(
+    () async =>
+        await desktop.createGroup(_name.text, parseWords(_words.text)) != null,
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _name,
+    listenable: Listenable.merge([_name, _words]),
     builder: (context, _) {
       final desktop = Desktop.of(context);
       final l = desktop.l;
@@ -259,19 +252,26 @@ class _NewGroupState extends State<NewGroup> with SavesAndCloses {
           ? null
           : () => _create(desktop);
       return EditorCard(
-        title: desktop.t('New category', '新建分类'),
-        width: 440,
+        title: desktop.t('New group', '新建分组'),
+        width: 480,
         busy: busy,
-        dirty: _name.text.isNotEmpty,
-        save: l('dict.add'),
+        dirty: _name.text.isNotEmpty || _words.text.isNotEmpty,
+        save: l('common.save'),
         onSave: create,
         children: [
           NamedField(
+            name: l('promptPreset.name'),
             text: _name,
             hint: l('dict.newCategoryPlaceholder'),
             autofocus: true,
             onSubmitted: create,
             error: problem.isEmpty ? null : problem,
+          ),
+          NamedField(
+            name: l('dict.words'),
+            text: _words,
+            hint: l('dict.addWordsPlaceholder'),
+            lines: 5,
           ),
         ],
       );
@@ -285,7 +285,7 @@ Future<void> importWords(BuildContext context) async {
   final Desktop(:core, :t) = desktop;
   try {
     final path = (await Files.open(
-      title: t('Import hotwords', '导入热词'),
+      title: t('Import words', '导入词语'),
       extensions: _files,
     )).firstOrNull;
     if (path == null) return;
@@ -293,14 +293,14 @@ Future<void> importWords(BuildContext context) async {
       await core.call('read_words', {'path': path}) as String,
     );
     if (words.isEmpty) {
-      return desktop.inform(t('No hotwords found in this file.', '文件中没有热词。'));
+      return desktop.inform(t('There are no words in this file.', '文件中没有词语。'));
     }
     final name = path
         .split(RegExp(r'[\\/]'))
         .last
         .replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '');
     if (context.mounted) {
-      await showEditor(context, TransferEditor(name: name, words: words));
+      await showCard<void>(context, TransferEditor(name: name, words: words));
     }
   } catch (failure) {
     desktop.error(failure);
@@ -322,7 +322,18 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
   late final _name = TextEditingController(text: widget.name);
 
   /// The key of a group. Empty means a new one, or all active words.
-  String _group = '';
+  String? _chosen;
+  String get _group => _chosen ?? '';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A file named after a group belongs in it.
+    _chosen ??= Desktop.of(context).ownGroups
+        .where((group) => group.name == widget.name)
+        .firstOrNull
+        ?.key;
+  }
 
   @override
   void dispose() {
@@ -341,7 +352,7 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
   Future<bool> _export(Desktop desktop, Iterable<String> words) async {
     try {
       final path = await Files.save(
-        title: desktop.t('Export hotwords', '导出热词'),
+        title: desktop.t('Export words', '导出词语'),
         name: 'offhand-hotwords.txt',
         extensions: _files,
       );
@@ -350,7 +361,7 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
         'path': path,
         'text': '${words.join('\n')}\n',
       });
-      desktop.inform(desktop.l('history.savedTo', {'path': path}));
+      desktop.saved(path);
       return true;
     } catch (failure) {
       desktop.error(failure);
@@ -373,8 +384,8 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
           : _group.isNotEmpty ||
                 (_name.text.trim().isNotEmpty && problem.isEmpty);
       final action = imported == null
-          ? t('Export hotwords', '导出热词')
-          : t('Import hotwords', '导入热词');
+          ? t('Export words', '导出词语')
+          : t('Import words', '导入词语');
       return EditorCard(
         title: action,
         width: 480,
@@ -392,25 +403,24 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
             footer: imported == null
                 ? null
                 : t(
-                    'Add ${imported.length} words. Duplicates are skipped. '
-                        'New categories start turned off.',
-                    '添加 ${imported.length} 个热词，自动跳过重复词。新分类默认关闭。',
+                    '${imported.length} words. Duplicates are skipped.',
+                    '共 ${imported.length} 个词，自动跳过重复的。',
                   ),
             rows: [
               OptionsRow(
-                title: t('Category', '分类'),
+                title: t('Group', '分组'),
                 options: [
                   (
                     '',
                     imported == null
-                        ? t('Active hotwords', '生效的热词')
-                        : t('New category', '新建分类'),
+                        ? t('All that are on', '所有已打开的')
+                        : t('New group', '新建分组'),
                   ),
                   for (final group in [...ownGroups, ...builtInGroups])
                     (group.key, '${group.name} (${group.words.length})'),
                 ],
                 value: _group,
-                onChanged: (group) => setState(() => _group = group),
+                onChanged: (group) => setState(() => _chosen = group),
               ),
             ],
           ),

@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
+import 'package:offhand/editor.dart';
+import 'package:offhand/forms.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'app.dart';
@@ -174,20 +178,24 @@ Future<void> _pick(WidgetTester tester, String label) async {
   await _click(tester, item);
 }
 
-/// The page, or the form over it.
-Finder get _list => find
-    .descendant(
-      of: find.byType(ListView).hitTestable().last,
-      matching: find.byType(Scrollable),
-    )
-    .first;
+/// What scrolls on top: the page, or the card over it.
+Finder get _list {
+  final scrolling = find.byWidgetPredicate(
+    (widget) =>
+        widget is Scrollable && widget.axisDirection == AxisDirection.down,
+  );
+  final cards = find.byType(EditorCard);
+  return cards.evaluate().isEmpty
+      ? scrolling.hitTestable().last
+      : find.descendant(of: cards.last, matching: scrolling).first;
+}
 
 Future<void> _scroll(WidgetTester tester, String name) async {
   await shoot(tester, name);
   for (var part = 1; part < 9; part++) {
     final position = tester.state<ScrollableState>(_list).position;
     if (position.extentAfter == 0) return;
-    await tester.drag(_list, const Offset(0, -400), warnIfMissed: false);
+    position.jumpTo(math.min(position.pixels + 400, position.maxScrollExtent));
     await settle(tester);
     await shoot(tester, '$name-$part');
   }
@@ -204,7 +212,7 @@ void main() {
       Future<(_Core, Desktop)> open(
         WidgetTester tester,
         Json prefs,
-        String page,
+        AppPage page,
       ) async {
         final core = _Core(
           inChinese: chinese,
@@ -214,14 +222,14 @@ void main() {
         core.model(_sensevoice)['installed'] = true;
         core.model(_qwen)['partial'] = 400 << 20;
         final desktop = await openApp(tester, core, size: size);
-        await openPage(tester, desktop.l(page));
+        await openPage(tester, page);
         return (core, desktop);
       }
 
       testApp('local speech fits: $name', (tester) async {
         final (core, desktop) = await open(tester, {
           'localAsr.unloadIdleSeconds': 5445,
-        }, 'nav.voiceEngine');
+        }, AppPage.speech);
         final funasr = desktop.models.firstWhere(
           (row) => row['id'] == 'funasr-nano-2512-gguf',
         );
@@ -231,32 +239,33 @@ void main() {
           'total': funasr['bytes'],
         });
         await settle(tester);
-        await _click(tester, find.text(desktop.l('voiceEngine.advanced')));
-        await _click(tester, find.text(desktop.l('local.unloadTitle')));
-        await _pick(tester, desktop.t('Custom…', '自定义…'));
-        await tester.drag(_list, const Offset(0, 5000));
+        await tap(
+          tester,
+          await reach(tester, find.text(desktop.l('voiceEngine.advanced'))),
+        );
+        await tap(
+          tester,
+          await reach(tester, find.text(desktop.l('local.unloadTitle'))),
+        );
+        await shoot(tester, '$name-memory');
+        // The time that is set, which is not one of ours.
+        await _pick(tester, desktop.t('1 h 30 min 45 s', '1 小时 30 分钟 45 秒'));
+        tester.state<ScrollableState>(_list).position.jumpTo(0);
         await settle(tester);
         await _scroll(tester, '$name-local');
-        await _click(tester, find.text(desktop.l('local.slowDownloadHint')));
-        await _scroll(tester, '$name-guide');
       });
 
       testApp('cloud speech fits: $name', (tester) async {
         final (core, desktop) = await open(tester, {
           ..._speechPrefs(),
           'cloudAsr.activeProfileId': 'a',
-        }, 'nav.voiceEngine');
+        }, AppPage.speech);
         core.failures['test_service'] = _failure;
+        core.replies['test_service'] = (_) => _reply;
         await _scroll(tester, '$name-cloud');
-        await _click(tester, find.text(desktop.l('asrTest.start')));
-        await shoot(tester, '$name-test-failed');
-        core.replies['test_service'] = (_) => {
-          ..._reply,
-          'text': '${_reply['text']} ' * 20,
-        };
-        await _click(tester, find.text(desktop.l('common.retry')));
-        await shoot(tester, '$name-test');
-        await _click(tester, find.text(desktop.l('common.new')));
+        await tap(tester, find.byTooltip(desktop.l('asr.testAll')));
+        await shoot(tester, '$name-cloud-tested');
+        await tap(tester, find.byTooltip(desktop.l('asr.add')));
         await _scroll(tester, '$name-doubao');
         await _click(tester, find.text(desktop.l('asr.consoleVersion')));
         await shoot(tester, '$name-menu');
@@ -277,31 +286,20 @@ void main() {
       });
 
       testApp('AI services fit: $name', (tester) async {
-        final (core, desktop) = await open(tester, _aiPrefs(), 'nav.aiService');
+        final (core, desktop) = await open(tester, _aiPrefs(), AppPage.ai);
         await _scroll(tester, '$name-ai');
         core.failures['test_service'] = _failure;
         core.replies['test_service'] = (_) => _reply;
-        await _click(tester, find.text(desktop.l('ai.testAll')));
+        await _click(tester, find.byTooltip(desktop.l('ai.testAll')));
         await _scroll(tester, '$name-ai-tested');
-        await _click(tester, find.text(desktop.l('common.new')));
+        await _click(tester, find.byTooltip(desktop.l('ai.add')));
         await _scroll(tester, '$name-ai-editor');
       });
 
       testApp('voice actions fit: $name', (tester) async {
-        final (_, desktop) = await open(
-          tester,
-          _aiPrefs(),
-          'settingsNav.general',
-        );
-        final more = find.text(desktop.l('voiceActions.details'));
-        await tester.scrollUntilVisible(more.first, 200, scrollable: _list);
-        await tester.pump();
-        await shoot(tester, '$name-actions');
-        await _click(tester, more);
+        final (_, _) = await open(tester, _aiPrefs(), AppPage.translate);
         await _scroll(tester, '$name-translate');
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await settle(tester);
-        await _click(tester, more.last);
+        await openPage(tester, AppPage.ask);
         await _scroll(tester, '$name-ask');
       });
     }
@@ -313,22 +311,25 @@ void main() {
     tester,
   ) async {
     final core = _Core(prefs: _aiPrefs());
+    core.replies['test_service'] = (_) => _reply;
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
+    await openPage(tester, AppPage.ai);
 
-    await _menu(tester, 'DeepSeek', 'Edit');
+    await _edit(tester, 'deepseek-flash');
     await _click(tester, find.text('Save'));
     expect(_sent(core)['cloudAi.profiles'], hasLength(3));
     expect(core.saved('cloudAi.profiles').first['key'], 'sk-a');
     expect(core.prefs['serviceChecks'], contains('a'));
 
-    await _menu(tester, 'DeepSeek', 'Edit');
+    await _edit(tester, 'deepseek-flash');
     await tester.enterText(_field('Key saved. Type to replace'), ' sk-new ');
     await _click(tester, find.text('Save'));
     expect(core.saved('cloudAi.profiles').first['key'], 'sk-new');
-    expect(core.prefs['serviceChecks'], isNot(contains('a')));
+    // It is tested again, and what the old key did is forgotten.
+    final checks = core.prefs['serviceChecks']! as Json;
+    expect((checks['a']! as Json)['latencyMs'], 321);
 
-    await _menu(tester, 'DeepSeek', 'Edit');
+    await _edit(tester, 'deepseek-flash');
     await _click(tester, find.byTooltip('Clear saved key'));
     expect(find.text('Key saved. Type to replace'), findsNothing);
     await _click(tester, find.text('Save'));
@@ -349,8 +350,8 @@ void main() {
       },
     );
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'my-model', 'Edit');
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'my-model');
     await _click(tester, find.text('Provider'));
     await _pick(tester, 'DeepSeek');
     await _click(tester, find.text('Save'));
@@ -359,12 +360,8 @@ void main() {
     expect(ai['model'], 'my-model');
     expect(ai['key'], 'sk-a');
 
-    await openPage(tester, 'Voice engine');
-    await _menu(
-      tester,
-      'The account that the whole team shares for meetings',
-      'Edit',
-    );
+    await openPage(tester, AppPage.speech);
+    await _edit(tester, 'The account that the whole team shares for meetings');
     await _click(tester, find.text('Provider'));
     await _pick(tester, 'Qwen');
     await _click(tester, find.text('Save'));
@@ -387,8 +384,8 @@ void main() {
       },
     );
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'qwen-flash', 'Edit');
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'qwen-flash');
     expect(find.text('Save'), findsOneWidget);
     expect(find.text('Workspace ID', skipOffstage: false), findsNothing);
   });
@@ -396,9 +393,9 @@ void main() {
   testApp('a key never follows a service to another address', (tester) async {
     final core = _Core(prefs: _aiPrefs());
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'DeepSeek', 'Edit');
-    const changed = 'The destination changed. Enter a key for this address.';
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'deepseek-flash');
+    const changed = 'Enter the key for this address.';
     final address = _field('https://api.deepseek.com');
 
     await tester.enterText(address, 'https://api.deepseek.com/v1');
@@ -409,7 +406,7 @@ void main() {
     expect(find.text(changed), findsOneWidget);
     expect(find.text('Key saved. Type to replace'), findsNothing);
 
-    await tester.enterText(_field('Paste your API key'), 'sk-typed');
+    await tester.enterText(find.byType(SecretField), 'sk-typed');
     await tester.enterText(address, 'https://third.example.com');
     await tester.pump();
     expect(find.text('sk-typed'), findsNothing);
@@ -430,8 +427,8 @@ void main() {
       },
     );
     await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
-    await _menu(tester, 'Doubao ASR', 'Edit');
+    await openPage(tester, AppPage.speech);
+    await _edit(tester, 'Doubao ASR');
     await _click(tester, find.text('Console version'));
     await _pick(tester, 'Legacy console');
     await _click(tester, find.text('Save'));
@@ -446,11 +443,12 @@ void main() {
   ) async {
     final core = _Core(prefs: _aiPrefs());
     final desktop = await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _click(tester, find.text('New'));
-    await tester.enterText(_field('model name'), 'deepseek-other');
+    await openPage(tester, AppPage.ai);
+    await tap(tester, find.byTooltip('Add an AI service'));
+    await tester.enterText(_field('Add another'), 'deepseek-other');
     await tester.pump();
-    await _click(tester, find.text('Add another'));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
     await _click(tester, find.text('Save'));
     final added = core.saved('cloudAi.profiles').skip(3).toList();
     expect(added.map((row) => row['model']), [
@@ -459,7 +457,10 @@ void main() {
     ]);
     expect(added.map((row) => row['key']), ['sk-b', 'sk-b']);
     expect(desktop.aiService!['id'], added.first['id']);
-    expect(find.text('Saved 2 configs.'), findsOneWidget);
+    // What was just added shows at once whether it works.
+    expect(core.argsOf('test_service').map((args) => args['profileId']), [
+      for (final row in added) row['id'],
+    ]);
   });
 
   testApp('closing a service asks before it drops what was typed', (
@@ -467,12 +468,12 @@ void main() {
   ) async {
     final core = _Core(prefs: _aiPrefs());
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'DeepSeek', 'Edit');
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'deepseek-flash');
     await _click(tester, find.byTooltip('Close').last);
     expect(find.text('Save'), findsNothing);
 
-    await _menu(tester, 'DeepSeek', 'Edit');
+    await _edit(tester, 'deepseek-flash');
     await tester.enterText(_field('https://api.deepseek.com'), 'https://a.b');
     await _click(tester, find.byTooltip('Close').last);
     await _click(tester, find.text('Cancel').last);
@@ -487,15 +488,10 @@ void main() {
   testApp('a refused service stays open with what was typed', (tester) async {
     final core = _Core(prefs: _aiPrefs());
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'DeepSeek', 'Edit');
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'deepseek-flash');
     final address = _field('https://api.deepseek.com');
     await tester.enterText(address, 'elsewhere.example.com');
-    // The first click only takes the focus from the field.
-    for (var i = 0; i < 2; i++) {
-      await tester.tapAt(const Offset(300, 700));
-      await settle(tester);
-    }
     await _click(tester, find.text('Save'));
     expect(core.argsOf('configure'), isEmpty);
 
@@ -522,9 +518,9 @@ void main() {
     core.replies['test_service'] = (args) =>
         args['profileId'] == 'a' ? reply.future : _reply;
     await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _click(tester, find.text('Test all'));
-    expect(find.text('Testing (2/3)'), findsOneWidget);
+    await openPage(tester, AppPage.ai);
+    await tap(tester, find.byTooltip('Test all'));
+    expect(find.byType(ActivityIndicator), findsOneWidget);
     // Another key, saved from somewhere else.
     final rows = core.prefs['cloudAi.profiles']! as List;
     final changed = {...rows.first as Json, 'apiKeyRef': 'ref-other'};
@@ -536,7 +532,7 @@ void main() {
     final checks = core.prefs['serviceChecks']! as Json;
     expect((checks['a']! as Json)['latencyMs'], 420);
     expect((checks['c']! as Json)['latencyMs'], 321);
-    expect(find.textContaining('2 working'), findsOneWidget);
+    expect(find.byType(ActivityIndicator), findsNothing);
   });
 
   testApp('two kinds of test that end together both keep their result', (
@@ -551,12 +547,12 @@ void main() {
     core.replies['configure'] = (args) =>
         Future.delayed(const Duration(milliseconds: 100), () => save(args));
     final desktop = await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'DeepSeek', 'Test');
-    await openPage(tester, 'Voice engine');
-    await _menu(tester, 'OpenAI-compatible service', 'Test');
+    await openPage(tester, AppPage.ai);
+    await tap(tester, _check('deepseek-flash', 'Test'));
+    await openPage(tester, AppPage.speech);
+    await tap(tester, _check('OpenAI-compatible service', 'Test'));
     // The page can move on, and the result is still kept.
-    await _click(tester, find.text('Local mode'));
+    await _click(tester, find.text('On this Mac'));
     replies['ai']!.complete(_reply);
     replies['asr']!.complete(_reply);
     await settle(tester);
@@ -568,12 +564,14 @@ void main() {
   ) async {
     final core = _Core(prefs: _aiPrefs());
     final desktop = await openApp(tester, core);
-    await openPage(tester, 'AI providers');
-    await _menu(tester, 'DeepSeek', 'Delete');
+    await openPage(tester, AppPage.ai);
+    await _edit(tester, 'deepseek-flash');
+    await _click(tester, find.text('Delete'));
     await _click(tester, find.text('Cancel'));
     expect(core.argsOf('configure'), isEmpty);
-    await _menu(tester, 'DeepSeek', 'Delete');
     await _click(tester, find.text('Delete'));
+    await _click(tester, find.text('Delete').last);
+    expect(find.byType(EditorCard), findsNothing);
     expect(desktop.aiService!['id'], 'b');
     expect(core.prefs['serviceChecks'], isNot(contains('a')));
     expect(core.saved('cloudAi.profiles').map((row) => row['key']), [
@@ -590,20 +588,20 @@ void main() {
     core.replies['model'] = (args) =>
         args['action'] == 'download' ? done.future : null;
     await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
+    await openPage(tester, AppPage.speech);
     await _click(tester, find.text('Download').last);
-    await openPage(tester, 'About');
+    await openPage(tester, AppPage.about);
     core.send('download', {'id': _qwen, 'bytes': 50 << 20, 'total': 100 << 20});
     await tester.pump(const Duration(seconds: 5));
-    await openPage(tester, 'Voice engine');
-    expect(find.text('Downloading… (50 MB / 100 MB)'), findsOneWidget);
+    await openPage(tester, AppPage.speech);
+    expect(find.text('50 MB of 100 MB'), findsOneWidget);
 
     // Pausing ends the request with an error that is not one.
-    await _click(tester, find.text('Pause'));
+    await tap(tester, find.byTooltip('Pause'));
     core.model(_qwen)['partial'] = 50 << 20;
     done.completeError(const CoreError('download_paused'));
     await settle(tester);
-    expect(find.text('Paused (50 MB)'), findsOneWidget);
+    expect(find.text('Paused at 50 MB'), findsOneWidget);
     expect(find.text('download_paused'), findsNothing);
     expect(core.argsOf('model').map((args) => args['action']), [
       'download',
@@ -614,15 +612,15 @@ void main() {
   testApp('a failed download can go on from the other source', (tester) async {
     final core = _Core(prefs: {'localAsr.modelId': _qwen});
     await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
+    await openPage(tester, AppPage.speech);
     core.failures['model'] = 'The connection was lost';
     await _click(tester, find.text('Download').last);
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(seconds: 5));
     }
-    // The banner is gone, and the row still says why.
+    // The row says why, and nothing else repeats it.
     expect(find.text('The connection was lost'), findsOneWidget);
-    await _click(tester, find.textContaining('Retry using'));
+    await _click(tester, find.textContaining('Mirror'));
     expect(core.prefs['localAsr.downloadSource'], 'HuggingFace Mirror');
     expect(core.argsOf('model'), hasLength(2));
     expect(find.text('The connection was lost'), findsNothing);
@@ -641,8 +639,8 @@ void main() {
       );
       core.model(_sensevoice)['installed'] = true;
       await openApp(tester, core);
-      await openPage(tester, 'Voice engine');
-      await _click(tester, find.text('Select'));
+      await openPage(tester, AppPage.speech);
+      await _click(tester, find.text('SenseVoice Small'));
       expect(_sent(core), {
         'localAsr.modelId': _sensevoice,
         'localAsr.language': 'auto',
@@ -656,11 +654,11 @@ void main() {
     final core = _Core();
     core.model(_sensevoice)['installed'] = true;
     await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
-    await _click(tester, find.byTooltip('Delete'));
+    await openPage(tester, AppPage.speech);
+    await _click(tester, find.byTooltip('Delete (241 MB)'));
     await _click(tester, find.text('Cancel'));
     expect(core.argsOf('model'), isEmpty);
-    await _click(tester, find.byTooltip('Delete'));
+    await _click(tester, find.byTooltip('Delete (241 MB)'));
     await _click(tester, find.text('Delete'));
     expect(core.argsOf('model').single, {
       'action': 'delete',
@@ -674,14 +672,14 @@ void main() {
     final core = _Core();
     core.model(_sensevoice)['installed'] = true;
     await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
+    await openPage(tester, AppPage.speech);
     await _click(tester, find.text('Advanced'));
     answer(tester, 'offhand/files', (_) => null);
-    await _click(tester, find.text('Change location'));
+    await _click(tester, find.text('Move'));
     expect(find.text('Confirm'), findsNothing);
 
     answer(tester, 'offhand/files', (_) => ['/Volumes/Models']);
-    await _click(tester, find.text('Change location'));
+    await _click(tester, find.text('Move'));
     final done = Completer<Object?>();
     core.replies['model_folder'] = (_) => done.future;
     await _click(tester, find.text('Confirm'));
@@ -689,14 +687,12 @@ void main() {
       'action': 'move',
       'path': '/Volumes/Models',
     });
-    await _click(tester, find.text('Cloud API mode'));
-    await _click(tester, find.text('Run test'));
+    await _click(tester, find.text('In the cloud'));
     expect(core.argsOf('configure'), isEmpty);
-    expect(core.argsOf('test_service'), isEmpty);
     done.complete({'current': '/Volumes/Models', 'default': '/models'});
     await settle(tester);
     expect(find.text('/Volumes/Models'), findsOneWidget);
-    await _click(tester, find.text('Cloud API mode'));
+    await _click(tester, find.text('In the cloud'));
     expect(core.prefs['workMode'], 'cloud_api');
   });
 
@@ -708,86 +704,15 @@ void main() {
       health: {'loaded': _sensevoice},
     );
     await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
+    await openPage(tester, AppPage.speech);
     int asked() => core.argsOf('health').length;
     var before = asked();
     await tester.pump(const Duration(seconds: 10));
     expect(asked(), greaterThan(before));
-    await openPage(tester, 'About');
+    await openPage(tester, AppPage.about);
     before = asked();
     await tester.pump(const Duration(seconds: 10));
     expect(asked(), before);
-  });
-
-  testApp('a time of one\'s own has to be a second to a day long', (
-    tester,
-  ) async {
-    final core = _Core();
-    await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
-    await _click(tester, find.text('Advanced'));
-    await _click(tester, find.text('Free memory when idle'));
-    await _pick(tester, 'Custom…');
-    final fields = find.byType(EditableText).hitTestable();
-    await tester.enterText(fields.at(0), '24');
-    await tester.enterText(fields.at(1), '1');
-    await tester.pump();
-    await _click(tester, find.text('Save'));
-    expect(core.argsOf('configure'), isEmpty);
-    await tester.enterText(fields.at(0), '1');
-    await tester.pump();
-    await _click(tester, find.text('Save'));
-    expect(_sent(core), {'localAsr.unloadIdleSeconds': 3660});
-    expect(find.text('Save'), findsNothing);
-  });
-
-  // The speech test.
-
-  testApp('the speech test drops a result for a service that has changed', (
-    tester,
-  ) async {
-    final core = _Core(prefs: {..._speechPrefs()});
-    var reply = Completer<Object?>();
-    core.replies['test_service'] = (_) => reply.future;
-    await openApp(tester, core);
-    await openPage(tester, 'Voice engine');
-    await _click(tester, find.text('Run test'));
-    expect(core.argsOf('test_service').single, {
-      'kind': 'asr',
-      'profileId': 'b',
-      'language': 'en',
-    });
-    core.prefs['cloudAsr.activeProfileId'] = 'a';
-    core.send('preferences-changed', null);
-    await settle(tester);
-    reply.complete(_reply);
-    await settle(tester);
-    expect(find.text('Hello there'), findsNothing);
-
-    reply = Completer()..complete(_reply);
-    await _click(tester, find.text('Run test'));
-    expect(find.text('Hello there'), findsOneWidget);
-    await _click(tester, find.text('Test clip'));
-    await _pick(tester, 'Chinese');
-    expect(find.text('Hello there'), findsNothing);
-  });
-
-  testApp('the clip stops when the page is left', (tester) async {
-    final calls = <String>[];
-    answer(tester, 'offhand/player', (call) {
-      calls.add([call.method, ?call.arguments].join(' '));
-      return switch (call.method) {
-        'load' => 10.8,
-        'play' => true,
-        _ => null,
-      };
-    });
-    await openApp(tester, _Core());
-    await openPage(tester, 'Voice engine');
-    await _click(tester, find.text('Play'));
-    expect(find.text('Pause'), findsOneWidget);
-    await openPage(tester, 'About');
-    expect(calls, ['load clip-en', 'play', 'stop']);
   });
 
   // Voice translate and Ask anything.
@@ -797,17 +722,15 @@ void main() {
   ) async {
     final core = _Core(prefs: _aiPrefs());
     final desktop = await openApp(tester, core);
-    await _openAsk(tester);
+    await openPage(tester, AppPage.ask);
     final key = find.byType(EditableText).hitTestable().first;
-    await tester.ensureVisible(key);
     await tester.enterText(key, 'sk-search ');
-    // Closing the form also leaves the field.
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await settle(tester);
+    // Leaving the page also leaves the field.
+    await tap(tester, find.byTooltip('AI'));
     expect(_sent(core), {'ask.searchApiKey': 'sk-search'});
     expect(desktop.prefs.json.containsKey('ask.searchApiKey'), isFalse);
 
-    await _click(tester, find.text('More settings').last);
+    await openPage(tester, AppPage.ask);
     expect(find.text('Key saved. Type to replace'), findsOneWidget);
     await _click(tester, find.byTooltip('Clear saved key'));
     expect(_sent(core), {'ask.searchApiKey': ''});
@@ -819,7 +742,7 @@ void main() {
   ) async {
     final core = _Core(prefs: _aiPrefs());
     await openApp(tester, core);
-    await _openAsk(tester);
+    await openPage(tester, AppPage.ask);
     final done = Completer<Object?>();
     core.replies['test_search'] = (_) => done.future;
     await _click(tester, find.text('Test'));
@@ -834,43 +757,29 @@ void main() {
     expect(find.text('Search works · 250 ms'), findsOneWidget);
   });
 
-  testApp('a prompt that could not be saved stays in its field', (
-    tester,
-  ) async {
-    final core = _Core(prefs: _aiPrefs());
-    await openApp(tester, core);
-    await _openAsk(tester);
-    final field = find.byWidgetPredicate(
-      (widget) => widget is TextField && (widget.maxLines ?? 1) > 1,
-    );
-    await tester.ensureVisible(field);
-    await tester.pump(const Duration(seconds: 1));
-    core.failures['configure'] = 'The disk is full';
-    await tester.enterText(field, 'Answer in one line.');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Answer in one line.'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 10));
-  });
-
-  testApp('a built-in prompt is saved as nothing', (tester) async {
+  testApp('a prompt that could not be saved stays in its card', (tester) async {
     final core = _Core(prefs: _aiPrefs());
     final desktop = await openApp(tester, core);
-    await _openAsk(tester);
-    final field = find.byType(EditableText).last;
-    final builtin = tester.widget<EditableText>(field).controller.text;
-    Future<void> write(String text) async {
-      await tester.ensureVisible(field);
-      await tester.enterText(field, text);
-      FocusManager.instance.primaryFocus!.unfocus();
-      await settle(tester);
-    }
+    await openPage(tester, AppPage.ask);
+    await tap(tester, find.text('Prompt'));
+    final field = find.byType(TextField).last;
+    core.failures['configure'] = 'The disk is full';
+    await tester.enterText(field, 'Answer in one line.');
+    await tester.pump();
+    await tap(tester, find.text('Save'));
+    expect(find.text('Answer in one line.'), findsOneWidget);
+    expect(find.text('The disk is full'), findsOneWidget);
 
-    await write('Answer in one line.');
+    await tap(tester, find.text('Save'));
     expect(_sent(core), {'ask.prompt': 'Answer in one line.'});
-    await write('  ');
+    expect(find.text('Modified'), findsOneWidget);
+
+    // Ours is saved as nothing, so that it follows our updates.
+    await tap(tester, find.text('Prompt'));
+    await tap(tester, find.byType(RestoreButton));
+    await tap(tester, find.text('Save'));
     expect(desktop.prefs.text('ask.prompt'), '');
-    expect(find.text(builtin), findsOneWidget);
+    expect(find.text('Modified'), findsNothing);
   });
 }
 
@@ -893,25 +802,14 @@ Finder _field(String hint) => find.byWidgetPredicate(
   (widget) => widget is TextField && widget.decoration?.hintText == hint,
 );
 
-/// Opens the menu of the first service below [title], and clicks [item].
-Future<void> _menu(WidgetTester tester, String title, String item) async {
-  final row = find.ancestor(
-    of: find.text(title).hitTestable(),
-    matching: find.byType(DecorationListItem),
-  );
-  await _click(
-    tester,
-    find.descendant(of: row.first, matching: find.byTooltip('More actions')),
-  );
-  await _pick(tester, item);
-}
+/// Opens the card of a service.
+Future<void> _edit(WidgetTester tester, String title) =>
+    tap(tester, find.byTooltip('Edit $title').first);
 
-Future<void> _openAsk(WidgetTester tester) async {
-  await openPage(tester, 'Settings');
-  await tester.scrollUntilVisible(
-    find.text('Ask anything'),
-    200,
-    scrollable: _list,
-  );
-  await _click(tester, find.text('More settings').last);
-}
+/// What stands beside a service, and tests it when clicked.
+Finder _check(String title, String says) => find.descendant(
+  of: find
+      .ancestor(of: find.text(title), matching: find.byType(DecorationListItem))
+      .first,
+  matching: find.text(says),
+);

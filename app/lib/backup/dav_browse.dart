@@ -6,11 +6,12 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
 import '../desktop.dart';
-import '../glyphs.dart';
 import '../rows.dart';
 import 'dav.dart';
 import 'review.dart';
-import 'sheet.dart';
+import '../editor.dart';
+import '../fields.dart';
+import 'rows.dart';
 import 'transfer.dart';
 
 /// Asks which backup on the server to restore, and downloads it. Answers what
@@ -19,10 +20,7 @@ Future<Json?> chooseDavBackup(
   BuildContext context,
   Desktop desktop,
   DavSettings settings,
-) => showFormSheet<Json>(
-  context: context,
-  builder: (_) => BrowseSheet(desktop: desktop, settings: settings),
-);
+) => showCard<Json>(context, BrowseSheet(desktop: desktop, settings: settings));
 
 class BrowseSheet extends StatefulWidget {
   const BrowseSheet({super.key, required this.desktop, required this.settings});
@@ -92,24 +90,21 @@ class _BrowseSheetState extends State<BrowseSheet> {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t) = desktop;
     final busy = _loading || _chosen.isNotEmpty;
-    return TransferSheet(
+    return EditorCard(
       phase: busy,
       title: l('webdav.restoreTitle'),
       description: widget.settings.destination,
       status: _problem,
-      locked: _chosen.isNotEmpty,
+      failed: true,
+      busy: _chosen.isNotEmpty,
       actions: [
         if (_problem.isNotEmpty)
           TextButton(
             onPressed: busy ? null : _load,
             child: Text(l('common.retry')),
           ),
-        TextButton(
-          onPressed: _chosen.isEmpty ? () => Navigator.of(context).pop() : null,
-          child: Text(l('common.cancel')),
-        ),
       ],
-      sections: [
+      children: [
         if (_loading)
           const Padding(
             padding: EdgeInsets.all(24),
@@ -122,7 +117,6 @@ class _BrowseSheetState extends State<BrowseSheet> {
             rows: [
               for (final file in _files)
                 ActionRow(
-                  glyph: AppGlyphs.backupRestore,
                   title: _title(desktop, '${file['name']}'),
                   trailing: RowValue(
                     _chosen == file['name']

@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 
 import 'app_page.dart';
+import 'scale.dart';
 
 /// The native window around the pages: `MainFlutterWindow.swift` and, on
 /// Windows, `window.cpp`.
@@ -58,6 +60,21 @@ abstract final class AppWindow {
     // A menu can open the window before anything here is listening.
     final page = await _channel.invokeMethod<String>('page');
     if (page != null) _pages.add(AppPage.values.byName(page));
+  }
+
+  static (double, double)? _title;
+
+  /// Where the title of the page is, from left to right. A double click there
+  /// zooms the window. Only a Mac needs it.
+  static void setTitleSpace(double start, double end) {
+    if (_title == (start, end) || !Platform.isMacOS) return;
+    _title = (start, end);
+    unawaited(
+      _channel.invokeMethod('title', [
+        start * interfaceScale,
+        end * interfaceScale,
+      ]),
+    );
   }
 
   /// Makes the title bar and the sidebar's material light, dark or, for

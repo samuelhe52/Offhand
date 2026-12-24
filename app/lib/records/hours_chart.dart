@@ -20,13 +20,17 @@ class HoursChart extends StatelessWidget {
       children: [
         SizedBox(
           height: 120,
-          child: CustomPaint(
-            painter: _Bars(
-              hours,
-              bar: colors.primary,
-              line: Divider.colorOf(context),
-              label: caption,
-              name: (count) => l('stats.timesValue', {'count': count}),
+          child: TweenAnimationBuilder(
+            tween: _HoursTween(end: hours),
+            duration: context.motionDuration(const Duration(milliseconds: 420)),
+            curve: Curves.easeOutCubic,
+            builder: (context, heights, child) => CustomPaint(
+              painter: _Bars(
+                heights,
+                bar: colors.primary,
+                line: Divider.colorOf(context),
+              ),
+              child: child,
             ),
             // The whole height of an hour answers the pointer, not only its bar.
             child: Row(
@@ -63,37 +67,43 @@ class HoursChart extends StatelessWidget {
   }
 }
 
+/// Goes from the bars of one time to those of another. They start at nothing.
+class _HoursTween extends Tween<List<double>> {
+  _HoursTween({required List<int> end}) : super(end: _parts(end));
+
+  /// The height of each bar, as a part of the highest one.
+  static List<double> _parts(List<int> hours) {
+    final peak = math.max(1, hours.fold(0, math.max));
+    return [for (final count in hours) count / peak];
+  }
+
+  @override
+  List<double> lerp(double t) => [
+    for (final (hour, part) in end!.indexed)
+      (begin?[hour] ?? 0) + (part - (begin?[hour] ?? 0)) * t,
+  ];
+}
+
 class _Bars extends CustomPainter {
-  _Bars(
-    this.hours, {
-    required this.bar,
-    required this.line,
-    required this.label,
-    required this.name,
-  });
+  const _Bars(this.heights, {required this.bar, required this.line});
 
   static const _top = Radius.circular(4);
 
-  final List<int> hours;
+  final List<double> heights;
   final Color bar;
   final Color line;
-  final TextStyle label;
-  final String Function(int count) name;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final peak = hours.fold(0, math.max);
-    final slot = size.width / hours.length;
+    final slot = size.width / heights.length;
     final width = math.min(24.0, slot * 0.7);
-    // Room for the number above the highest bar.
-    final height = size.height - 24;
     final paint = Paint()..color = bar;
-    for (final (hour, count) in hours.indexed) {
-      if (count == 0) continue;
+    for (final (hour, part) in heights.indexed) {
+      if (part <= 0) continue;
       canvas.drawRRect(
         RRect.fromLTRBAndCorners(
           slot * (hour + 0.5) - width / 2,
-          size.height - math.max(3, height * count / peak),
+          size.height - math.max(3, size.height * part),
           slot * (hour + 0.5) + width / 2,
           size.height,
           topLeft: _top,
@@ -111,18 +121,9 @@ class _Bars extends CustomPainter {
         grid,
       );
     }
-    if (peak == 0) return;
-    final text = TextPainter(
-      text: TextSpan(text: name(peak), style: label),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final x = slot * (hours.indexOf(peak) + 0.5) - text.width / 2;
-    text
-      ..paint(canvas, Offset(x.clamp(0, size.width - text.width), 2))
-      ..dispose();
   }
 
   @override
   bool shouldRepaint(_Bars old) =>
-      old.hours != hours || old.bar != bar || old.label != label;
+      old.heights != heights || old.bar != bar || old.line != line;
 }

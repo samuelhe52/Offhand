@@ -1,23 +1,22 @@
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
+import '../editor.dart';
 import '../fields.dart';
+import '../forms.dart';
 import '../rows.dart';
 import 'dav.dart';
-import 'sheet.dart';
+import 'rows.dart';
 
 const _suggestedUrl = 'https://dav.jianguoyun.com/dav';
 
 Future<void> editDavSettings(BuildContext context, Desktop desktop) =>
-    showFormSheet<void>(
-      context: context,
-      builder: (_) => DavSettingsSheet(desktop: desktop),
-    );
+    showCard<void>(context, DavSettingsSheet(desktop: desktop));
 
-/// Nothing is saved before the person presses Done.
+/// Nothing is saved before the person presses Save.
 class DavSettingsSheet extends StatefulWidget {
   const DavSettingsSheet({super.key, required this.desktop});
 
@@ -33,25 +32,21 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
   final _password = TextEditingController();
   late final TextEditingController _url;
   late final _username = TextEditingController(text: _draft.username);
-  bool _shown = false;
+
+  /// What the form held when it opened.
+  late final String _before;
 
   /// `test`, `save` or `remove` while that runs.
   String _task = '';
   String _status = '';
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
     if (!_saved) _draft.url = _suggestedUrl;
     _url = TextEditingController(text: _draft.url);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // A click beside the sheet does nothing. Someone who comes back from
-    // creating a password elsewhere could lose what they typed to it.
-    SheetDismissScope.of(context)?.value = () => SynchronousFuture(null);
+    _before = jsonEncode(_draft.json);
   }
 
   @override
@@ -71,13 +66,11 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
       ..confirmed = null
       ..enabled = false;
     _password.clear();
-    _shown = false;
     _status = '';
   });
 
   void _changePassword(String password) => setState(() {
     _draft.password = password;
-    if (password.isEmpty) _shown = false;
     _status = '';
   });
 
@@ -87,6 +80,7 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
     setState(() {
       _task = task;
       _status = '';
+      _failed = false;
     });
     try {
       if (task == 'test') {
@@ -99,6 +93,7 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
       }
     } catch (failure) {
       _status = davError(widget.desktop, failure, _draft.url);
+      _failed = true;
     }
     if (mounted) setState(() => _task = '');
   }
@@ -131,79 +126,52 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
         problem.isEmpty &&
         _draft.username.trim().isNotEmpty &&
         (canKeep || _draft.password.isNotEmpty);
-    final locked = _task == 'save' || _task == 'remove';
-    return TransferSheet(
+    return EditorCard(
       phase: _task,
       title: l('webdav.settingsTitle'),
-      locked: locked,
+      // What is being saved or tested stays as it was when that started.
+      busy: busy,
+      dirty: jsonEncode(_draft.json) != _before,
       status: _status,
+      failed: _failed,
+      side: _saved
+          ? DeleteButton(
+              label: t('Forget server', '移除服务器'),
+              onPressed: busy ? null : _remove,
+            )
+          : null,
       actions: [
         TextButton(
           onPressed: ready && !busy ? () => _run('test') : null,
           child: Text(l(_task == 'test' ? 'common.checking' : 'webdav.test')),
         ),
-        TextButton(
-          onPressed: locked ? null : () => Navigator.of(context).pop(),
-          child: Text(l('common.cancel')),
-        ),
-        FilledButton(
-          onPressed: ready && !busy ? () => _run('save') : null,
-          child: Text(l('webdav.done')),
-        ),
       ],
-      sections: [
-        // What is being saved must stay as it was when that started.
-        ExcludeFocus(
-          excluding: busy,
-          child: IgnorePointer(
-            ignoring: busy,
-            child: Opacity(
-              opacity: busy ? 0.6 : 1,
-              child: SectionColumn(
-                children: [
-                  _account(desktop, problem, canKeep: canKeep, ready: ready),
-                  SettingSection(
-                    footer: url.isEmpty || problem.isNotEmpty
-                        ? null
-                        : l('webdav.urlHint'),
-                    rows: [
-                      CheckRow(
-                        title: t(
-                          'Allow backups and removal of old Offhand copies '
-                              'only in:',
-                          '仅允许在以下目录备份和清理 Offhand 的旧备份：',
-                        ),
-                        subtitle: url.isEmpty || problem.isNotEmpty
-                            ? null
-                            : _draft.destination,
-                        value: _draft.confirmed == _draft.destination,
-                        onChanged: ready
-                            ? (on) => setState(() {
-                                _draft.confirmed = on
-                                    ? _draft.destination
-                                    : null;
-                                if (!on) _draft.enabled = false;
-                              })
-                            : null,
-                      ),
-                    ],
-                  ),
-                  _contents(desktop),
-                  _schedule(desktop),
-                  if (_saved)
-                    SettingSection(
-                      rows: [
-                        SettingRow(
-                          title: t('Forget server', '移除服务器'),
-                          onTap: _remove,
-                        ),
-                      ],
-                    ),
-                ],
+      save: l('common.save'),
+      onSave: ready && !busy ? () => _run('save') : null,
+      children: [
+        _account(desktop, problem, canKeep: canKeep, ready: ready),
+        SettingSection(
+          rows: [
+            CheckRow(
+              title: t(
+                'Offhand may add and delete backups in',
+                '允许 Offhand 在这里添加和删除备份',
               ),
+              subtitle: url.isEmpty || problem.isNotEmpty
+                  ? null
+                  : _draft.destination,
+              value: _draft.confirmed == _draft.destination,
+              onChanged: ready
+                  ? (on) => setState(() {
+                      _draft.confirmed = on ? _draft.destination : null;
+                      if (!on) _draft.enabled = false;
+                    })
+                  : null,
             ),
-          ),
+          ],
         ),
+        _contents(desktop),
+        _schedule(desktop),
       ],
     );
   }
@@ -218,56 +186,42 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
     return SettingSection(
       footer: l('webdav.jianguoyunHint'),
       rows: [
-        _Field(
+        FieldRow(
           label: l('webdav.url'),
           note: problem.isEmpty
               ? t(
-                  'Enter an existing folder. Backups go into their own folder '
-                      'inside it.',
-                  '请填写已有文件夹的地址。备份会保存在其中的独立文件夹里。',
+                  'An existing folder. Backups get one of their own in it.',
+                  '填写已有的文件夹，备份会放在其中单独的文件夹里。',
                 )
-              : problem,
-          bad: problem.isNotEmpty,
-          child: TextField(
+              : '',
+          warnings: [problem],
+          field: TextField(
             controller: _url,
             autocorrect: false,
             enableSuggestions: false,
-            decoration: const InputDecoration(hintText: _suggestedUrl),
+            decoration: inRow(hint: _suggestedUrl),
             onChanged: (_) => _changeAccount(),
           ),
         ),
-        _Field(
+        FieldRow(
           label: l('webdav.username'),
-          child: TextField(
+          field: TextField(
             controller: _username,
+            decoration: inRow(),
             autocorrect: false,
             enableSuggestions: false,
             onChanged: (_) => _changeAccount(),
           ),
         ),
-        _Field(
+        FieldRow(
           label: l('webdav.password'),
-          child: TextField(
+          field: SecretField(
             controller: _password,
-            obscureText: !_shown,
-            autocorrect: false,
-            enableSuggestions: false,
+            hint: canKeep ? t('Saved. Type to replace', '已保存，输入即可替换') : null,
             onChanged: _changePassword,
-            onSubmitted: (_) {
+            onSubmitted: () {
               if (ready) _run('test');
             },
-            decoration: InputDecoration(
-              hintText: canKeep ? t('Leave blank to keep', '留空保留已保存的密码') : null,
-              suffixIcon: IconButton(
-                tooltip: _shown
-                    ? t('Hide password', '隐藏密码')
-                    : t('Show password', '显示密码'),
-                onPressed: _draft.password.isEmpty
-                    ? null
-                    : () => setState(() => _shown = !_shown),
-                icon: GlyphIcon(_shown ? Glyphs.eyeOff : Glyphs.eye),
-              ),
-            ),
           ),
         ),
       ],
@@ -279,10 +233,6 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
     return SettingSection(
       title: l('webdav.contentTitle'),
       rows: [
-        SettingRow(
-          title: l('webdav.includeConfig'),
-          trailing: RowValue(l('webdav.always')),
-        ),
         ToggleRow(
           title: l('webdav.includeHistory'),
           value: _draft.history,
@@ -290,18 +240,17 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
         ),
         ToggleRow(
           title: l('webdav.includeAudio'),
+          subtitle: !_draft.audio
+              ? null
+              : _draft.history
+              ? l('webdav.audioOnHint')
+              : t(
+                  'Without the history, they come back as loose files.',
+                  '不含历史记录时，录音会恢复为零散的文件。',
+                ),
           value: _draft.audio,
           onChanged: (on) => setState(() => _draft.audio = on),
         ),
-        if (_draft.audio) WarningRow(l('webdav.audioOnHint')),
-        if (_draft.audio && !_draft.history)
-          ExplanationRow(
-            t(
-              'Without History, recordings restore as separate files without '
-                  'linked playback.',
-              '不含历史记录时，录音会恢复为独立文件，无法在历史记录中播放。',
-            ),
-          ),
       ],
     );
   }
@@ -331,42 +280,4 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
       ],
     );
   }
-}
-
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.label,
-    this.note,
-    this.bad = false,
-    required this.child,
-  });
-
-  final String label;
-  final String? note;
-
-  /// The note says why the text cannot be used.
-  final bool bad;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => DecorationListItem(
-    title: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
-        children: [
-          Text(label, style: context.listCaptionStyle),
-          child,
-          if (note case final note?)
-            Text(
-              note,
-              style: context.listCaptionStyle.copyWith(
-                color: bad ? context.colorScheme.error : null,
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
 }

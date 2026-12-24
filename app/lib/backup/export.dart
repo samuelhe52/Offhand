@@ -2,17 +2,17 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
+import '../customize/words.dart';
 import '../desktop.dart';
-import '../glyphs.dart';
 import '../rows.dart';
-import 'sheet.dart';
+import '../editor.dart';
+import '../fields.dart';
+import 'rows.dart';
 
 /// Asks what the settings file should hold. Answers the `selection` of
 /// `backup_export`, or null.
-Future<Json?> chooseExport(BuildContext context) => showFormSheet<Json>(
-  context: context,
-  builder: (context) => ExportSheet(desktop: Desktop.of(context)),
-);
+Future<Json?> chooseExport(BuildContext context) =>
+    showCard<Json>(context, ExportSheet(desktop: Desktop.of(context)));
 
 class ExportSheet extends StatefulWidget {
   const ExportSheet({super.key, required this.desktop});
@@ -59,27 +59,13 @@ class _ExportSheetState extends State<ExportSheet> {
     final Desktop(:l) = desktop;
     final count =
         _chosenGroups.length + _chosenPresets.length + (_replacements ? 1 : 0);
-    return TransferSheet(
+    return EditorCard(
       title: l('configTransfer.exportTitle'),
-      description: l('configTransfer.exportDesc'),
-      status: _all
-          ? l('configTransfer.singleJson')
-          : count > 0
-          ? l('configTransfer.selectedCount', {'count': count})
-          : l('configTransfer.nothingSelected'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l('configTransfer.cancel')),
-        ),
-        FilledButton(
-          onPressed: _all || count > 0
-              ? () => Navigator.of(context).pop(_selection)
-              : null,
-          child: Text(l('configTransfer.export')),
-        ),
-      ],
-      sections: [
+      save: l('configTransfer.export'),
+      onSave: _all || count > 0
+          ? () => Navigator.of(context).pop(_selection)
+          : null,
+      children: [
         SegmentedControl(
           segments: [
             (true, l('configTransfer.fullConfig')),
@@ -95,37 +81,25 @@ class _ExportSheetState extends State<ExportSheet> {
 
   List<Widget> _everything(Desktop desktop) {
     final Desktop(:l) = desktop;
-    String count(String key, int count) => count > 0
-        ? l('configTransfer.$key', {'count': count})
-        : l('configTransfer.none');
     return [
       SettingSection(
-        footer: l('configTransfer.noHistory'),
         rows: [
-          for (final (glyph, title, value) in [
-            (AppGlyphs.sliders, 'appSettings', null),
-            (AppGlyphs.key, 'aiProviders', l('configTransfer.containsKeys')),
-            (
-              AppGlyphs.book,
-              'hotwordGroups',
-              count('groupCount', _groups.length),
-            ),
-            (AppGlyphs.swap, 'textReplacements', count('ruleCount', _rules)),
-            (
-              AppGlyphs.sparkle,
-              'promptPresets',
-              count('presetCount', _presets.length),
-            ),
+          SettingRow(title: l('configTransfer.appSettings')),
+          SettingRow(
+            title: l('configTransfer.aiProviders'),
+            subtitle: l('configTransfer.keyWarning'),
+            problem: true,
+          ),
+          for (final (title, count) in [
+            ('hotwordGroups', _groups.length),
+            ('textReplacements', _rules),
+            ('promptPresets', _presets.length),
           ])
-            SettingRow(
-              glyph: glyph,
-              title: l('configTransfer.$title'),
-              subtitle: value == null
-                  ? l('configTransfer.appSettingsMeta')
-                  : null,
-              trailing: value == null ? null : RowValue(value),
-            ),
-          WarningRow(l('configTransfer.keyWarning')),
+            if (count > 0)
+              SettingRow(
+                title: l('configTransfer.$title'),
+                trailing: RowValue('$count'),
+              ),
         ],
       ),
     ];
@@ -135,70 +109,54 @@ class _ExportSheetState extends State<ExportSheet> {
     final Desktop(:l) = desktop;
     Widget section(
       String title,
-      String empty,
       List<Json> items,
       Set<Object?> chosen, [
       String Function(Json item)? note,
-    ]) {
-      final all = chosen.length == items.length;
-      return SettingSection(
-        title: l('configTransfer.$title'),
-        rows: [
-          if (items.isEmpty) ExplanationRow(l('configTransfer.$empty')),
-          if (items.length > 1)
-            SettingRow(
-              title: l('configTransfer.${all ? 'clear' : 'selectAll'}'),
-              onTap: () => setState(
-                () => all
-                    ? chosen.clear()
-                    : chosen.addAll(items.map((item) => item['id'])),
-              ),
+    ]) => SettingSection(
+      key: ValueKey(title),
+      title: l('configTransfer.$title'),
+      rows: [
+        for (final item in items)
+          CheckRow(
+            title: '${item['name']}',
+            trailing: note == null ? null : RowValue(note(item)),
+            value: chosen.contains(item['id']),
+            onChanged: (on) => setState(
+              () => on ? chosen.add(item['id']) : chosen.remove(item['id']),
             ),
-          for (final item in items)
-            CheckRow(
-              title: '${item['name']}',
-              trailing: note == null ? null : RowValue(note(item)),
-              value: chosen.contains(item['id']),
-              onChanged: (on) => setState(
-                () => on ? chosen.add(item['id']) : chosen.remove(item['id']),
-              ),
-            ),
-        ],
-      );
-    }
+          ),
+      ],
+    );
 
-    final nothing = _groups.isEmpty && _presets.isEmpty && _rules == 0;
+    if (_groups.isEmpty && _presets.isEmpty && _rules == 0) {
+      return [
+        SettingSection(
+          rows: [ExplanationRow(l('configTransfer.nothingToShare'))],
+        ),
+      ];
+    }
     return [
-      section(
-        'hotwordGroups',
-        'noHotwords',
-        _groups,
-        _chosenGroups,
-        (group) => l('configTransfer.wordCount', {
-          'count': (group['words']! as List).length,
-        }),
-      ),
-      SettingSection(
-        title: l('configTransfer.textReplacements'),
-        rows: [
-          if (_rules > 0)
+      if (_groups.isNotEmpty)
+        section(
+          'hotwordGroups',
+          _groups,
+          _chosenGroups,
+          (group) => countedWords(desktop, (group['words']! as List).length),
+        ),
+      if (_rules > 0)
+        SettingSection(
+          key: const ValueKey('rules'),
+          rows: [
             CheckRow(
-              title: l('configTransfer.allReplacementRules'),
-              trailing: RowValue(
-                l('configTransfer.ruleCount', {'count': _rules}),
-              ),
+              title: l('configTransfer.textReplacements'),
+              trailing: RowValue('$_rules'),
               value: _replacements,
               onChanged: (on) => setState(() => _replacements = on),
-            )
-          else
-            ExplanationRow(l('configTransfer.noReplacements')),
-        ],
-      ),
-      section('promptPresets', 'noPresets', _presets, _chosenPresets),
-      ListFooter(
-        text: l('configTransfer.${nothing ? 'nothingToShare' : 'safeToShare'}'),
-        last: true,
-      ),
+            ),
+          ],
+        ),
+      if (_presets.isNotEmpty)
+        section('promptPresets', _presets, _chosenPresets),
     ];
   }
 }

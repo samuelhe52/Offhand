@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 import '../desktop.dart';
 import '../fields.dart';
 import '../glyphs.dart';
+import '../rows.dart';
 import 'dictation.dart';
 import 'edit_sheet.dart';
 import 'export.dart';
@@ -19,8 +20,9 @@ const _small = ButtonStyle(
   tapTargetSize: TapTargetSize.shrinkWrap,
 );
 
-/// One dictation. A click copies its text, and the arrow opens the details.
-class DictationRow extends StatelessWidget {
+/// One dictation. A click opens its details. Its buttons show while the pointer
+/// or the keyboard is on the row.
+class DictationRow extends StatefulWidget {
   const DictationRow({
     super.key,
     required this.dictation,
@@ -41,7 +43,18 @@ class DictationRow extends StatelessWidget {
   final void Function(BuildContext row) onToggle;
 
   @override
+  State<DictationRow> createState() => _DictationRowState();
+}
+
+class _DictationRowState extends State<DictationRow> {
+  bool _pointed = false;
+  bool _focused = false;
+
+  Dictation get dictation => widget.dictation;
+
+  @override
   Widget build(BuildContext context) {
+    final position = widget.position;
     final desktop = Desktop.of(context);
     final card = context.raisedSurfaceLevel.colorOf(context.colorScheme);
     final last =
@@ -57,9 +70,18 @@ class DictationRow extends StatelessWidget {
             if (!last) BoxShadow(color: card, offset: const Offset(0, 1)),
           ],
         ),
-        child: ListenableBuilder(
-          listenable: dictation,
-          builder: (context, _) => _row(context, desktop),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _pointed = true),
+          onExit: (_) => setState(() => _pointed = false),
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (focused) => setState(() => _focused = focused),
+            child: ListenableBuilder(
+              listenable: dictation,
+              builder: (context, _) => _row(context, desktop),
+            ),
+          ),
         ),
       ),
     );
@@ -73,7 +95,9 @@ class DictationRow extends StatelessWidget {
       minVerticalPadding: 8,
       // A minimum would centre a closed row, and its text would jump on opening.
       minHeight: 0,
-      onPressed: open || words.isEmpty ? null : () => desktop.copy(words),
+      onPressed: open || dictation.busy == 'retry'
+          ? null
+          : () => widget.onToggle(context),
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -89,22 +113,28 @@ class DictationRow extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: words.isEmpty
                       ? _NoWords(entry: entry)
-                      : _Words(words, found: found, selectable: open),
+                      : _Words(words, found: widget.found, selectable: open),
                 ),
               ),
               const SizedBox(width: 8),
               _tools(context, desktop),
             ],
           ),
-          if (open)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(_timeWidth, 4, 0, 6),
-              child: _Details(
-                dictation: dictation,
-                player: player,
-                found: found,
-              ),
-            ),
+          AnimatedSize(
+            duration: context.motionDuration(const Duration(milliseconds: 220)),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !open
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(_timeWidth, 4, 0, 6),
+                    child: _Details(
+                      dictation: dictation,
+                      player: widget.player,
+                      found: widget.found,
+                    ),
+                  ),
+          ),
         ],
       ),
     );
@@ -114,56 +144,72 @@ class DictationRow extends StatelessWidget {
     final l = desktop.l;
     final entry = dictation.entry;
     final open = dictation.open;
-    return Row(
-      children: [
-        if (entry.words.isNotEmpty)
+    // What is not needed yet keeps its place, so that the text never moves.
+    Widget quiet(Widget button, {bool always = false}) => AnimatedOpacity(
+      opacity: always || open || _pointed || _focused ? 1 : 0,
+      duration: context.motionDuration(const Duration(milliseconds: 120)),
+      child: button,
+    );
+    final again = !open && entry.words.isEmpty && entry.hasAudio;
+    // Ends where the line under the row does, as other rows do.
+    return Transform.translate(
+      offset: const Offset(6, 0),
+      child: Row(
+        children: [
+          if (entry.words.isNotEmpty)
+            quiet(CopyButton(() => entry.words, style: _small)),
+          if (again && entry.failed(desktop))
+            IconButton(
+              style: _small,
+              tooltip: l('record.reprocess'),
+              onPressed: _recognizeAgain(context, desktop, dictation),
+              icon: dictation.busy == 'retry'
+                  ? const ActivityIndicator(size: 20)
+                  : const GlyphIcon(AppGlyphs.sync),
+            )
+          else
+            quiet(
+              always: entry.favorite,
+              IconButton(
+                style: _small,
+                tooltip: l(
+                  entry.favorite ? 'record.unfavorite' : 'record.favorite',
+                ),
+                onPressed: dictation.may('star')
+                    ? () => dictation.run(
+                        desktop,
+                        'star',
+                        () => desktop.core.call('edit_record', {
+                          'id': entry.id,
+                          'patch': {'favorite': !entry.favorite},
+                        }),
+                      )
+                    : null,
+                icon: entry.favorite
+                    ? const GlyphIcon(
+                        AppGlyphs.star,
+                        fill: 1,
+                        color: Color(0xFFF59E0B),
+                      )
+                    : const GlyphIcon(AppGlyphs.star),
+              ),
+            ),
           IconButton(
             style: _small,
-            tooltip: l('record.copyText'),
-            onPressed: () => desktop.copy(entry.words),
-            icon: const GlyphIcon(Glyphs.copy),
-          )
-        else if (!open && entry.hasAudio && entry.failed(desktop))
-          IconButton(
-            style: _small,
-            tooltip: l('record.reprocess'),
-            onPressed: _recognizeAgain(context, desktop, dictation),
-            icon: dictation.busy == 'retry'
-                ? const ActivityIndicator(size: 20)
-                : const GlyphIcon(AppGlyphs.sync),
+            tooltip: l(open ? 'record.collapse' : 'record.expand'),
+            onPressed: dictation.busy == 'retry'
+                ? null
+                : () => widget.onToggle(context),
+            icon: Turning(
+              turned: open,
+              child: GlyphIcon(
+                Glyphs.chevronDown,
+                color: context.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
-        IconButton(
-          style: _small,
-          tooltip: l(entry.favorite ? 'record.unfavorite' : 'record.favorite'),
-          onPressed: dictation.may('star')
-              ? () => dictation.run(
-                  desktop,
-                  'star',
-                  () => desktop.core.call('edit_record', {
-                    'id': entry.id,
-                    'patch': {'favorite': !entry.favorite},
-                  }),
-                )
-              : null,
-          icon: entry.favorite
-              ? const GlyphIcon(
-                  AppGlyphs.star,
-                  fill: 1,
-                  color: Color(0xFFF59E0B),
-                )
-              : const GlyphIcon(AppGlyphs.star),
-        ),
-        IconButton(
-          style: _small,
-          tooltip: l(open ? 'record.collapse' : 'record.expand'),
-          onPressed: dictation.busy == 'retry' ? null : () => onToggle(context),
-          icon: AnimatedRotation(
-            turns: open ? 0.5 : 0,
-            duration: context.motionDuration(midDuration),
-            child: const GlyphIcon(Glyphs.chevronDown),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -179,27 +225,21 @@ VoidCallback? _recognizeAgain(
   return () async {
     if (dictation.busy.isNotEmpty) return;
     final Desktop(:l, :t) = desktop;
-    final local = desktop.prefs.text('workMode') == 'local';
-    // Nothing leaves the Mac and nothing the person wrote is lost.
-    final harmless = local && !entry.edited;
-    if (!harmless &&
+    // What was said to this computer alone would now leave it.
+    final leaves =
+        desktop.prefs.text('workMode') != 'local' &&
+        entry.text('workMode') == 'local';
+    if ((leaves || entry.edited) &&
         !await confirm(
           context,
           title: l('record.reprocess'),
           message: [
-            t(
-              'Transcribe again with the current voice engine? A successful '
-                  'result replaces this text, including any edits.',
-              '使用当前语音引擎重新识别？成功后会替换这条记录的文字，包括手动修改的内容。',
-            ),
-            if (!local)
-              t(
-                'The recording will be sent to the current voice service.',
-                '录音将发送至当前语音服务。',
-              ),
-          ].join('\n\n'),
+            if (entry.edited) t('Your edits are replaced.', '你修改的内容会被替换。'),
+            if (leaves)
+              t('The recording goes to your cloud service.', '录音会发给你的云端服务。'),
+          ].join(' '),
           action: l('record.reprocess'),
-          destructive: false,
+          destructive: entry.edited,
         )) {
       return;
     }
@@ -349,16 +389,8 @@ class _Details extends StatelessWidget {
     final entry = dictation.entry;
     if (!await confirm(
       context,
-      title: desktop.l('record.deleteRecord'),
-      message: entry.hasAudio
-          ? desktop.t(
-              'Delete this record and its recording? This cannot be undone.',
-              '确认删除这条记录及其录音？此操作无法撤销。',
-            )
-          : desktop.t(
-              'Delete this record? This cannot be undone.',
-              '确认删除这条记录？此操作无法撤销。',
-            ),
+      title: desktop.t('Delete this dictation?', '删除这条听写？'),
+      message: desktop.t('This cannot be undone.', '此操作无法撤销。'),
       action: desktop.l('record.delete'),
     )) {
       return;
@@ -368,11 +400,11 @@ class _Details extends StatelessWidget {
     });
   }
 
-  Future<void> _export(BuildContext context, Desktop desktop) => dictation.run(
+  Future<void> _export(Desktop desktop) => dictation.run(
     desktop,
     'export',
     () => exportRecords(
-      context,
+      desktop,
       title: desktop.l('record.downloadAudio'),
       name:
           'offhand_'
@@ -390,7 +422,6 @@ class _Details extends StatelessWidget {
     final entry = dictation.entry;
     final caption = context.listCaptionStyle;
     final problem = entry.problem(desktop);
-    final reason = entry.text('aiReason');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
@@ -402,7 +433,7 @@ class _Details extends StatelessWidget {
             found: null,
             style: caption,
           ),
-        if (entry.heard.isNotEmpty)
+        if (entry.heard.isNotEmpty && entry.heard != entry.words)
           _Words(
             entry.heard,
             label: l('record.asrLabel'),
@@ -410,8 +441,6 @@ class _Details extends StatelessWidget {
             style: caption,
           ),
         SelectableText(entry.details(desktop), style: caption),
-        if (reason.isNotEmpty && entry.text('aiStatus') != 'applied')
-          SelectableText('AI: $reason', style: caption),
         if (dictation.error.isNotEmpty) _Problem(dictation.error),
         ListenableBuilder(
           listenable: player,
@@ -452,7 +481,7 @@ class _Details extends StatelessWidget {
                           label: l('record.downloadAudio'),
                           working: dictation.busy == 'export',
                           onPressed: dictation.may('export')
-                              ? () => _export(context, desktop)
+                              ? () => _export(desktop)
                               : null,
                         ),
                         _Action(
@@ -468,7 +497,7 @@ class _Details extends StatelessWidget {
                       ],
                       _Action(
                         glyph: AppGlyphs.delete,
-                        label: l('record.deleteRecord'),
+                        label: l('record.delete'),
                         color: context.colorScheme.error,
                         onPressed: dictation.may('remove')
                             ? () => _remove(context, desktop)

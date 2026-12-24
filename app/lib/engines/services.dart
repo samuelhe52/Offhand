@@ -33,7 +33,7 @@ String origin(String address) {
 }
 
 String latency(int ms) =>
-    ms < 1000 ? '${ms}ms' : '${(ms / 1000).toStringAsFixed(1)}s';
+    ms < 1000 ? '$ms ms' : '${(ms / 1000).toStringAsFixed(1)} s';
 
 enum Tone { plain, good, slow, bad }
 
@@ -125,6 +125,13 @@ extension Services on Desktop {
     return l('asrProvider.$key${suffix}Blurb');
   }
 
+  /// Whether the speech service in use also cleans up what it hears, so that no
+  /// AI service is asked.
+  bool get speechCleansUp {
+    final service = prefs.text('workMode') == 'local' ? null : speechService;
+    return service != null && recognitionModel(service)?['integrated'] == true;
+  }
+
   /// The model a speech service runs. Older settings name the model by its
   /// route or by the provider's own name for it.
   Json? recognitionModel(Json service) {
@@ -191,24 +198,12 @@ extension Services on Desktop {
     return address.isEmpty ? label : '$label · ${address.split('://').last}';
   }
 
-  /// How long a test took, judged against [audio] seconds of speech.
-  ({String label, Tone tone}) grade(int ms, [num? audio]) {
-    final limits = audio == null
-        ? const [200, 500, 1000, 2000]
-        : [
-            for (final each in const [150, 300, 500, 800]) each * audio,
-          ];
-    final level = limits.indexWhere((limit) => ms < limit);
-    const keys = ['instant', 'fast', 'normal', 'slow'];
-    return (
-      label: l('grade.${level < 0 ? 'tooSlow' : keys[level]}'),
-      tone: switch (level) {
-        < 0 => Tone.bad,
-        3 => Tone.slow,
-        _ => Tone.good,
-      },
-    );
-  }
+  /// How good [ms] is for an answer, or for [audio] seconds of speech.
+  Tone grade(int ms, [num? audio]) => ms < (audio == null ? 1000 : 500 * audio)
+      ? Tone.good
+      : ms < (audio == null ? 2000 : 800 * audio)
+      ? Tone.slow
+      : Tone.bad;
 
   String dateAndTime(int ms) =>
       DateFormat.yMd(locale)

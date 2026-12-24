@@ -8,9 +8,11 @@ import 'package:offhand/app_page.dart';
 import 'package:offhand/backup/dav_browse.dart';
 import 'package:offhand/backup/dav_settings.dart';
 import 'package:offhand/backup/review.dart';
-import 'package:offhand/backup/sheet.dart';
+import 'package:offhand/backup/rows.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
+import 'package:offhand/editor.dart';
+import 'package:offhand/pages/backup.dart';
 import 'package:offhand/rows.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -112,13 +114,20 @@ Json _everything() => _backup({
   'shorterRetention': 30,
 });
 
-/// The list on top: the page's or a dialog's.
-Finder _list() => find
-    .descendant(
-      of: find.byType(SectionsView).hitTestable().last,
-      matching: find.byType(Scrollable),
-    )
-    .first;
+/// What scrolls on top: the page or a card.
+Finder _list() {
+  final cards = find.byType(EditorCard);
+  return find
+      .descendant(
+        of: cards.evaluate().isEmpty ? find.byType(BackupPage) : cards.last,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      )
+      .first;
+}
 
 /// Scrolls through the list on top, so that all of it is laid out.
 Future<void> _scroll(WidgetTester tester, String name) async {
@@ -144,6 +153,12 @@ Future<void> _press(WidgetTester tester, String text) async {
   await settle(tester);
 }
 
+Future<void> _close(WidgetTester tester) =>
+    tap(tester, find.byTooltip('Close').last);
+
+Future<void> _settings(WidgetTester tester, Desktop desktop) =>
+    tap(tester, find.byTooltip(desktop.l('webdav.settingsTitle')));
+
 /// Chooses a file to import.
 Future<void> _read(WidgetTester tester, Desktop desktop) async {
   answer(tester, 'offhand/files', (_) => ['/tmp/backup.zip']);
@@ -165,8 +180,7 @@ void main() {
         );
         final desktop = await openApp(tester, core, size: size);
         final l = desktop.l;
-        final title = l('nav.backup');
-        await openPage(tester, title);
+        await openPage(tester, AppPage.backup);
         await _scroll(tester, 'backup-$name');
 
         answer(
@@ -188,8 +202,7 @@ void main() {
         await tester.tap(find.text(l('backup.import')).last);
         await settle(tester);
         await _scroll(tester, 'review-$name');
-        await tester.tap(find.text(l('configTransfer.cancel')).last);
-        await settle(tester);
+        await tap(tester, find.byTooltip(l('common.close')).last);
 
         core.replies['webdav_list'] = (_) => [
           {'name': _name, 'size': 123456789},
@@ -197,8 +210,8 @@ void main() {
         ];
         await _press(tester, l('webdav.restore'));
         await _scroll(tester, 'browse-$name');
-        await _press(tester, l('common.cancel'));
-        await _press(tester, l('webdav.settingsTitle'));
+        await tap(tester, find.byTooltip(l('common.close')).last);
+        await _settings(tester, desktop);
         await _scroll(tester, 'dav-$name');
       });
     }
@@ -208,7 +221,7 @@ void main() {
     final core = FakeCore(prefs: _own);
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     final saving = Completer<String?>();
     final names = <Object?>[];
     answer(tester, 'offhand/files', (call) {
@@ -240,7 +253,11 @@ void main() {
         'replacements': true,
       },
     });
-    expect(find.text('/tmp/mine.json'), findsOneWidget);
+    expect(find.textContaining('mine.json'), findsOneWidget);
+    await tap(tester, find.text(l('history.show')));
+    expect(core.argsOf('reveal_file_in_folder').single, {
+      'filePath': '/tmp/mine.json',
+    });
 
     answer(tester, 'offhand/files', (_) => null);
     await tester.tap(find.text(l('backup.export')).last);
@@ -254,7 +271,7 @@ void main() {
     core.replies['backup_export'] = (_) => done.future;
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     answer(tester, 'offhand/files', (_) => '/tmp/all.zip');
     await tester.tap(find.text(l('backup.export')).last);
     await settle(tester);
@@ -268,23 +285,23 @@ void main() {
     });
     await settle(tester);
     expect(find.text('42%'), findsOneWidget);
-    expect(find.text('/tmp/all.zip'), findsNothing);
+    expect(find.textContaining('all.zip'), findsNothing);
     done.completeError(const CoreError('disk'));
     await settle(tester);
     expect(find.text('42%'), findsNothing);
-    expect(find.text('/tmp/all.zip'), findsNothing);
+    expect(find.textContaining('all.zip'), findsNothing);
     expect(find.byType(WarningRow), findsOneWidget);
   });
 
   testApp('a backup that is not imported is let go', (tester) async {
     final core = FakeCore()..replies['backup_inspect'] = (_) => _backup();
     final desktop = await openApp(tester, core);
-    await openPage(tester, desktop.l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     await _read(tester, desktop);
-    expect(find.text('Overwrite 41 settings'), findsOneWidget);
-    expect(find.text('Replace · 3'), findsOneWidget);
-    expect(find.text('Clear'), findsOneWidget);
-    await _press(tester, desktop.l('configTransfer.cancel'));
+    expect(find.text('41, replacing yours'), findsOneWidget);
+    expect(find.text('3, replacing yours'), findsOneWidget);
+    expect(find.text('Cleared'), findsOneWidget);
+    await _close(tester);
     expect(core.argsOf('backup_cancel'), [
       {'token': 'ticket'},
     ]);
@@ -299,13 +316,13 @@ void main() {
     expect(core.argsOf('backup_apply'), isEmpty);
   });
 
-  testApp('importing waits for each agreement and runs once', (tester) async {
+  testApp('importing waits for the agreement and runs once', (tester) async {
     final core = FakeCore()..replies['backup_inspect'] = (_) => _everything();
     final applied = Completer<Json>();
     core.replies['backup_apply'] = (_) => applied.future;
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     await _read(tester, desktop);
     final button = find.widgetWithText(
       FilledButton,
@@ -313,12 +330,7 @@ void main() {
     );
     bool ready() => tester.widget<FilledButton>(button).onPressed != null;
     expect(ready(), isFalse);
-    await _press(
-      tester,
-      'Apply the shorter period and delete older recordings',
-    );
-    expect(ready(), isFalse);
-    await _press(tester, 'Keep this input: Podcast Microphone');
+    await _press(tester, 'Delete recordings older than 30 days');
     expect(ready(), isTrue);
 
     core.send('session', {'busy': true, 'turn': 1});
@@ -340,9 +352,9 @@ void main() {
 
     applied.complete({'folder': 'f1', 'path': '/Users/me/Recordings'});
     await settle(tester);
-    await _press(tester, 'Open recordings folder');
+    await _press(tester, 'Recordings without a dictation');
     expect(core.argsOf('backup_open_folder').single, {'folder': 'f1'});
-    await _press(tester, l('configTransfer.close'));
+    await _press(tester, 'Done');
     expect(find.byType(ReviewSheet), findsNothing);
     expect(core.argsOf('backup_cancel'), isEmpty);
   });
@@ -352,12 +364,12 @@ void main() {
     core.failures['backup_apply'] = 'The microphone changed.';
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     await _read(tester, desktop);
     await _press(tester, l('configTransfer.overwriteImport'));
     expect(find.text(l('configTransfer.importDone')), findsNothing);
     expect(find.text(l('configTransfer.overwriteImport')), findsNothing);
-    await _press(tester, l('configTransfer.close'));
+    await _close(tester);
     expect(core.argsOf('backup_apply'), hasLength(1));
     expect(core.argsOf('backup_cancel'), isEmpty);
   });
@@ -367,13 +379,16 @@ void main() {
     final reading = Completer<Json>();
     core.replies['backup_inspect'] = (_) => reading.future;
     final desktop = await openApp(tester, core);
-    await openPage(tester, desktop.l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     await _read(tester, desktop);
-    // The question about the file must not meet another dialog.
-    for (final row in ['webdav.restore', 'webdav.settingsTitle']) {
-      await _press(tester, desktop.l(row));
-      expect(find.byType(TransferSheet), findsNothing);
-    }
+    // The question about the file must not meet another card.
+    await _press(tester, desktop.l('webdav.restore'));
+    await tester.tap(
+      find.byTooltip(desktop.l('webdav.settingsTitle')),
+      warnIfMissed: false,
+    );
+    await settle(tester);
+    expect(find.byType(EditorCard), findsNothing);
 
     desktop.page.value = AppPage.home;
     await settle(tester);
@@ -388,25 +403,23 @@ void main() {
   ) async {
     final core = FakeCore(prefs: _dav);
     final desktop = await openApp(tester, core);
-    await openPage(tester, desktop.l('nav.backup'));
-    await _press(tester, desktop.l('webdav.settingsTitle'));
+    await openPage(tester, AppPage.backup);
+    await _settings(tester, desktop);
     await tester.enterText(find.byType(TextField).at(2), 'typed password');
     await settle(tester);
-    // The first click only takes the focus from the field.
-    for (var i = 0; i < 2; i++) {
-      await tester.tapAt(const Offset(1100, 740));
-      await settle(tester);
-    }
-    expect(find.byType(DavSettingsSheet), findsOneWidget);
+    await tester.tapAt(const Offset(1100, 740));
+    await settle(tester);
+    expect(find.text('Discard your changes?'), findsOneWidget);
     await _press(tester, desktop.l('common.cancel'));
-    expect(find.byType(DavSettingsSheet), findsNothing);
+    expect(find.byType(DavSettingsSheet), findsOneWidget);
+    expect(find.text('typed password'), findsOneWidget);
   });
 
   testApp('the saved password is never written back', (tester) async {
     final core = FakeCore(prefs: _dav);
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     await _press(tester, l('webdav.autoLabel'));
     const saved = {
       'login': {'url': _url, 'username': 'alice@example.org', 'password': ''},
@@ -422,21 +435,21 @@ void main() {
     ];
     expect(sent().last, {...saved, 'enabled': false});
 
-    await _press(tester, l('webdav.settingsTitle'));
-    await _press(tester, l('webdav.done'));
+    await _settings(tester, desktop);
+    await _press(tester, l('common.save'));
     expect(sent().last, saved);
     expect(find.byType(DavSettingsSheet), findsNothing);
 
     // Another account starts without the password and the permission.
-    await _press(tester, l('webdav.settingsTitle'));
+    await _settings(tester, desktop);
     await tester.enterText(find.byType(TextField).at(1), 'bob');
     await settle(tester);
-    await _press(tester, l('webdav.done'));
+    await _press(tester, l('common.save'));
     expect(sent(), hasLength(2), reason: 'needs a password');
     await tester.enterText(find.byType(TextField).at(2), 'secret');
     await settle(tester);
     core.failures['webdav_configure'] = 'unauthorized';
-    await _press(tester, l('webdav.done'));
+    await _press(tester, l('common.save'));
     expect(sent().last, {
       ...saved,
       'login': {'url': _url, 'username': 'bob', 'password': 'secret'},
@@ -456,8 +469,8 @@ void main() {
   testApp('forgetting the server asks first', (tester) async {
     final core = FakeCore(prefs: _dav);
     final desktop = await openApp(tester, core);
-    await openPage(tester, desktop.l('nav.backup'));
-    await _press(tester, desktop.l('webdav.settingsTitle'));
+    await openPage(tester, AppPage.backup);
+    await _settings(tester, desktop);
     await _press(tester, 'Forget server');
     await _press(tester, desktop.l('common.cancel'));
     expect(core.argsOf('webdav_configure'), isEmpty);
@@ -475,7 +488,7 @@ void main() {
     core.replies['webdav_progress'] = (_) => asked.future;
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     core.send('webdav-backup-progress', {'phase': 'uploading', 'percent': 61});
     await settle(tester);
     // An answer from before the news.
@@ -512,7 +525,7 @@ void main() {
     core.failures['webdav_restore'] = 'downloadSize';
     final desktop = await openApp(tester, core);
     final l = desktop.l;
-    await openPage(tester, l('nav.backup'));
+    await openPage(tester, AppPage.backup);
     await _press(tester, l('webdav.restore'));
     final file = find.descendant(
       of: find.byType(BrowseSheet),
@@ -542,7 +555,7 @@ void main() {
     expect(find.byType(BrowseSheet), findsNothing);
     expect(find.byType(ReviewSheet), findsOneWidget);
     expect(core.argsOf('backup_apply'), isEmpty);
-    await _press(tester, l('configTransfer.cancel'));
+    await _close(tester);
     expect(core.argsOf('backup_cancel').single, {'token': 'ticket'});
   });
 }

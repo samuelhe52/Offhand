@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/records/dictation_row.dart';
@@ -163,7 +164,7 @@ void main() {
           },
         );
         final desktop = await openApp(tester, core, size: size);
-        await openPage(tester, desktop.l('nav.history'));
+        await openPage(tester, AppPage.history);
         await settle(tester);
         await shoot(tester, 'history-$name');
         for (final (index, row) in [
@@ -182,12 +183,9 @@ void main() {
         }
         await shoot(tester, 'history-$name-down');
 
-        await openPage(tester, desktop.l('settingsNav.personalization'));
+        await openPage(tester, AppPage.usage);
         await shoot(tester, 'usage-$name');
-        await tester.drag(
-          find.byType(ListView).hitTestable().last,
-          const Offset(0, -900),
-        );
+        await tester.drag(list, const Offset(0, -900));
         await settle(tester);
         await shoot(tester, 'usage-$name-down');
       });
@@ -204,7 +202,7 @@ void main() {
       for (var number = count; number > 0; number--) _entry(number),
     ], prefs: prefs);
     final desktop = await openApp(tester, core);
-    await openPage(tester, 'History');
+    await openPage(tester, AppPage.history);
     return (core, desktop);
   }
 
@@ -233,7 +231,7 @@ void main() {
     await settle(tester);
 
     expect(top(tester, 'Dictation 45.'), before);
-    expect(find.textContaining('Raw ASR:'), findsOneWidget);
+    expect(find.textContaining('Heard:'), findsOneWidget);
 
     await scroll(tester, -5000);
     expect(find.textContaining('Today'), findsOneWidget);
@@ -267,7 +265,7 @@ void main() {
     await scroll(tester, 60);
     final before = top(tester, 'Dictation 62.');
     await _open(tester, 'Dictation 62.', desktop);
-    expect(find.textContaining('Raw ASR:'), findsOneWidget);
+    expect(find.textContaining('Heard:'), findsOneWidget);
     expect(top(tester, 'Dictation 62.'), before);
 
     core.entries.removeWhere((entry) => entry['id'] == 'r62');
@@ -368,7 +366,7 @@ void main() {
     final asked = player(tester);
     final (_, desktop) = await history(tester);
     await _open(tester, 'Dictation 60.', desktop);
-    await tap(tester, find.text('Play recording'));
+    await tap(tester, find.text('Play'));
     expect(find.textContaining('/ 1:05'), findsOneWidget);
 
     final rebuilt = <Type>{};
@@ -393,9 +391,9 @@ void main() {
     final asked = player(tester, load: () => loaded.future);
     final (_, desktop) = await history(tester);
     await _open(tester, 'Dictation 60.', desktop);
-    await tester.tap(find.text('Play recording'));
+    await tester.tap(find.text('Play'));
     await tester.pump();
-    await openPage(tester, 'Usage');
+    await openPage(tester, AppPage.usage);
     loaded.complete(65);
     await settle(tester);
     expect(asked, ['load', 'stop']);
@@ -405,7 +403,7 @@ void main() {
     player(tester, load: () => null);
     final (_, desktop) = await history(tester);
     await _open(tester, 'Dictation 60.', desktop);
-    await tap(tester, find.text('Play recording'));
+    await tap(tester, find.text('Play'));
     expect(find.text('Playback failed: The recording is gone'), findsOneWidget);
   });
 
@@ -415,7 +413,7 @@ void main() {
     final asked = player(tester);
     final (core, desktop) = await history(tester);
     await _open(tester, 'Dictation 60.', desktop);
-    await tap(tester, find.text('Play recording'));
+    await tap(tester, find.text('Play'));
     core.entries[0] = _entry(60, more: {'llmText': 'Restored'});
     core.changed();
     await settle(tester);
@@ -432,7 +430,7 @@ void main() {
     Future<(_History, Desktop)> begin(WidgetTester tester) async {
       final (core, desktop) = await history(tester);
       await _open(tester, 'Dictation 60.', desktop);
-      await tap(tester, find.text('Edit text'));
+      await tap(tester, find.text('Edit'));
       await shoot(tester, 'edit');
       await tester.enterText(find.byType(TextField).last, 'Better words');
       return (core, desktop);
@@ -463,7 +461,10 @@ void main() {
       await settle(tester);
       await tap(tester, find.text('Save'));
       expect(core.argsOf('edit_record'), isEmpty);
-      expect(find.textContaining('This record changed'), findsOneWidget);
+      expect(
+        find.textContaining('has changed in the meantime'),
+        findsOneWidget,
+      );
       expect(find.text('Better words'), findsOneWidget);
     });
 
@@ -506,12 +507,12 @@ void main() {
       return null;
     };
     await _open(tester, 'Dictation 60.', desktop);
-    await tap(tester, find.text('Delete record'));
+    await tap(tester, find.text('Delete'));
     await shoot(tester, 'delete');
     await tap(tester, find.text('Cancel'));
     expect(core.argsOf('remove_record'), isEmpty);
-    await tap(tester, find.text('Delete record'));
     await tap(tester, find.text('Delete'));
+    await tap(tester, find.text('Delete').last);
     expect(core.argsOf('remove_record').single, {'id': 'r60'});
     expect(find.text('Dictation 60.'), findsNothing);
     expect(find.text('Dictation 59.'), findsOneWidget);
@@ -542,7 +543,7 @@ void main() {
 
     attempt = Completer();
     await tap(tester, find.text('Transcribe again'));
-    await openPage(tester, 'Home');
+    await openPage(tester, AppPage.home);
     attempt.completeError(CoreError('No voice engine'));
     await settle(tester);
     expect(find.textContaining('No voice engine'), findsOneWidget);
@@ -563,7 +564,7 @@ void main() {
 
     await _open(tester, 'Dictation 59.', desktop);
     await tap(tester, find.text('Transcribe again'));
-    expect(find.textContaining('including any edits'), findsOneWidget);
+    expect(find.text('Your edits are replaced.'), findsOneWidget);
     await tap(tester, find.text('Cancel'));
     expect(core.argsOf('retry_record').length, 1);
 
@@ -573,7 +574,10 @@ void main() {
     await tap(tester, _tool('Dictation 59.', 'Hide details'));
     await _open(tester, 'Dictation 60.', desktop);
     await tap(tester, find.text('Transcribe again'));
-    expect(find.textContaining('sent to the current voice'), findsOneWidget);
+    expect(
+      find.text('The recording goes to your cloud service.'),
+      findsOneWidget,
+    );
     await tap(tester, find.text('Transcribe again').last);
     expect(core.argsOf('retry_record').length, 2);
   });
@@ -584,10 +588,10 @@ void main() {
     final (core, _) = await history(tester);
     String? path = '/tmp/history.csv';
     answer(tester, 'offhand/files', (_) => path);
-    await tap(tester, find.text('Starred'));
+    await tap(tester, find.byTooltip('Starred'));
     await tester.enterText(find.byType(TextField).hitTestable(), 'notes');
     // At once: what was typed counts, although the search waits a moment.
-    await tap(tester, find.byTooltip('Export data'));
+    await tap(tester, find.byTooltip('Export'));
     await shoot(tester, 'export');
     expect(find.text('Starred · notes'), findsOneWidget);
     await tap(tester, find.text('CSV'));
@@ -600,34 +604,33 @@ void main() {
       'favoriteOnly': true,
     });
     await shoot(tester, 'exported');
-    await tap(tester, find.textContaining('Saved to /tmp/history.csv'));
+    expect(find.text('Saved history.csv'), findsOneWidget);
+    await tap(tester, find.text('Show'));
     expect(core.argsOf('reveal_file_in_folder').single, {'filePath': path});
 
     path = null;
-    await tap(tester, find.byTooltip('Export data'));
+    await tap(tester, find.byTooltip('Export'));
     await tap(tester, find.text('JSON'));
     await settle(tester);
     expect(core.argsOf('export_records').length, 1);
-    expect(find.text('Nothing was exported.'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 10));
   });
 
   testApp('History in the background waits until it is shown', (tester) async {
     final (core, _) = await history(tester);
-    await openPage(tester, 'Home');
+    await openPage(tester, AppPage.home);
     core.calls.clear();
     core.entries.insert(0, _entry(61));
     core.changed();
     await settle(tester);
     expect(core.argsOf('query_history').single['limit'], 5);
-    await openPage(tester, 'History');
+    await openPage(tester, AppPage.history);
     expect(find.text('Dictation 61.'), findsOneWidget);
   });
 
   testApp('Usage counts whole days, and drops late answers', (tester) async {
     final core = _History([]);
     await openApp(tester, core);
-    await openPage(tester, 'Usage');
+    await openPage(tester, AppPage.usage);
     final answers = <int, Completer<Json>>{};
     core.replies['statistics'] = (args) =>
         (answers[args['since']! as int] = Completer()).future;

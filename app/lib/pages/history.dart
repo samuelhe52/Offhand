@@ -15,6 +15,8 @@ import '../records/dictation_row.dart';
 import '../records/export.dart';
 import '../records/history_watcher.dart';
 import '../records/playback.dart';
+import '../rows.dart';
+import '../shell/page.dart';
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
@@ -206,21 +208,19 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
   }
 
   Future<void> _export(String format) async {
-    final l = desktop.l;
     // The search may still be waiting for more typing.
     _filter();
     setState(() => _exporting = true);
     try {
-      final saved = await exportRecords(
-        context,
-        title: l('history.export'),
+      await exportRecords(
+        desktop,
+        title: desktop.l('history.export'),
         name:
             'offhand-history-'
             '${DateFormat('yyyy-MM-dd-HHmmss').format(DateTime.now())}',
         format: format,
         which: {'keyword': _keyword, 'favoriteOnly': _starred},
       );
-      if (!saved) desktop.inform(l('history.exportCanceled'));
     } catch (failure) {
       desktop.error(failure);
     }
@@ -230,125 +230,124 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
   @override
   Widget build(BuildContext context) {
     final Desktop(:prefs, :l, :t) = Desktop.of(context);
-    final colors = context.colorScheme;
-    final insets = context.listInsets;
-    return Column(
-      children: [
-        Padding(
-          padding: insets.page(top: context.contentTopPadding, bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              _toolbar(context),
-              if (!prefs.flag('historyEnabled'))
-                Text(
-                  t('New dictations are not being saved.', '新听写内容不会保存。'),
-                  style: context.listCaptionStyle,
-                ),
-              if (_problem.isNotEmpty)
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: SelectableText(
-                        _problem,
-                        style: AppTextStyle.footnote
-                            .of(context)
-                            .copyWith(color: colors.error),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(reload),
-                      child: Text(l('common.retry')),
-                    ),
-                  ],
-                ),
-            ],
-          ),
+    final warnings = [
+      if (!prefs.flag('historyEnabled'))
+        (
+          t('New dictations are not being saved', '新听写内容不会保存'),
+          t('Save them', '开始保存'),
+          () => unawaited(desktop.save({'historyEnabled': true})),
         ),
-        Expanded(
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: true,
-            child: _list(context),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _toolbar(BuildContext context) {
-    final l = desktop.l;
-    return Row(
-      spacing: 12,
-      children: [
-        SizedBox(
-          width: 180,
-          child: SegmentedControl(
-            segments: [
-              (false, l('history.filterAll')),
-              (true, l('history.filterFavorites')),
-            ],
-            value: _starred,
-            onChanged: (starred) => _filter(starred: starred),
-          ),
-        ),
-        Expanded(
-          child: SearchField(
-            controller: _search,
-            fill: context.raisedSurfaceLevel.colorOf(context.colorScheme),
-            hintText: l('history.searchPlaceholder'),
-          ),
-        ),
-        PopupAnchor(
-          targetBuilder: (open) => IconButton(
-            tooltip: l('history.export'),
-            onPressed: _exporting ? null : open,
-            icon: const GlyphIcon(AppGlyphs.download),
-          ),
-          popupBuilder: (_) => PopupMenu(
-            items: [
-              for (final (index, (format, label)) in [
-                ('json', 'JSON'),
-                ('csv', 'CSV'),
-                ('txt', '${desktop.t('Plain text', '纯文本')} (.txt)'),
-              ].indexed)
-                PopupMenuItem(
-                  label: label,
-                  // Says which dictations go into the file.
-                  section: index > 0
-                      ? null
-                      : PopupMenuSection(
-                          title: [
-                            l(
-                              _starred
-                                  ? 'history.filterFavorites'
-                                  : 'history.filterAll',
-                            ),
-                            if (_search.text.trim() case final keyword
-                                when keyword.isNotEmpty)
-                              keyword,
-                          ].join(' · '),
+      if (_problem.isNotEmpty)
+        (_problem, l('common.retry'), () => setState(reload)),
+    ];
+    return PageFrame(
+      page: AppPage.history,
+      actions: _actions(context),
+      body: (margin) => Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(margin, pageBarHeight, margin, 0),
+            child: AnimatedSections(
+              children: [
+                for (final (warning, name, action) in warnings)
+                  Padding(
+                    key: ValueKey(warning),
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: SettingSection(
+                      header: const SizedBox.shrink(),
+                      rows: [
+                        WarningRow(
+                          warning,
+                          action: TextButton(
+                            onPressed: action,
+                            child: Text(name),
+                          ),
                         ),
-                  onPressed: () => unawaited(_export(format)),
-                ),
-            ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: _list(context, margin, below: warnings.isEmpty),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _list(BuildContext context) {
+  List<Widget> _actions(BuildContext context) {
     final l = desktop.l;
-    final side = context.listInsets.page();
+    return [
+      SizedBox(
+        width: 280,
+        child: SearchField(
+          controller: _search,
+          fill: context.raisedSurfaceLevel.colorOf(context.colorScheme),
+          hintText: l('history.searchPlaceholder'),
+        ),
+      ),
+      const SizedBox(width: 8),
+      IconButton(
+        tooltip: l('history.filterFavorites'),
+        isSelected: _starred,
+        onPressed: () => _filter(starred: !_starred),
+        icon: GlyphIcon(AppGlyphs.star, fill: _starred ? 1 : 0),
+      ),
+      PopupAnchor(
+        targetBuilder: (open) => IconButton(
+          tooltip: l('history.export'),
+          onPressed: _exporting ? null : open,
+          icon: const GlyphIcon(AppGlyphs.download),
+        ),
+        popupBuilder: (_) => PopupMenu(
+          items: [
+            for (final (index, (format, label)) in [
+              ('json', 'JSON'),
+              ('csv', 'CSV'),
+              ('txt', '${desktop.t('Plain text', '纯文本')} (.txt)'),
+            ].indexed)
+              PopupMenuItem(
+                label: label,
+                // Says which dictations go into the file.
+                section: index > 0
+                    ? null
+                    : PopupMenuSection(
+                        title: [
+                          l(
+                            _starred
+                                ? 'history.filterFavorites'
+                                : 'history.filterAll',
+                          ),
+                          if (_search.text.trim() case final keyword
+                              when keyword.isNotEmpty)
+                            keyword,
+                        ].join(' · '),
+                      ),
+                onPressed: () => unawaited(_export(format)),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// With [below], rows leave under the title and not at a hard edge.
+  Widget _list(BuildContext context, double margin, {required bool below}) {
+    final l = desktop.l;
+    final side = EdgeInsets.symmetric(horizontal: margin);
     final first = _places[_anchor] ?? 0;
     final found = _keyword.isEmpty
         ? null
         : RegExp(RegExp.escape(_keyword), caseSensitive: false, unicode: true);
     return CustomScrollView(
       controller: _scroll,
+      clipBehavior: below ? Clip.none : Clip.hardEdge,
       physics: const _KeepsTop(),
       center: _middle,
       slivers: [

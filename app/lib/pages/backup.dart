@@ -11,13 +11,14 @@ import '../backup/dav_browse.dart';
 import '../backup/dav_settings.dart';
 import '../backup/export.dart';
 import '../backup/review.dart';
-import '../backup/sheet.dart';
+import '../backup/rows.dart';
 import '../backup/transfer.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../files.dart';
 import '../glyphs.dart';
 import '../rows.dart';
+import '../shell/page.dart';
 
 class BackupPage extends StatefulWidget {
   const BackupPage({super.key});
@@ -32,18 +33,13 @@ class _BackupPageState extends State<BackupPage> {
   bool _importing = false;
 
   @override
-  Widget build(BuildContext context) => SectionsView(
-    children: [
-      // One child, because a list drops those that scroll out of sight, and an
-      // export with them.
-      SectionColumn(
-        children: [
-          _LocalBackup(
-            onImporting: (importing) => setState(() => _importing = importing),
-          ),
-          _DavBackup(importing: _importing),
-        ],
+  Widget build(BuildContext context) => AppPageView(
+    AppPage.backup,
+    sections: [
+      _LocalBackup(
+        onImporting: (importing) => setState(() => _importing = importing),
       ),
+      _DavBackup(importing: _importing),
     ],
   );
 }
@@ -62,7 +58,6 @@ class _LocalBackupState extends State<_LocalBackup> {
   /// Such as `export-full`. Only one runs at a time.
   String _task = '';
   Json? _progress;
-  final _saved = <String, String>{};
   String _problem = '';
 
   Future<void> _export(Desktop desktop, String kind) async {
@@ -87,7 +82,6 @@ class _LocalBackupState extends State<_LocalBackup> {
         extensions: [extension],
       );
       if (path == null || !mounted) return;
-      _saved.remove(kind);
       if (full) {
         setState(() => _progress = {'phase': 'preparing', 'percent': 0});
         progress = core.events
@@ -97,7 +91,7 @@ class _LocalBackupState extends State<_LocalBackup> {
             });
       }
       await core.call('backup_export', {'path': path, 'selection': selection});
-      _saved[kind] = path;
+      desktop.saved(path);
     } catch (failure) {
       _problem = l('backup.exportFailed', {
         'message': transferError(desktop, failure),
@@ -152,81 +146,48 @@ class _LocalBackupState extends State<_LocalBackup> {
     final desktop = Desktop.of(context);
     final Desktop(:l) = desktop;
     return SettingSection(
-      footer: l('backup.desc'),
+      title: l('backup.local'),
       rows: [
-        for (final (kind, glyph) in [
-          ('config', AppGlyphs.sliders),
-          ('full', AppGlyphs.backupRestore),
-        ]) ...[
+        for (final kind in const ['config', 'full'])
           SettingRow(
-            glyph: glyph,
             title: l('backup.${kind}Title'),
-            subtitle: l('backup.${kind}Desc'),
+            trailingInset: blankAfterText,
             trailing: Row(
+              key: ValueKey(_task),
               mainAxisSize: MainAxisSize.min,
+              spacing: 4,
               children: [
-                TextButton(
-                  onPressed: _task.isEmpty
-                      ? () => _export(desktop, kind)
-                      : null,
-                  child: Text(
-                    l(
-                      _task != 'export-$kind'
-                          ? 'backup.export'
-                          : kind == 'full'
-                          ? 'backup.packing'
-                          : 'backup.exporting',
-                    ),
+                for (final (action, work) in [
+                  ('export', _export),
+                  ('import', _import),
+                ])
+                  TextButton(
+                    onPressed: _task.isEmpty ? () => work(desktop, kind) : null,
+                    child: _task == '$action-$kind'
+                        ? const ActivityIndicator(size: 16)
+                        : Text(l('backup.$action')),
                   ),
-                ),
-                TextButton(
-                  onPressed: _task.isEmpty
-                      ? () => _import(desktop, kind)
-                      : null,
-                  child: Text(
-                    l(
-                      _task == 'import-$kind'
-                          ? 'backup.importing'
-                          : 'backup.import',
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
-          if (_progress case final progress? when kind == 'full')
-            _ProgressRow(
-              title: l('backup.status.${progress['phase']}'),
-              label: l('backup.fullProgressAria'),
-              note: progress['phase'] == 'packingAudio'
-                  ? l('backup.fileProgress', {
-                      'done': progress['processedFiles']!,
-                      'total': progress['totalFiles']!,
-                      'doneBytes': readableBytes(
-                        progress['processedBytes']! as int,
-                      ),
-                      'totalBytes': readableBytes(
-                        progress['totalBytes']! as int,
-                      ),
-                    })
-                  : l('backup.pleaseWait'),
-              percent: progress['percent']! as int,
-            )
-          else if (_saved[kind] case final path?)
-            SettingRow(
-              glyph: AppGlyphs.checkCircle,
-              title: l('backup.savedToLabel'),
-              subtitle: path,
-              trailing: IconButton(
-                tooltip: l('backup.openFolder'),
-                onPressed: () => desktop.core
-                    .call('reveal_file_in_folder', {'filePath': path})
-                    .catchError(desktop.error),
-                icon: const GlyphIcon(AppGlyphs.openExternal),
-              ),
-            ),
-        ],
-        if (_problem.isNotEmpty) WarningRow(_problem),
+        if (_progress case final progress?)
+          _ProgressRow(
+            key: const ValueKey('progress'),
+            title: progress['phase'] == 'packingAudio'
+                ? l('backup.fileProgress', {
+                    'done': progress['processedFiles']!,
+                    'total': progress['totalFiles']!,
+                    'doneBytes': readableBytes(
+                      progress['processedBytes']! as int,
+                    ),
+                    'totalBytes': readableBytes(progress['totalBytes']! as int),
+                  })
+                : l('backup.status.${progress['phase']}'),
+            label: l('backup.fullProgressAria'),
+            percent: progress['percent']! as int,
+          ),
+        if (_problem.isNotEmpty)
+          WarningRow(key: const ValueKey('problem'), _problem),
       ],
     );
   }
@@ -321,67 +282,80 @@ class _DavBackupState extends State<_DavBackup> {
     final last = prefs['webdav.lastResult'] as Json?;
     final running = _progress != null || _action == 'backup';
     final failure = last?['error'] as String? ?? '';
+    void set() {
+      setState(() => _problem = '');
+      editDavSettings(context, desktop);
+    }
+
+    final locked = _busy || widget.importing;
+    final problem = _problem.isNotEmpty
+        ? _problem
+        : !known || running
+        ? ''
+        : failure.isNotEmpty
+        ? davError(desktop, failure, settings.url)
+        : last?['cleanupFailed'] == true
+        ? t(
+            'Backed up, but some old copies could not be removed',
+            '备份已完成，但未能清理部分旧备份',
+          )
+        : '';
     return SettingSection(
       title: l('webdav.title'),
-      footer: l('webdav.desc'),
       rows: [
+        if (!known)
+          SettingRow(
+            key: const ValueKey('add'),
+            glyph: AppGlyphs.add,
+            title: l('webdav.configure'),
+            onTap: set,
+          ),
         if (known)
           SettingRow(
-            glyph: AppGlyphs.openExternal,
+            key: const ValueKey('server'),
             title: (settings.confirmed ?? settings.url)
                 .replaceFirst(RegExp('^https://', caseSensitive: false), '')
                 .replaceFirst(RegExp(r'/+$'), ''),
-            subtitle: _summary(desktop, settings, last),
-            trailing: _state(context, desktop, last),
+            subtitle: problem.isNotEmpty
+                ? problem
+                : _summary(desktop, settings, last),
+            problem: problem.isNotEmpty,
+            trailingInset: blankAfterButton(context, AppGlyphs.edit),
+            trailing: IconButton(
+              tooltip: l('webdav.settingsTitle'),
+              onPressed: locked ? null : set,
+              icon: const GlyphIcon(AppGlyphs.edit),
+            ),
+            onTap: locked ? null : set,
           ),
         if (_progress case final progress?)
           _ProgressRow(
+            key: const ValueKey('progress'),
             title: _phase(desktop, progress),
             label: l('webdav.progressAria'),
             percent: progress['percent']! as int,
-          )
-        else if (_problem.isNotEmpty)
-          WarningRow(_problem)
-        else if (known && !running && failure.isNotEmpty)
-          WarningRow(davError(desktop, failure, settings.url))
-        else if (known && last?['cleanupFailed'] == true)
-          WarningRow(
-            t(
-              'Backup complete, but some old copies could not be removed.',
-              '备份已完成，但未能清理部分旧备份。',
-            ),
           ),
-        if (allowed) ...[
+        if (allowed)
           ToggleRow(
-            glyph: AppGlyphs.clock,
+            key: const ValueKey('automatic'),
             title: l('webdav.autoLabel'),
             value: settings.enabled,
             onChanged: _busy ? null : (_) => _run(desktop, 'toggle'),
           ),
+        if (allowed)
           ActionRow(
-            glyph: AppGlyphs.send,
+            key: const ValueKey('now'),
             title: l(running ? 'webdav.backingUp' : 'webdav.backupNow'),
             onTap: _busy ? null : () => _run(desktop, 'backup'),
           ),
-        ],
         if (known)
           ActionRow(
-            glyph: AppGlyphs.backupRestore,
+            key: const ValueKey('restore'),
             title: l('webdav.restore'),
-            onTap: _busy || widget.importing || !settings.hasPassword(prefs)
+            onTap: locked || !settings.hasPassword(prefs)
                 ? null
                 : () => _restore(desktop, settings),
           ),
-        ActionRow(
-          glyph: AppGlyphs.settings,
-          title: l(allowed ? 'webdav.settingsTitle' : 'webdav.configure'),
-          onTap: _busy || widget.importing
-              ? null
-              : () {
-                  setState(() => _problem = '');
-                  editDavSettings(context, desktop);
-                },
-        ),
       ],
     );
   }
@@ -417,26 +391,13 @@ class _DavBackupState extends State<_DavBackup> {
       if (last?['ok'] == true) readableBytes(last!['bytes']! as int),
     ].join(' · ');
   }
-
-  Widget _state(BuildContext context, Desktop desktop, Json? last) {
-    final colors = context.colorScheme;
-    if (_progress case final progress?) {
-      return RowValue('${progress['percent']}%');
-    }
-    final (name, color) = switch (last?['ok']) {
-      true => ('ok', colors.onSuccessContainer),
-      false => ('failed', colors.onWarningContainer),
-      _ => ('never', null),
-    };
-    return RowValue(desktop.l('webdav.state.$name'), color: color);
-  }
 }
 
 class _ProgressRow extends StatelessWidget {
   const _ProgressRow({
+    super.key,
     required this.title,
     required this.label,
-    this.note,
     required this.percent,
   });
 
@@ -444,7 +405,6 @@ class _ProgressRow extends StatelessWidget {
 
   /// What screen readers call the bar.
   final String label;
-  final String? note;
   final int percent;
 
   @override
@@ -466,7 +426,6 @@ class _ProgressRow extends StatelessWidget {
             value: '$percent%',
             child: LinearProgressIndicator(value: percent / 100),
           ),
-          if (note case final note?) RowValue(note),
         ],
       ),
     ),

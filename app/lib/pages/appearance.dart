@@ -1,12 +1,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../fields.dart';
-import '../glyphs.dart';
 import '../look.dart';
 import '../rows.dart';
+import '../shell/page.dart';
 import '../wave_preview.dart';
 import '../window.dart';
 
@@ -29,33 +30,21 @@ const _gradients = [
   ('#fb923c', '#f43f5e'),
 ];
 
-class AppearancePage extends StatefulWidget {
+class AppearancePage extends StatelessWidget {
   const AppearancePage({super.key});
-
-  @override
-  State<AppearancePage> createState() => _AppearancePageState();
-}
-
-class _AppearancePageState extends State<AppearancePage> {
-  bool _help = false;
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :l, :t, :core) = desktop;
+    final Desktop(:prefs, :l, :t) = desktop;
     final look = Look.of(prefs);
-    final wave = prefs.text('overlayWaveTheme');
-    final width = prefs.text('overlayWidth');
-    final custom = prefs.map('overlayWaveCustom');
-    WavePalette palette(String wave) =>
-        core.palette(wave: wave, width: width, custom: custom);
-    return SectionsView(
-      children: [
+    return AppPageView(
+      AppPage.appearance,
+      sections: [
         SettingSection(
           title: l('appearance.appTheme'),
           rows: [
             SegmentsRow(
-              glyph: AppGlyphs.sun,
               title: t('Mode', '模式'),
               width: 260,
               segments: [
@@ -72,8 +61,8 @@ class _AppearancePageState extends State<AppearancePage> {
               }),
             ),
             SettingRow(
-              glyph: AppGlyphs.palette,
-              title: t('Accent color', '强调色'),
+              title: t('Color', '颜色'),
+              trailingInset: _Swatches.ring,
               trailing: _Swatches(
                 colors: [
                   for (final color in Look.accents) [color],
@@ -86,7 +75,6 @@ class _AppearancePageState extends State<AppearancePage> {
               ),
             ),
             OptionsRow(
-              glyph: AppGlyphs.paintbrush,
               title: t('Color style', '配色风格'),
               options: [
                 (ColorStyle.vivid, t('Vivid', '鲜明')),
@@ -100,145 +88,161 @@ class _AppearancePageState extends State<AppearancePage> {
           ],
         ),
         SettingSection(
-          title: l('appearance.waveTheme'),
-          rows: [
-            for (final (id, label) in _waves)
-              SettingRow(
-                leading: WaveThumb(palette: palette(id)),
-                title: l('appearance.wave.$label'),
-                selected: wave == id,
-                onTap: () => desktop.save({'overlayWaveTheme': id}),
-                trailing: wave == id ? const SelectionCheck() : null,
-              ),
-          ],
-        ),
-        if (wave == 'custom') _customColors(desktop, custom),
-        SettingSection(
           title: t('Recording panel', '录音浮窗'),
-          footer: _help
-              ? '${l('appearance.streamingHelp')}\n'
-                    '${l('appearance.streamingSetupNote')}'
-              : null,
-          rows: [
-            SegmentsRow(
-              glyph: AppGlyphs.panel,
-              title: l('appearance.overlayWidth'),
-              width: 260,
-              segments: [
-                for (final size in ['short', 'medium', 'long'])
-                  (size, l('appearance.width.$size')),
-              ],
-              value: width,
-              onChanged: (width) => desktop.save({'overlayWidth': width}),
-            ),
-            PrefToggle(
-              'overlayShowDuration',
-              glyph: AppGlyphs.clock,
-              title: l('appearance.showDuration'),
-              subtitle: l('appearance.showDurationDesc'),
-            ),
-            SettingRow(
-              glyph: AppGlyphs.textShort,
-              title: l('appearance.streaming'),
-              subtitle: t(
-                'Shows your words while you are still speaking. Works with the '
-                    'realtime services from Doubao, Qwen, OpenAI and Gemini.',
-                '说话时实时显示文字。支持豆包、千问、OpenAI 和 Gemini 的实时服务。',
-              ),
-              trailingInset: Switch.edgeInset,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InfoButton(
-                    label: l('settings.helpAria', {
-                      'label': l('appearance.streaming'),
-                    }),
-                    open: _help,
-                    onPressed: () => setState(() => _help = !_help),
-                  ),
-                  Switch(
-                    value: prefs.flag('streamingDisplayEnabled'),
-                    onChanged: (on) =>
-                        desktop.save({'streamingDisplayEnabled': on}),
-                  ),
-                ],
-              ),
-              onTap: () => desktop.save({
-                'streamingDisplayEnabled': !prefs.flag(
-                  'streamingDisplayEnabled',
-                ),
-              }),
-            ),
-            if (prefs.flag('streamingDisplayEnabled'))
-              SettingRow(
-                glyph: AppGlyphs.openExternal,
-                title: t('Turn on streaming for Doubao', '开通豆包的流式识别'),
-                onTap: () => desktop.openLink(
-                  'https://console.volcengine.com/speech/new/setting/activate'
-                  '?projectName=default',
-                ),
-              ),
-            DecorationListItem(
-              title: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Center(child: WavePreview(palette: palette(wave))),
-              ),
-            ),
-          ],
+          rows: _panel(desktop),
         ),
       ],
     );
   }
 
-  Widget _customColors(Desktop desktop, Json custom) {
+  static List<Widget> _panel(Desktop desktop) {
+    final Desktop(:prefs, :l, :core) = desktop;
+    final wave = prefs.text('overlayWaveTheme');
+    final width = prefs.text('overlayWidth');
+    final custom = prefs.map('overlayWaveCustom');
+    WavePalette palette(String wave) =>
+        core.palette(wave: wave, width: width, custom: custom);
+    return [
+      DecorationListItem(
+        title: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 28),
+          child: Center(child: WavePreview(palette: palette(wave))),
+        ),
+      ),
+      DecorationListItem(
+        title: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            spacing: 10,
+            children: [
+              for (final (id, label) in _waves)
+                Expanded(
+                  child: _WaveTile(
+                    palette: palette(id),
+                    label: l('appearance.wave.$label'),
+                    selected: wave == id,
+                    onTap: () => desktop.save({'overlayWaveTheme': id}),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      if (wave == 'custom') ..._customColors(desktop, custom),
+      SegmentsRow(
+        title: l('appearance.overlayWidth'),
+        width: 260,
+        segments: [
+          for (final size in ['short', 'medium', 'long'])
+            (size, l('appearance.width.$size')),
+        ],
+        value: width,
+        onChanged: (width) => desktop.save({'overlayWidth': width}),
+      ),
+      PrefToggle('overlayShowDuration', title: l('appearance.showDuration')),
+    ];
+  }
+
+  static List<Widget> _customColors(Desktop desktop, Json custom) {
     final l = desktop.l;
     final solid = custom['mode'] == 'solid';
     Future<bool> update(Json change) => desktop.save({
       'overlayWaveCustom': {...custom, ...change},
     });
-    return SettingSection(
-      title: l('appearance.wave.custom'),
-      rows: [
-        SegmentsRow(
-          glyph: AppGlyphs.sliders,
-          title: l('appearance.wave.customStyle'),
-          width: 200,
-          segments: [
-            for (final mode in ['solid', 'gradient'])
-              (mode, l('appearance.wave.$mode')),
-          ],
-          value: '${custom['mode']}',
-          onChanged: (mode) => update({'mode': mode}),
+    return [
+      SegmentsRow(
+        key: const ValueKey('custom'),
+        title: l('appearance.wave.customStyle'),
+        width: 200,
+        segments: [
+          for (final mode in ['solid', 'gradient'])
+            (mode, l('appearance.wave.$mode')),
+        ],
+        value: '${custom['mode']}',
+        onChanged: (mode) => update({'mode': mode}),
+      ),
+      SettingRow(
+        key: const ValueKey('presets'),
+        title: l('appearance.wave.presets'),
+        trailingInset: _Swatches.ring,
+        trailing: _Swatches(
+          colors: solid
+              ? [
+                  for (final color in _solids) [color],
+                ]
+              : [
+                  for (final (from, to) in _gradients) [from, to],
+                ],
+          selected: solid
+              ? _solids.indexOf('${custom['from']}')
+              : _gradients.indexOf(('${custom['from']}', '${custom['to']}')),
+          onSelected: (index) => update(
+            solid
+                ? {'from': _solids[index]}
+                : {'from': _gradients[index].$1, 'to': _gradients[index].$2},
+          ),
         ),
-        SettingRow(
-          glyph: AppGlyphs.palette,
-          title: l('appearance.wave.presets'),
-          trailing: _Swatches(
-            colors: solid
-                ? [
-                    for (final color in _solids) [color],
-                  ]
-                : [
-                    for (final (from, to) in _gradients) [from, to],
-                  ],
-            selected: solid
-                ? _solids.indexOf('${custom['from']}')
-                : _gradients.indexOf(('${custom['from']}', '${custom['to']}')),
-            onSelected: (index) => update(
-              solid
-                  ? {'from': _solids[index]}
-                  : {'from': _gradients[index].$1, 'to': _gradients[index].$2},
+      ),
+      for (final side in solid ? ['from'] : ['from', 'to'])
+        _ColorRow(
+          key: ValueKey(side),
+          title: l('appearance.wave.${solid ? 'color' : side}'),
+          value: '${custom[side]}',
+          onChanged: (color) => update({side: color}),
+        ),
+    ];
+  }
+}
+
+/// One of the waveforms to choose from.
+class _WaveTile extends StatelessWidget {
+  const _WaveTile({
+    required this.palette,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final WavePalette palette;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    return Semantics(
+      selected: selected,
+      child: PressRegion(
+        onTap: onTap,
+        shape: AppShape.all(14),
+        overlay: PressRegion.hoverOverlay,
+        child: AnimatedContainer(
+          duration: context.motionDuration(const Duration(milliseconds: 180)),
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              width: 2,
+              color: selected
+                  ? colors.primary
+                  : colors.onSurface.withValues(alpha: 0.08),
             ),
           ),
-        ),
-        for (final side in solid ? ['from'] : ['from', 'to'])
-          _ColorRow(
-            key: ValueKey(side),
-            title: l('appearance.wave.${solid ? 'color' : side}'),
-            value: '${custom[side]}',
-            onChanged: (color) => update({side: color}),
+          child: Column(
+            spacing: 10,
+            children: [
+              WaveThumb(palette: palette),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.footnote.of(context),
+              ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
@@ -271,8 +275,8 @@ class _ColorRow extends StatelessWidget {
     final brightened =
         (shown.computeLuminance() - chosen.computeLuminance()).abs() > 0.02;
     return SettingRow(
-      glyph: AppGlyphs.eyedropper,
       title: title,
+      roomy: true,
       subtitle: brightened ? desktop.l('appearance.wave.brightened') : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -381,6 +385,9 @@ class _Swatches extends StatelessWidget {
     required this.onSelected,
   });
 
+  /// The space for the ring around the chosen one.
+  static const ring = 5.0;
+
   /// One hex color, or the two ends of a gradient.
   final List<List<String>> colors;
   final int selected;
@@ -401,7 +408,9 @@ class _Swatches extends StatelessWidget {
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
+                duration: context.motionDuration(
+                  const Duration(milliseconds: 160),
+                ),
                 width: 26,
                 height: 26,
                 padding: const EdgeInsets.all(3),

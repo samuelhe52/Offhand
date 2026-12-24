@@ -55,6 +55,11 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
             case "color":
                 self?.pickColor(call.arguments as? String)
                 result(nil)
+            case "title":
+                if let ends = call.arguments as? [Double], ends.count == 2, ends[0] <= ends[1] {
+                    self?.title(from: ends[0], to: ends[1])
+                }
+                result(nil)
             case "page":
                 result(self?.requestedPage)
                 self?.requestedPage = nil
@@ -162,10 +167,17 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         }
     }
 
+    /// The part of the page's own bar that holds nothing but its title. Its
+    /// buttons and fields reach into the title bar.
+    private var titleSpace: ClosedRange<Double> = 0...0
+
+    private func title(from start: Double, to end: Double) { titleSpace = start...end }
+
     private func inTitleBar(_ point: NSPoint) -> Bool {
         guard !styleMask.contains(.fullScreen), point.y >= contentLayoutRect.maxY,
               let button = standardWindowButton(.zoomButton) else { return false }
-        // The switch at the end of the page's own bar reaches into the title bar.
-        return point.x > button.convert(button.bounds, to: nil).maxX && point.x < frame.width - 200
+        // The sidebar starts below the title bar.
+        let overSidebar = point.x > button.convert(button.bounds, to: nil).maxX && point.x < 160
+        return overSidebar || titleSpace.contains(point.x)
     }
 }

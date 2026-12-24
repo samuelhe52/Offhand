@@ -3,32 +3,23 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
 import '../desktop.dart';
+import '../editor.dart';
+import '../fields.dart';
 import '../glyphs.dart';
 import '../rows.dart';
-import 'editor.dart';
 import 'lists.dart';
-import 'parts.dart';
 import 'sortable.dart';
 
 /// Simple rules for the text when AI does not edit it.
-class FormattingSection extends StatefulWidget {
+class FormattingSection extends StatelessWidget {
   const FormattingSection({super.key});
-
-  @override
-  State<FormattingSection> createState() => _FormattingSectionState();
-}
-
-class _FormattingSectionState extends State<FormattingSection> {
-  String _help = '';
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:prefs, :l) = desktop;
-    final ai = prefs.flag('aiEnabled');
     return SettingSection(
       title: l('textFormat.title'),
-      footer: l('textFormat.desc${ai ? 'AiOn' : ''}'),
       rows: [
         for (final (key, text) in const [
           ('autoSegment', 'autoSegment'),
@@ -36,26 +27,14 @@ class _FormattingSectionState extends State<FormattingSection> {
           ('stripTrailingPunctuation', 'stripTrailing'),
           ('punctuationToSpace', 'punctuationToSpace'),
         ])
-          ...HelpedToggle(
+          ToggleRow(
             title: l('textFormat.$text.title'),
-            subtitle: l(ai ? 'textFormat.inertByAi' : 'textFormat.$text.hint'),
-            help:
-                l('textFormat.$text.help') + (ai ? '' : l('textFormat.aiNote')),
             value: prefs.map('textPostProcess')[key] == true,
-            onChanged: ai
-                ? null
-                : (on) => desktop.edit(
-                    (prefs) => {
-                      'textPostProcess': {
-                        ...prefs.map('textPostProcess'),
-                        key: on,
-                      },
-                    },
-                  ),
-          ).rows(
-            desktop,
-            open: _help == key,
-            onHelp: () => setState(() => _help = _help == key ? '' : key),
+            onChanged: (on) => desktop.edit(
+              (prefs) => {
+                'textPostProcess': {...prefs.map('textPostProcess'), key: on},
+              },
+            ),
           ),
       ],
     );
@@ -85,37 +64,35 @@ SortableSection replacementsSection(BuildContext context) {
   final rules = {for (final rule in list) '${rule['id']}': rule};
   return SortableSection(
     title: l('textReplace.title'),
-    // The text was written to follow another one.
-    caption: list.isEmpty
-        ? null
-        : l('textReplace.counts', {
-            'total': list.length,
-            'enabled': list.where(_on).length,
-          }).replaceFirst(RegExp(r'^[\s·]+'), ''),
-    footer: '${l('textReplace.desc')}\n${l('textReplace.orderHint')}',
     actions: [
       IconButtonData(
         glyph: AppGlyphs.importFile,
         tooltip: l('textReplace.batch'),
-        onPressed: () => showEditor(context, const BulkEditor()),
+        onPressed: () => showCard<void>(context, const BulkEditor()),
       ),
-      IconButtonData(
-        glyph: AppGlyphs.add,
-        tooltip: l('textReplace.add'),
-        onPressed: () => showEditor(context, const ReplacementEditor()),
-      ),
+      if (list.isNotEmpty)
+        IconButtonData(
+          glyph: AppGlyphs.add,
+          tooltip: l('textReplace.add'),
+          onPressed: () => showCard<void>(context, const ReplacementEditor()),
+        ),
     ],
     before: [
       if (list.isEmpty)
-        NoteRow(desktop.t('No rules yet. Add one above.', '还没有规则，在上方添加一条。')),
+        SettingRow(
+          glyph: AppGlyphs.add,
+          title: l('textReplace.addFirst'),
+          onTap: () => showCard<void>(context, const ReplacementEditor()),
+        ),
     ],
     ids: rules.keys.toList(),
     row: (id) {
       final rule = rules[id]!;
       final to = _text(rule, 'to');
       return SettingRow(
-        title: _text(rule, 'from'),
-        subtitle: '→ ${to.isEmpty ? l('textReplace.deleteMark') : to}',
+        title:
+            '${_text(rule, 'from')}  →  '
+            '${to.isEmpty ? l('textReplace.deleteMark') : to}',
         trailingInset: Switch.edgeInset,
         trailing: Switch(
           value: _on(rule),
@@ -127,7 +104,7 @@ SortableSection replacementsSection(BuildContext context) {
             ],
           ),
         ),
-        onTap: () => showEditor(context, ReplacementEditor(rule: rule)),
+        onTap: () => showCard<void>(context, ReplacementEditor(rule: rule)),
       );
     },
     onSort: (ids) => desktop._editReplacements((rules) => inOrder(rules, ids)),
@@ -190,7 +167,7 @@ class _ReplacementEditorState extends State<ReplacementEditor>
           );
       final save = from.isEmpty || duplicate ? null : () => _save(desktop);
       return EditorCard(
-        title: l('textReplace.title'),
+        title: t('Replacement', '替换'),
         width: 440,
         busy: busy,
         dirty:
@@ -206,7 +183,7 @@ class _ReplacementEditorState extends State<ReplacementEditor>
                   ),
                 ),
               ),
-        save: l(widget.rule == null ? 'textReplace.add' : 'common.save'),
+        save: l('common.save'),
         onSave: save,
         children: [
           NamedField(
@@ -214,13 +191,7 @@ class _ReplacementEditorState extends State<ReplacementEditor>
             text: _from,
             autofocus: true,
             onSubmitted: save,
-            error: duplicate
-                ? t(
-                    'This text already has a replacement. Edit the existing '
-                        'rule instead.',
-                    '已有相同原文，请编辑已有规则。',
-                  )
-                : null,
+            error: duplicate ? t('Already in the list', '列表中已有') : null,
           ),
           NamedField(
             name: l('textReplace.toShort'),
@@ -307,7 +278,8 @@ class _BulkEditorState extends State<BulkEditor> with SavesAndCloses {
         title: l('textReplace.batch'),
         busy: busy,
         dirty: !empty,
-        note: _problem,
+        status: _problem,
+        failed: true,
         save: l('textReplace.import'),
         onSave: empty ? null : () => _import(desktop),
         children: [
@@ -316,11 +288,6 @@ class _BulkEditorState extends State<BulkEditor> with SavesAndCloses {
             hint: l('textReplace.batchPlaceholder'),
             autofocus: true,
             lines: 6,
-            footer:
-                '${l('textReplace.batchHelp', {'arrow': '=>'})}\n'
-                '${l('textReplace.batchExample')}\n'
-                'Cloud Code => Claude Code\n'
-                '${l('textReplace.batchDeleteHint')}',
           ),
         ],
       );

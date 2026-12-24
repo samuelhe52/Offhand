@@ -55,8 +55,9 @@ class Desktop extends ChangeNotifier {
   /// because most dictations happen while the window is closed.
   String unsaved = '';
 
-  /// What the current dictation is doing: `View` in `crates/app/src/view.rs`. It changes many times a second,
-  /// so it has its own listeners; [busy] tells everyone else.
+  /// What the current dictation is doing: `View` in `crates/app/src/view.rs`.
+  /// It changes many times a second, so it has its own listeners; [busy] tells
+  /// everyone else.
   final session = ValueNotifier<Json>(const {});
   bool busy = false;
 
@@ -87,6 +88,19 @@ class Desktop extends ChangeNotifier {
 
   void error(Object error) => _notices.add(Notice('$error', failed: true));
   void inform(String text) => _notices.add(Notice(text));
+
+  /// Tells that a file was saved, with a button that shows it.
+  void saved(String path) => _notices.add(
+    Notice(
+      l('history.saved', {'name': path.split(RegExp(r'[\\/]')).last}),
+      action: l('history.show'),
+      onAction: () => reveal(path),
+    ),
+  );
+
+  void reveal(String path) => unawaited(
+    core.call('reveal_file_in_folder', {'filePath': path}).catchError(error),
+  );
 
   bool _broke = false;
 
@@ -143,7 +157,8 @@ class Desktop extends ChangeNotifier {
         download.value = event.payload! as Json;
       case 'storage-error':
         unsaved = '${event.payload}';
-        error(unsaved);
+        // Home shows it by itself.
+        if (page.value != AppPage.home) error(unsaved);
         notifyListeners();
     }
   }
@@ -175,12 +190,18 @@ class Desktop extends ChangeNotifier {
   /// Saves the changed settings. False when they were refused, which the
   /// person has then been told.
   Future<bool> save(Json patch) async {
+    final refused = await attempt(patch);
+    if (refused.isNotEmpty) error(refused);
+    return refused.isEmpty;
+  }
+
+  /// Saves the changed settings, or answers why they were refused.
+  Future<String> attempt(Json patch) async {
     try {
       _adopt(await core.call('configure', {'patch': patch}) as Json);
-      return true;
+      return '';
     } catch (failure) {
-      error(failure);
-      return false;
+      return '$failure';
     }
   }
 
@@ -226,7 +247,8 @@ class Desktop extends ChangeNotifier {
 
   /// `download`, `pause`, `delete` or another action of
   /// `crates/app/src/models.rs`, on one local model. Answers with what went
-  /// wrong, which the person has then been told, or nothing.
+  /// wrong, or nothing. The person has then been told, unless a download failed
+  /// on the page that shows it in the model's row.
   Future<String> model(String action, String id) async {
     var problem = '';
     final loading = action == 'download';
@@ -237,7 +259,10 @@ class Desktop extends ChangeNotifier {
     try {
       await core.call('model', {'action': action, 'id': id});
     } catch (failure) {
-      if ('$failure' != 'download_paused') error(problem = '$failure');
+      if ('$failure' != 'download_paused') {
+        problem = '$failure';
+        if (!loading || page.value != AppPage.speech) error(failure);
+      }
     } finally {
       if (loading) download.value = null;
       try {
@@ -279,12 +304,14 @@ class Desktop extends ChangeNotifier {
     }
   }
 
-  Future<void> copy(String text) async {
+  /// Whether [text] was copied. The person has been told if not.
+  Future<bool> copy(String text) async {
     try {
       await core.call('copy_text', {'text': text});
-      inform(t('Copied', '已复制'));
+      return true;
     } catch (failure) {
       error(failure);
+      return false;
     }
   }
 
@@ -317,10 +344,14 @@ class DesktopScope extends InheritedNotifier<Desktop> {
 }
 
 class Notice {
-  const Notice(this.text, {this.failed = false});
+  const Notice(this.text, {this.failed = false, this.action, this.onAction});
 
   final String text;
   final bool failed;
+
+  /// The label of a button beside the text.
+  final String? action;
+  final VoidCallback? onAction;
 }
 
 /// The saved settings, by the names in `crates/app/src/preferences.rs`.

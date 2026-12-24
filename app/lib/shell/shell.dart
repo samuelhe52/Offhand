@@ -1,0 +1,349 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+
+import '../app_page.dart';
+import '../customize/context.dart';
+import '../customize/rules.dart';
+import '../desktop.dart';
+import '../engines/voice_action.dart';
+import '../look.dart';
+import '../pages/about.dart';
+import '../pages/ai.dart';
+import '../pages/appearance.dart';
+import '../pages/backup.dart';
+import '../pages/diagnostics.dart';
+import '../pages/general.dart';
+import '../pages/history.dart';
+import '../pages/home.dart';
+import '../pages/speech.dart';
+import '../pages/storage.dart';
+import '../pages/usage.dart';
+import '../pages/words.dart';
+import '../scale.dart';
+import '../welcome.dart';
+import '../window.dart';
+import 'sidebar.dart';
+
+Widget _contents(AppPage page) => switch (page) {
+  AppPage.home => const HomePage(),
+  AppPage.history => const HistoryPage(),
+  AppPage.words => const WordsPage(),
+  AppPage.speech => const SpeechPage(),
+  AppPage.ai => const AiPage(),
+  AppPage.general => const GeneralPage(),
+  AppPage.usage => const UsagePage(),
+  AppPage.rules => const RulesPage(),
+  AppPage.selection => const SelectionPage(),
+  AppPage.translate => const VoiceActionPage(AppPage.translate),
+  AppPage.ask => const VoiceActionPage(AppPage.ask),
+  AppPage.appearance => const AppearancePage(),
+  AppPage.storage => const StoragePage(),
+  AppPage.backup => const BackupPage(),
+  AppPage.diagnostics => const DiagnosticsPage(),
+  AppPage.about => const AboutPage(),
+};
+
+/// The sidebar and the chosen page, or what comes before them.
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  late final AppLifecycleListener _lifecycle;
+  late final StreamSubscription<AppPage> _menus;
+  late Desktop _desktop;
+  ThemeMode? _mode;
+
+  @override
+  void initState() {
+    super.initState();
+    _menus = AppWindow.pages.listen((page) => _desktop.page.value = page);
+    unawaited(AppWindow.connect());
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(_desktop.returned()),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _desktop = Desktop.of(context);
+    final mode = Look.of(_desktop.prefs).mode;
+    if (mode != _mode) AppWindow.setAppearance((_mode = mode).name);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    unawaited(_menus.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final surface = SurfaceLevel.page.colorOf(context.colorScheme);
+    if (!desktop.ready) {
+      return ColoredBox(
+        color: surface,
+        child: _Problem(desktop: desktop),
+      );
+    }
+    if (!desktop.prefs.flag('onboardingComplete')) {
+      return ColoredBox(color: surface, child: const Welcome());
+    }
+    return const _Window();
+  }
+}
+
+/// Why the settings did not load, with another try.
+class _Problem extends StatelessWidget {
+  const _Problem({required this.desktop});
+
+  final Desktop desktop;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 16,
+      children: [
+        SelectableText(desktop.problem),
+        FilledButton(
+          onPressed: desktop.load,
+          child: Text(desktop.t('Try again', '重试')),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Window extends StatefulWidget {
+  const _Window();
+
+  @override
+  State<_Window> createState() => _WindowState();
+}
+
+class _WindowState extends State<_Window> {
+  /// The page that each opened place shows. A place keeps it while another one
+  /// is in front, and loads nothing before it is first opened.
+  final _open = <AppPage, AppPage>{};
+  final _navigators = {
+    for (final place in AppPage.places) place: GlobalKey<NavigatorState>(),
+  };
+
+  ValueNotifier<AppPage>? _page;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _page ??= Desktop.of(context).page..addListener(_closeMenus);
+  }
+
+  @override
+  void dispose() {
+    _page?.removeListener(_closeMenus);
+    super.dispose();
+  }
+
+  /// A menu covers only its place, so another one can be chosen while it is
+  /// open.
+  void _closeMenus() {
+    for (final navigator in _navigators.values) {
+      navigator.currentState?.popUntil((route) => route is! PopupRoute);
+    }
+  }
+
+  void _choose(Desktop desktop, AppPage place) => desktop.page.value =
+      // The place that is already in front goes back to its first page.
+      desktop.page.value.place == place ? place : _open[place] ?? place;
+
+  void _back(AppPage place) => _navigators[place]!.currentState?.maybePop();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final colors = context.colorScheme;
+    final windows = desktop.health.windows;
+    return ValueListenableBuilder(
+      valueListenable: desktop.page,
+      builder: (context, page, _) {
+        final current = page.place;
+        _open[current] = page;
+        return CallbackShortcuts(
+          bindings: {
+            SingleActivator(
+              LogicalKeyboardKey.bracketLeft,
+              meta: !windows,
+              control: windows,
+            ): () =>
+                _back(current),
+          },
+          child: Listener(
+            onPointerDown: (event) {
+              if (event.buttons == kBackMouseButton) _back(current);
+            },
+            child: Row(
+              children: [
+                // Half-transparent on a Mac, where the system's blurred
+                // material shows through.
+                Surface(
+                  color: windows
+                      ? colors.chromeSurface
+                      : colors.chromeSurface.withValues(alpha: 0.5),
+                  shape: BorderDirectional(
+                    end: Divider.createBorderSide(context),
+                  ),
+                  child: Sidebar(
+                    current: current,
+                    // Below the buttons that macOS puts over it.
+                    top: windows ? 16 : 52 / interfaceScale,
+                    onSelected: (place) => _choose(desktop, place),
+                  ),
+                ),
+                Expanded(
+                  child: ColoredBox(
+                    color: SurfaceLevel.page.colorOf(colors),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (final place in AppPage.places)
+                          if (_open[place] case final page?)
+                            _Place(
+                              key: ValueKey(place),
+                              shown: place == current,
+                              child: _Pages(
+                                navigator: _navigators[place]!,
+                                place: place,
+                                page: page,
+                                desktop: desktop,
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Lets a place arrive the same way every time, and keeps it still while
+/// another one is in front.
+class _Place extends StatefulWidget {
+  const _Place({super.key, required this.shown, required this.child});
+
+  final bool shown;
+  final Widget child;
+
+  @override
+  State<_Place> createState() => _PlaceState();
+}
+
+class _PlaceState extends State<_Place> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  );
+  late final _arrival = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller.isDismissed && widget.shown) _arrive();
+  }
+
+  @override
+  void didUpdateWidget(_Place old) {
+    super.didUpdateWidget(old);
+    if (widget.shown && !old.shown) _arrive();
+  }
+
+  void _arrive() => context.disableAnimations
+      ? _controller.value = 1
+      : _controller.forward(from: 0);
+
+  @override
+  void dispose() {
+    _arrival.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Offstage(
+    offstage: !widget.shown,
+    // A hidden page must not animate or hold the focus.
+    child: TickerMode(
+      enabled: widget.shown,
+      child: ExcludeFocus(
+        excluding: !widget.shown,
+        child: FadeTransition(
+          opacity: _arrival,
+          child: AnimatedBuilder(
+            animation: _arrival,
+            builder: (context, child) => Transform.translate(
+              offset: Offset(0, 10 * (1 - _arrival.value)),
+              child: child,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The pages of one place, on top of each other.
+class _Pages extends StatelessWidget {
+  const _Pages({
+    required this.navigator,
+    required this.place,
+    required this.page,
+    required this.desktop,
+  });
+
+  final GlobalKey<NavigatorState> navigator;
+  final AppPage place;
+  final AppPage page;
+  final Desktop desktop;
+
+  @override
+  Widget build(BuildContext context) => HeroControllerScope.none(
+    child: Navigator(
+      key: navigator,
+      pages: [_Route(place), if (page != place) _Route(page)],
+      onDidRemovePage: (removed) {
+        // Closed by its back button or a swipe, and not by choosing another.
+        if (removed.key == ValueKey(desktop.page.value)) {
+          desktop.page.value = place;
+        }
+      },
+    ),
+  );
+}
+
+class _Route extends Page<void> {
+  _Route(this.page) : super(key: ValueKey(page), name: page.name);
+
+  final AppPage page;
+
+  @override
+  Route<void> createRoute(BuildContext context) =>
+      CardPageRoute(settings: this, builder: (_) => _contents(page));
+}
