@@ -23,11 +23,17 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         case "play": result(audio?.play() ?? false)
         case "pause": audio?.pause(); result(nil)
         case "stop": stop(); result(nil)
-        case "seek": audio?.currentTime = call.arguments as? Double ?? 0; result(nil)
+        case "seek": seek(call.arguments as? Double ?? 0); result(nil)
         case "rate": audio?.rate = Float(call.arguments as? Double ?? 1); result(nil)
         case "position": result(audio?.currentTime ?? 0)
         default: result(FlutterMethodNotImplemented)
         }
+    }
+
+    /// Sent to its very end, a player starts over instead of finishing.
+    private func seek(_ seconds: Double) {
+        guard let audio else { return }
+        audio.currentTime = min(seconds, max(0, audio.duration - 0.05))
     }
 
     private func stop() {

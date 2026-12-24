@@ -385,6 +385,25 @@ void main() {
     expect(core.argsOf('backup_cancel').single, {'token': 'ticket'});
   });
 
+  testApp('a click beside the server settings keeps what was typed', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: _dav);
+    final desktop = await openApp(tester, core);
+    await openPage(tester, desktop.l('nav.backup'));
+    await _press(tester, desktop.l('webdav.settingsTitle'));
+    await tester.enterText(find.byType(TextField).at(2), 'typed password');
+    await _settle(tester);
+    // The first click only takes the focus from the field.
+    for (var i = 0; i < 2; i++) {
+      await tester.tapAt(const Offset(1100, 740));
+      await _settle(tester);
+    }
+    expect(find.byType(DavSettingsSheet), findsOneWidget);
+    await _press(tester, desktop.l('common.cancel'));
+    expect(find.byType(DavSettingsSheet), findsNothing);
+  });
+
   testApp('the saved password is never written back', (tester) async {
     final core = FakeCore(prefs: _dav);
     final desktop = await openApp(tester, core);

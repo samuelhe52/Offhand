@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -43,6 +44,14 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
     super.initState();
     if (!_saved) _draft.url = _suggestedUrl;
     _url = TextEditingController(text: _draft.url);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A click beside the sheet does nothing. Someone who comes back from
+    // creating a password elsewhere could lose what they typed to it.
+    SheetDismissScope.of(context)?.value = () => SynchronousFuture(null);
   }
 
   @override
