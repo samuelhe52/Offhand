@@ -1096,6 +1096,7 @@
   "asrProvider.missingAccessToken": "还没填 Access Token",
   "asrProvider.missingAppId": "还没填 App ID",
   "recording.remainingSeconds": "剩余 {seconds}s",
+  "theme.system": "跟随系统",
   "theme.light": "浅色",
   "theme.dark": "深色",
   "theme.warm": "暖色",

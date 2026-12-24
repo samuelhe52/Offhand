@@ -1,6 +1,7 @@
 <script lang="ts">
   import './theme.css'
   import {onMount} from 'svelte'
+  import {MediaQuery} from 'svelte/reactivity'
   import {getCurrentWindow} from '@tauri-apps/api/window'
   import { AudioLines, BookOpen, Clock, Cloud, Cpu, House, Info, Minus, Settings, Sparkles, Square, WandSparkles, X } from '@lucide/svelte'
   import { app } from './desktop.svelte'
@@ -34,11 +35,14 @@
   const modeLabel=$derived(l(mode==='local'?'mode.local':'mode.cloudApi'))
   const detail=$derived(mode==='local'?app.selected?.installed&&app.selected.name:app.asr?.model)
   const status=$derived(detail?l('mode.tooltipDetail',{mode:modeLabel,detail}):l('mode.tooltipNotReady',{mode:modeLabel,reason:l('mode.notReadyFallback')}))
-  const theme=$derived(p?.theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p?.theme??'light')
+  const dark=new MediaQuery('(prefers-color-scheme: dark)')
+  const choice=$derived(p?.theme??'system')
+  const theme=$derived(choice==='system'?(dark.current?'dark':'light'):choice)
   $effect(()=>{
     document.documentElement.lang=app.t('en','zh-CN')
     document.documentElement.dataset.theme=theme
-    if(p)void win.setTheme(theme==='dark'?'dark':'light').catch(app.error)
+    // A fixed window theme also decides what the media query reports, so null lets both follow the system.
+    if(p)void win.setTheme(choice==='system'?null:theme==='dark'?'dark':'light').catch(app.error)
   })
   async function refresh(){
     try{await app.refreshHealth(false,!!app.health&&!app.health.keys)}catch(e){app.error(e)}

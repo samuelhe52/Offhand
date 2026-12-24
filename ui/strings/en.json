@@ -1096,6 +1096,7 @@
   "asrProvider.missingAccessToken": "no Access Token yet",
   "asrProvider.missingAppId": "no App ID yet",
   "recording.remainingSeconds": "{seconds}s left",
+  "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",
   "theme.warm": "Warm",

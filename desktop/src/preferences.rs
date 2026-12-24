@@ -57,7 +57,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             locale: "system".into(),
-            theme: "light".into(),
+            theme: "system".into(),
             work_mode: "local".into(),
             selected_mic: String::new(),
             mic_noise_suppression: true,
