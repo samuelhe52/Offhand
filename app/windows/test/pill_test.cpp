@@ -144,7 +144,7 @@ const std::string kLongChinese =
 
 std::vector<Scene> Scenes(bool chinese) {
   const std::string text = chinese ? kLongChinese : kLong;
-  const std::string small = chinese ? "能不能改到周四" : "Could you move our";
+  const std::string words = chinese ? "能不能改到周四" : "Could you move our";
   const std::string error =
       "HTTP 401: Incorrect API key provided. You can find your API key at "
       "https://example.com/account/keys.";
@@ -159,7 +159,7 @@ std::vector<Scene> Scenes(bool chinese) {
       {L"05-recording-no-time", "custom", "long", kRecording,
        R"("showTime":false)"},
       {L"06-caption-short", "black-rainbow", "short", kRecording,
-       R"("caption":")" + small + "\""},
+       R"("caption":")" + words + "\""},
       {L"07-caption-long", "black-blue", "medium", kRecording,
        R"("caption":")" + text + "\""},
       {L"08-countdown", "black-rainbow", "long", kRecording,
@@ -167,7 +167,7 @@ std::vector<Scene> Scenes(bool chinese) {
       {L"09-last-seconds", "black-rainbow", "short", kRecording,
        R"("elapsedMs":293000,"secondsLeft":7)"},
       {L"10-translating-caption", "custom", "short", kRecording,
-       R"("action":"translate","detail":"ja","caption":")" + small + "\""},
+       R"("action":"translate","detail":"ja","caption":")" + words + "\""},
       {L"11-asking", "black-blue", "short", kRecording, R"("action":"ask")"},
       {L"12-processing", "black-rainbow", "short", kWorking},
       {L"13-ai-cleanup", "black-blue", "short", kWorking,
