@@ -819,6 +819,25 @@ void main() {
     expect(find.text('Search works · 250 ms'), findsOneWidget);
   });
 
+  testApp('a prompt that could not be saved stays in its field', (
+    tester,
+  ) async {
+    final core = _Core(prefs: _aiPrefs());
+    await openApp(tester, core);
+    await _openAsk(tester);
+    final field = find.byWidgetPredicate(
+      (widget) => widget is TextField && (widget.maxLines ?? 1) > 1,
+    );
+    await tester.ensureVisible(field);
+    await tester.pump(const Duration(seconds: 1));
+    core.failures['configure'] = 'The disk is full';
+    await tester.enterText(field, 'Answer in one line.');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Answer in one line.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testApp('a built-in prompt is saved as nothing', (tester) async {
     final core = _Core(prefs: _aiPrefs());
     final desktop = await openApp(tester, core);

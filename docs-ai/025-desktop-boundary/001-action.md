@@ -6,4 +6,4 @@ The main window gets readiness and references to saved credentials. It can submi
 
 The renderer still handles freshly typed drafts. The local profile and explicit full backups can still contain credentials. Keeping saved keys out of the renderer does not encrypt those files.
 
-The Rust types for settings, overlay frames, model inventory, History and totals now generate [the desktop contracts](../../ui/contracts.ts). The Rust tests flag stale declarations. Older records can lack some metadata, so those fields remain optional.
+The Rust types for settings, overlay frames, model inventory, History and totals generated the TypeScript declarations of the web interface until [029](../029-flutter/005-switch.md) removed it. Dart reads the JSON directly, and `app/test/samples.json` ties its tests to the Rust types.

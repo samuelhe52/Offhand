@@ -30,7 +30,7 @@ class FakeCore implements Core {
   /// The next request with this name fails with this text.
   final failures = <String, String>{};
 
-  /// What a new profile answers, written by `make types`.
+  /// What a new profile answers, written by `make samples`.
   static final Json samples =
       jsonDecode(File('test/samples.json').readAsStringSync()) as Json;
 
@@ -111,7 +111,8 @@ class FakeCore implements Core {
 
   @override
   Map<String, String> strings({required bool chinese}) => (jsonDecode(
-    File('../crates/bridge/strings/${chinese ? 'zh-CN' : 'en'}.json').readAsStringSync(),
+    File('../crates/bridge/strings/${chinese ? 'zh-CN' : 'en'}.json')
+        .readAsStringSync(),
   ) as Json).cast<String, String>();
 
   /// The problem reports written so far, by path.

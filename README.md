@@ -1,4 +1,4 @@
-<p align="center"><img src="ui/brand/icon-160.png" width="96" alt=""></p>
+<p align="center"><img src="app/assets/icon.png" width="96" alt=""></p>
 <h1 align="center">Offhand</h1>
 <p align="center">Press a key, say it, and the text appears at your cursor.</p>
 
@@ -17,7 +17,7 @@ The interface is in English and Chinese.
 
 ## Install
 
-There is no download yet, so you build Offhand yourself. You need macOS 14 or later, [Xcode](https://developer.apple.com/xcode/), [stable Rust](https://rustup.rs), CMake and Node.js 22.12 or later.
+There is no download yet, so you build Offhand yourself. You need a Mac with Apple silicon and macOS 14 or later, [Xcode](https://developer.apple.com/xcode/), [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
 
 ```sh
 git clone https://github.com/samuelhe52/Offhand.git
@@ -26,7 +26,7 @@ make setup
 make install
 ```
 
-`make install` signs the app with your Developer ID Application certificate, puts it in `/Applications` and opens it. macOS ties permissions to that signature, so they survive updates. Without a certificate, `npm start` runs a development build.
+`make install` signs the app with your Developer ID Application certificate, puts it in `/Applications` and opens it. macOS ties permissions to that signature, so they survive updates. Without a certificate, `make dev` runs a development build.
 
 ## Your first dictation
 
@@ -83,23 +83,19 @@ To try it, sign in to GitHub, open the latest successful [CI run](https://github
 
 ## Working on Offhand
 
-Rust does the recording, recognition and typing. The interface is Svelte, in a [Tauri](https://v2.tauri.app/start/prerequisites/) window. Recognition runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
-
-A new interface, in [Flutter](https://docs.flutter.dev/get-started/install) with a native Mac recording panel, is growing in `app` and will replace the Svelte one.
+Rust does the recording, recognition and typing (`crates`). The window is Flutter with [prism_ui](https://github.com/chen08209/prism_ui) (`app/lib`), and the recording panel and menus are native (`app/macos`). Recognition runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
 
 | Command | |
 | --- | --- |
-| `npm start` | Run the app with live reload |
-| `make check` | Type-check and build the interface |
+| `make dev` | Run the app with hot reload, as "Offhand Dev" |
+| `make check` | Check the Flutter code |
 | `make test` | Run the tests that need no speech model |
 | `make bench` | Compare the cleanup prompts on your AI service |
-| `make types` | Rewrite the TypeScript types after changing the Rust ones |
+| `make samples` | Rewrite the data that the Flutter tests take from Rust, after changing settings or models |
 | `make release` | Build and sign without installing |
-| `make next` | Build, sign and open the new Flutter app, as "Offhand Next" |
-| `make next-dev` | Run the Flutter app with hot reload |
-| `./release/icons.sh` | Rebuild the icons from `desktop/icons/source` |
+| `./release/icons.sh` | Rebuild the icons from `app/icons/source` |
 
-Offhand Next needs Flutter 3.50 and has a profile of its own. The first time it opens, it copies your settings, API keys, history and models from Offhand, and leaves scheduled backups off. Quit Offhand while you use it, because both answer the same shortcuts.
+Offhand Dev has a profile of its own, so it cannot harm the real one. The first time it opens, it copies your settings, API keys, history and models from Offhand, and leaves scheduled backups off. Quit Offhand while you use it, because both answer the same shortcuts.
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 
