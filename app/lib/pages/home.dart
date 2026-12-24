@@ -49,9 +49,13 @@ class HomePage extends StatelessWidget {
           PermissionSection(
             title: t('Offhand needs your permission first', '请先授予 Offhand 权限'),
           ),
-        if (warnings.isNotEmpty)
+        if (warnings.isNotEmpty || desktop.unsaved.isNotEmpty)
           SettingSection(
-            rows: [for (final warning in warnings) WarningRow(warning)],
+            rows: [
+              if (desktop.unsaved.isNotEmpty)
+                WarningRow(desktop.unsaved, onDismiss: desktop.dismissUnsaved),
+              for (final warning in warnings) WarningRow(warning),
+            ],
           ),
         const ListSectionGap(),
         _Stats(characters: characters, seconds: seconds),

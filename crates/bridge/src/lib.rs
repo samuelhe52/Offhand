@@ -17,6 +17,9 @@ type Listener = extern "C" fn(*mut c_char);
 
 static APP: OnceLock<App> = OnceLock::new();
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
+/// A failed save from before the window first opened. The rest is read again
+/// then, but this would be lost.
+static MISSED: Mutex<Option<Value>> = Mutex::new(None);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -86,6 +89,8 @@ fn send(event: &str, payload: Value) {
         listener(owned(
             json!({"event": event, "payload": payload}).to_string(),
         ));
+    } else if event == "storage-error" {
+        *MISSED.lock().unwrap() = Some(payload);
     }
 }
 
@@ -193,6 +198,9 @@ pub extern "C" fn oh_in_chinese() -> bool {
 #[no_mangle]
 pub extern "C" fn oh_listen(event: Listener) {
     *LISTENER.lock().unwrap() = Some(event);
+    if let Some(payload) = MISSED.lock().unwrap().take() {
+        send("storage-error", payload)
+    }
 }
 
 #[no_mangle]
@@ -349,6 +357,21 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(keys(true), keys(false));
+    }
+
+    #[test]
+    fn a_failed_save_waits_for_the_first_window() {
+        static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        extern "C" fn listener(raw: *mut c_char) {
+            HEARD.lock().unwrap().push(taken(raw));
+        }
+        send("history-changed", Value::Null);
+        send("storage-error", "disk full".into());
+        oh_listen(listener);
+        *LISTENER.lock().unwrap() = None;
+        let heard = HEARD.lock().unwrap();
+        assert_eq!(heard.len(), 1);
+        assert!(heard[0].contains("disk full"));
     }
 
     #[test]

@@ -120,7 +120,7 @@ struct ResultCard: View {
                     .padding(12)
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { textHeight = $0 }
             }
-            .frame(height: min(textHeight, 132))
+            .frame(maxHeight: answer ? textHeight : min(textHeight, 132))
             .background(.white.opacity(0.03), in: .rect(cornerRadius: 8, style: .continuous))
             if answer, !state.sources.isEmpty { sources }
         }

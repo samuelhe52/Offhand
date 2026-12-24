@@ -264,9 +264,10 @@ class SegmentsRow<T> extends StatelessWidget {
 
 /// Something the person has to know or do before the page works.
 class WarningRow extends StatelessWidget {
-  const WarningRow(this.text, {super.key});
+  const WarningRow(this.text, {super.key, this.onDismiss});
 
   final String text;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) => DecorationListItem(
@@ -280,6 +281,13 @@ class WarningRow extends StatelessWidget {
           .of(context)
           .copyWith(color: context.colorScheme.onWarningContainer),
     ),
+    trailing: onDismiss == null
+        ? null
+        : IconButton(
+            tooltip: Desktop.of(context).l('common.close'),
+            onPressed: onDismiss,
+            icon: const GlyphIcon(Glyphs.close),
+          ),
   );
 }
 
