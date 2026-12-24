@@ -8,9 +8,9 @@ import 'rows.dart';
 
 /// Accessibility and Microphone, with a button for each that is missing.
 class PermissionSection extends StatefulWidget {
-  const PermissionSection({super.key, required this.title});
+  const PermissionSection({super.key, this.title});
 
-  final String title;
+  final String? title;
 
   @override
   State<PermissionSection> createState() => _PermissionSectionState();

@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
 import '../desktop.dart';
+import '../fields.dart';
 import '../glyphs.dart';
 import '../look.dart';
 import '../rows.dart';
@@ -250,7 +251,7 @@ class _AppearancePageState extends State<AppearancePage> {
 
 /// A color as its hex code. Dark ones are brightened for the black panel, so
 /// the swatch shows the result.
-class _ColorRow extends StatefulWidget {
+class _ColorRow extends StatelessWidget {
   const _ColorRow({
     super.key,
     required this.title,
@@ -263,80 +264,37 @@ class _ColorRow extends StatefulWidget {
   final Future<bool> Function(String color) onChanged;
 
   @override
-  State<_ColorRow> createState() => _ColorRowState();
-}
-
-class _ColorRowState extends State<_ColorRow> {
-  late final _text = TextEditingController(text: widget.value);
-  final _focus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(() {
-      if (!_focus.hasFocus) _save();
-    });
-  }
-
-  @override
-  void didUpdateWidget(_ColorRow old) {
-    super.didUpdateWidget(old);
-    if (old.value != widget.value) _text.text = widget.value;
-  }
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final hex = _text.text.trim().replaceFirst('#', '').toLowerCase();
-    final valid = RegExp(r'^[a-f0-9]{6}$').hasMatch(hex);
-    if (!valid || !await widget.onChanged('#$hex')) {
-      if (mounted) _text.text = widget.value;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final shown = desktop.core
         .palette(
           wave: 'custom',
-          custom: {'mode': 'solid', 'from': widget.value, 'to': widget.value},
+          custom: {'mode': 'solid', 'from': value, 'to': value},
         )
         .bars
         .first;
-    final chosen = parseHex(widget.value);
+    final chosen = parseHex(value);
     final brightened =
         (shown.computeLuminance() - chosen.computeLuminance()).abs() > 0.02;
     return SettingRow(
       glyph: AppGlyphs.eyedropper,
-      title: widget.title,
+      title: title,
       subtitle: brightened ? desktop.l('appearance.wave.brightened') : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 10,
         children: [
-          _ColorWell(
-            value: widget.value,
-            shown: shown,
-            onChanged: widget.onChanged,
-          ),
+          _ColorWell(value: value, shown: shown, onChanged: onChanged),
           SizedBox(
             width: 110,
-            child: TextField(
-              controller: _text,
-              focusNode: _focus,
-              decoration: const InputDecoration(
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-              ),
-              onSubmitted: (_) => _focus.unfocus(),
+            child: SavedField(
+              value: value,
+              dense: true,
+              onSave: (text) async {
+                final hex = text.trim().replaceFirst('#', '').toLowerCase();
+                return RegExp(r'^[a-f0-9]{6}$').hasMatch(hex) &&
+                    await onChanged('#$hex');
+              },
             ),
           ),
         ],

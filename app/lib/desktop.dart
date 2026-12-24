@@ -30,6 +30,26 @@ class Desktop extends ChangeNotifier {
   List<Json> recent = const [];
   List<Json> mics = const [];
 
+  /// The built-in styles, app rules and word groups.
+  Json library = const {};
+
+  /// The speech and AI services on offer.
+  Json catalog = const {};
+
+  /// The local speech models, installed or not.
+  List<Json> models = const [];
+
+  /// The model being downloaded: `id`, `bytes` and `total`.
+  final download = ValueNotifier<Json?>(null);
+
+  /// The page on screen.
+  final page = ValueNotifier('home');
+
+  /// Grows whenever History changed, and [historyReplaced] when a restore
+  /// replaced it.
+  int historyVersion = 0;
+  int historyReplaced = 0;
+
   /// A dictation could not be saved. It stays until the person has read it,
   /// because most dictations happen while the window is closed.
   String unsaved = '';
@@ -71,6 +91,9 @@ class Desktop extends ChangeNotifier {
         readPrefs(),
         refreshHealth(),
         refreshHistory(),
+        weights(),
+        core.call('library').then((data) => library = data! as Json),
+        core.call('catalog').then((data) => catalog = data! as Json),
         core.call('session').then((view) => _session(view! as Json)),
       ]);
       ready = true;
@@ -97,7 +120,10 @@ class Desktop extends ChangeNotifier {
       case 'preferences-changed':
         unawaited(readPrefs().catchError(error));
       case 'history-changed':
+        if (event.payload case {'replaced': true}) historyReplaced++;
         unawaited(refreshHistory().catchError(error));
+      case 'download':
+        download.value = event.payload! as Json;
       case 'storage-error':
         unsaved = '${event.payload}';
         error(unsaved);
@@ -184,8 +210,56 @@ class Desktop extends ChangeNotifier {
     ]);
     recent = (rows! as List).cast<Json>();
     totals = sums! as Json;
+    historyVersion++;
     notifyListeners();
   }
+
+  Future<void> weights() async {
+    models = (await core.call('weights') as List).cast<Json>();
+    notifyListeners();
+  }
+
+  /// `download`, `pause`, `delete` or another action of
+  /// `crates/app/src/models.rs`, on one local model. Answers with what went
+  /// wrong, which the person has then been told, or nothing.
+  Future<String> model(String action, String id) async {
+    var problem = '';
+    final loading = action == 'download';
+    if (loading) {
+      final size = models.where((row) => row['id'] == id).firstOrNull?['bytes'];
+      download.value = {'id': id, 'bytes': 0, 'total': size ?? 1};
+    }
+    try {
+      await core.call('model', {'action': action, 'id': id});
+    } catch (failure) {
+      if ('$failure' != 'Download paused') error(problem = '$failure');
+    } finally {
+      if (loading) download.value = null;
+      try {
+        await Future.wait([weights(), refreshHealth()]);
+      } catch (failure) {
+        error(failure);
+      }
+    }
+    return problem;
+  }
+
+  /// The local model in use.
+  Json? get localModel => models
+      .where((row) => row['id'] == prefs.text('localAsr.modelId'))
+      .firstOrNull;
+
+  /// The cloud speech service in use.
+  Json? get speechService =>
+      _active('cloudAsr.profiles', 'cloudAsr.activeProfileId');
+
+  /// The AI service in use.
+  Json? get aiService => _active('cloudAi.profiles', 'cloudAi.activeProfileId');
+
+  Json? _active(String list, String chosen) => prefs
+      .list(list)
+      .where((row) => row['id'] == prefs.json[chosen])
+      .firstOrNull;
 
   Future<void> devices() async {
     mics = (await core.call('devices') as List).cast<Json>();
@@ -223,6 +297,8 @@ class Desktop extends ChangeNotifier {
     unawaited(_events.cancel());
     unawaited(_notices.close());
     session.dispose();
+    download.dispose();
+    page.dispose();
     super.dispose();
   }
 }
@@ -250,6 +326,8 @@ extension type const Prefs(Json json) {
     final value = json[key];
     return value is String && value.isNotEmpty ? value : or;
   }
+
+  List<Json> list(String key) => (json[key] as List?)?.cast<Json>() ?? const [];
 
   int number(String key, int or) => (json[key] as num?)?.toInt() ?? or;
 }

@@ -27,6 +27,18 @@ abstract final class AppGlyphs {
     ),
   ]);
 
+  static const book = Glyph([
+    GlyphBox(5, 3.5, 19, 20.5, 2.5),
+    GlyphPath('M5 16.5 H19 M9 7.5 H15', role: GlyphRole.line),
+  ]);
+
+  static const chart = Glyph([
+    GlyphPath(
+      'M4 20 H20 M7 16 V11 M12 16 V5 M17 16 V8.5',
+      role: GlyphRole.line,
+    ),
+  ]);
+
   static const volume = Glyph([
     GlyphPath('M4 9.5 H7.5 L12 5.5 V18.5 L7.5 14.5 H4 Z'),
     GlyphPath(
@@ -506,5 +518,131 @@ abstract final class AppGlyphs {
       GlyphVertex(3.5, 16, 0.4),
       GlyphVertex(6.5, 19),
     ], role: GlyphRole.line),
+  ]);
+
+  static const edit = Glyph([
+    GlyphPolyline([
+      GlyphVertex(4, 20, 1),
+      GlyphVertex(8.75, 18.75, 1),
+      GlyphVertex(20.25, 7.25, 1.5),
+      GlyphVertex(16.75, 3.75, 1.5),
+      GlyphVertex(5.25, 15.25, 1),
+    ], closed: true),
+    GlyphPolyline([
+      GlyphVertex(13.25, 7.25),
+      GlyphVertex(16.75, 10.75),
+    ], role: GlyphRole.detail),
+  ]);
+
+  static const delete = Glyph([
+    GlyphPolyline([
+      GlyphVertex(5.8, 6.8),
+      GlyphVertex(18.2, 6.8),
+      GlyphVertex(17.2, 21, 2.5),
+      GlyphVertex(6.8, 21, 2.5),
+    ], closed: true),
+    GlyphPolyline([
+      GlyphVertex(10, 10.5),
+      GlyphVertex(10, 17.5),
+    ], role: GlyphRole.detail),
+    GlyphPolyline([
+      GlyphVertex(14, 10.5),
+      GlyphVertex(14, 17.5),
+    ], role: GlyphRole.detail),
+    GlyphPolyline([
+      GlyphVertex(3.8, 6.8),
+      GlyphVertex(20.2, 6.8),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(9, 6.8),
+      GlyphVertex(9, 3.2, 1.4),
+      GlyphVertex(15, 3.2, 1.4),
+      GlyphVertex(15, 6.8),
+    ], role: GlyphRole.line),
+  ]);
+
+  static const cloudDownload = Glyph([
+    GlyphPath(
+      'M7 19.4A4.2 4.2 0 0 1 5.06 11.47A6 6 0 1 1 16.95 9.83A4.8 4.8 0 0 1 16.4 19.4Z',
+    ),
+    GlyphPolyline([
+      GlyphVertex(12, 8.4),
+      GlyphVertex(12, 16),
+    ], role: GlyphRole.detail),
+    GlyphPolyline([
+      GlyphVertex(9, 13),
+      GlyphVertex(12, 16, 0.4),
+      GlyphVertex(15, 13),
+    ], role: GlyphRole.detail),
+  ]);
+
+  // From here on these are Offhand's own again.
+
+  static const folder = Glyph([
+    GlyphPath(
+      'M3 7.4 A2.4 2.4 0 0 1 5.4 5 H9.3 L11.6 7.3 H18.6 A2.4 2.4 0 0 1 21 9.7 '
+      'V16.6 A2.4 2.4 0 0 1 18.6 19 H5.4 A2.4 2.4 0 0 1 3 16.6 Z',
+    ),
+    GlyphPath('M3.5 11 H20.5', role: GlyphRole.detail),
+  ]);
+
+  static const play = Glyph([
+    GlyphPolyline([
+      GlyphVertex(8.3, 5.6, 1.2),
+      GlyphVertex(18.8, 12, 1.2),
+      GlyphVertex(8.3, 18.4, 1.2),
+    ], closed: true),
+  ]);
+
+  static const pause = Glyph([
+    GlyphBox(6.5, 5.5, 10, 18.5, 1.2),
+    GlyphBox(14, 5.5, 17.5, 18.5, 1.2),
+  ]);
+
+  static const add = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12, 5),
+      GlyphVertex(12, 19),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(5, 12),
+      GlyphVertex(19, 12),
+    ], role: GlyphRole.line),
+  ]);
+
+  static const star = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12.0, 3.4, 1.2),
+      GlyphVertex(14.65, 9.16, 0.8),
+      GlyphVertex(20.94, 9.9, 1.2),
+      GlyphVertex(16.28, 14.19, 0.8),
+      GlyphVertex(17.53, 20.4, 1.2),
+      GlyphVertex(12.0, 17.3, 0.8),
+      GlyphVertex(6.47, 20.4, 1.2),
+      GlyphVertex(7.72, 14.19, 0.8),
+      GlyphVertex(3.06, 9.9, 1.2),
+      GlyphVertex(9.35, 9.16, 0.8),
+    ], closed: true),
+  ]);
+
+  static const download = Glyph([
+    GlyphPath(
+      'M12 4 V15 M7.4 10.6 L12 15.2 L16.6 10.6 M4.5 19.8 H19.5',
+      role: GlyphRole.line,
+    ),
+  ]);
+
+  static const importFile = Glyph([
+    GlyphPath(
+      'M12 3.5 V15 M7.5 10.5 L12 15 L16.5 10.5 M4 15.5 V20 H20 V15.5',
+      role: GlyphRole.line,
+    ),
+  ]);
+
+  static const exportFile = Glyph([
+    GlyphPath(
+      'M12 15 V3.5 M7.5 8 L12 3.5 L16.5 8 M4 15.5 V20 H20 V15.5',
+      role: GlyphRole.line,
+    ),
   ]);
 }

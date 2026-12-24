@@ -129,6 +129,15 @@ async fn profile_check_sends_the_configured_language_not_the_clip_language() {
     assert_eq!(result.unwrap().text, "ok");
 }
 
+/// The clip that the speech test recognizes.
+pub fn clip(language: &str) -> &'static [u8] {
+    if language == "zh" {
+        include_bytes!("../../../fixtures/zh.wav")
+    } else {
+        include_bytes!("../../../fixtures/en.wav")
+    }
+}
+
 pub async fn test_service(
     app: &App,
     kind: String,
@@ -156,11 +165,7 @@ pub async fn test_service(
         let text = writing::generate(&ai, "Reply only with OK.", "Connection test", None).await?;
         return Ok(result(text, ai.model, ai.provider));
     }
-    let pcm = read_pcm(if lang == "zh" {
-        include_bytes!("../../../fixtures/zh.wav")
-    } else {
-        include_bytes!("../../../fixtures/en.wav")
-    })?;
+    let pcm = read_pcm(clip(lang))?;
     match kind.as_str() {
         "local" => {
             let lease = lease.ok_or("Select local recognition before testing a model")?;

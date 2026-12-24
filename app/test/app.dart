@@ -30,10 +30,7 @@ Future<Desktop> openApp(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-    const MethodChannel('offhand/window'),
-    (_) async => null,
-  );
+  answer(tester, 'offhand/window', (_) => null);
   await initializeDateFormatting();
   final desktop = Desktop(core);
   addTearDown(desktop.dispose);
@@ -50,6 +47,17 @@ Future<Desktop> openApp(
   await tester.pump(const Duration(seconds: 1));
   return desktop;
 }
+
+/// Stands in for one of the native channels: `offhand/window`,
+/// `offhand/files` or `offhand/player`.
+void answer(
+  WidgetTester tester,
+  String channel,
+  Object? Function(MethodCall call) reply,
+) => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+  MethodChannel(channel),
+  (call) async => reply(call),
+);
 
 /// Opens a page from the sidebar.
 Future<void> openPage(WidgetTester tester, String title) async {

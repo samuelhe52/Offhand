@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
+import '../engines/voice_action.dart';
 import '../glyphs.dart';
 import '../permission_rows.dart';
 import '../rows.dart';
@@ -129,7 +130,7 @@ class _ShortcutsState extends State<_Shortcuts> {
 
   @override
   Widget build(BuildContext context) {
-    final Desktop(:l, :health) = Desktop.of(context);
+    final Desktop(:l, :health, :prefs) = Desktop.of(context);
     return SettingSection(
       title: l('settings.shortcuts.title'),
       footer: l('settings.shortcuts.escHint'),
@@ -156,18 +157,22 @@ class _ShortcutsState extends State<_Shortcuts> {
               l('settings.shortcuts.${id}Help${health.mac ? 'Mac' : ''}'),
             ),
         ],
-        ShortcutRow(
-          name: 'shortcutTranslate',
-          glyph: AppGlyphs.swap,
-          title: l('voiceActions.translate.title'),
-          subtitle: l('voiceActions.translate.desc'),
-        ),
-        ShortcutRow(
-          name: 'shortcutAsk',
-          glyph: AppGlyphs.sparkle,
-          title: l('voiceActions.ask.title'),
-          subtitle: l('voiceActions.ask.desc'),
-        ),
+        for (final (action, name, glyph) in const [
+          ('translate', 'shortcutTranslate', AppGlyphs.swap),
+          ('ask', 'shortcutAsk', AppGlyphs.sparkle),
+        ]) ...[
+          ShortcutRow(
+            name: name,
+            glyph: glyph,
+            title: l('voiceActions.$action.title'),
+            subtitle: l('voiceActions.$action.desc'),
+          ),
+          if (prefs.text(name).isNotEmpty) ...[
+            if (prefs.list('cloudAi.profiles').isEmpty)
+              WarningRow(l('voiceActions.noAi')),
+            VoiceActionRow(action),
+          ],
+        ],
       ],
     );
   }

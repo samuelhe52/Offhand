@@ -295,6 +295,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.byTooltip('Choose a color'));
     expect(asked, ['#112233']);
+    // The field beside it must not save its old text again on losing focus.
+    await tester.tap(find.widgetWithText(TextField, '#112233'));
+    await tester.pump(const Duration(seconds: 1));
     Future<void> choose(String color) =>
         tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'offhand/window',
@@ -309,6 +312,11 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     final last = core.argsOf('configure').last['patch']! as Map;
     expect((last['overlayWaveCustom'] as Map)['from'], '#cc0000');
+    expect(find.widgetWithText(TextField, '#cc0000'), findsOneWidget);
+    final saves = core.argsOf('configure').length;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(seconds: 1));
+    expect(core.argsOf('configure'), hasLength(saves));
     await openPage(tester, 'Home');
     expect(asked, ['#112233', null]);
   });

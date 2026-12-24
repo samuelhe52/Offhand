@@ -51,3 +51,4 @@ Stage 1: every existing test still runs, the core crate does not depend on Tauri
 
 - Updated 2026-12-24: stage 1, the core without Tauri — see [002-core-crate.md](002-core-crate.md)
 - Updated 2026-12-24: stage 2, the Mac app, and why it starts from a copy of Offhand's profile — see [003-mac-app.md](003-mac-app.md)
+- Updated 2026-12-24: stage 3, the remaining pages, and where they differ from the Svelte ones — see [004-pages.md](004-pages.md)

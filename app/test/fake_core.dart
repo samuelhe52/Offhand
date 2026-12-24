@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:offhand/core.dart';
@@ -23,24 +24,22 @@ class FakeCore implements Core {
   final _events =
       StreamController<({String name, Object? payload})>.broadcast();
 
+  /// Answers for requests that a test needs something particular from.
+  final replies = <String, Object? Function(Json args)>{};
+
   /// The next request with this name fails with this text.
   final failures = <String, String>{};
 
+  /// What a new profile answers, written by `make types`.
+  static final Json samples =
+      jsonDecode(File('test/samples.json').readAsStringSync()) as Json;
+
   final Json prefs = {
-    'ui.language': 'system',
+    ...samples['preferences']! as Json,
     'theme': 'light',
-    'pasteMethod': 'standard',
-    'selectedMic': '',
-    'shortcutHandsFree': 'MetaRight',
     'shortcutPTT': 'Fn',
     'shortcutTranslate': 'ControlLeft+AltLeft+KeyT',
-    'shortcutAsk': '',
-    'showTranscriptOnFailure': true,
-    'readySoundEnabled': true,
-    'historyEnabled': true,
-    'audioRetentionEnabled': true,
     'audioRetentionDays': 90,
-    'micNoiseSuppression': true,
     'aiEnabled': true,
     'onboardingComplete': true,
   };
@@ -71,7 +70,9 @@ class FakeCore implements Core {
   Future<Object?> call(String name, [Json args = const {}]) async {
     calls.add((name: name, args: args));
     if (failures.remove(name) case final failure?) throw CoreError(failure);
+    if (replies[name] case final reply?) return reply(args);
     return switch (name) {
+      'library' || 'catalog' || 'weights' => samples[name],
       'preferences' => {...prefs},
       'configure' => {...prefs..addAll(args['patch']! as Json)},
       'health' => {...health},
@@ -112,6 +113,16 @@ class FakeCore implements Core {
   Map<String, String> strings({required bool chinese}) => (jsonDecode(
     File('../ui/strings/${chinese ? 'zh-CN' : 'en'}.json').readAsStringSync(),
   ) as Json).cast<String, String>();
+
+  /// The problem reports written so far, by path.
+  final reports = <String, Uint8List>{};
+
+  @override
+  String get reportName => 'offhand-report.zip';
+
+  @override
+  Future<void> saveReport(Uint8List report, String path) async =>
+      reports[path] = report;
 
   @override
   WavePalette palette({

@@ -27,6 +27,8 @@
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		0FF4A0D00000000000000020 /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000010 /* Core.swift */; };
+		0FF4A0D00000000000000061 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000051 /* Player.swift */; };
+		0FF4A0D00000000000000060 /* Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000050 /* Files.swift */; };
 		0FF4A0D00000000000000021 /* PanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000011 /* PanelController.swift */; };
 		0FF4A0D00000000000000022 /* OverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000012 /* OverlayView.swift */; };
 		0FF4A0D00000000000000023 /* Pill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000013 /* Pill.swift */; };
@@ -76,6 +78,8 @@
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		0FF4A0D00000000000000010 /* Core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Core.swift; path = Core.swift; sourceTree = "<group>"; };
+		0FF4A0D00000000000000051 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Player.swift; path = Player.swift; sourceTree = "<group>"; };
+		0FF4A0D00000000000000050 /* Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Files.swift; path = Files.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000011 /* PanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PanelController.swift; path = Panel/PanelController.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000012 /* OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OverlayView.swift; path = Panel/OverlayView.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000013 /* Pill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Pill.swift; path = Panel/Pill.swift; sourceTree = "<group>"; };
@@ -152,6 +156,8 @@
 			children = (
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				0FF4A0D00000000000000010 /* Core.swift */,
+				0FF4A0D00000000000000051 /* Player.swift */,
+				0FF4A0D00000000000000050 /* Files.swift */,
 				0FF4A0D00000000000000011 /* PanelController.swift */,
 				0FF4A0D00000000000000012 /* OverlayView.swift */,
 				0FF4A0D00000000000000013 /* Pill.swift */,
@@ -311,6 +317,8 @@
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				0FF4A0D00000000000000020 /* Core.swift in Sources */,
+				0FF4A0D00000000000000061 /* Player.swift in Sources */,
+				0FF4A0D00000000000000060 /* Files.swift in Sources */,
 				0FF4A0D00000000000000021 /* PanelController.swift in Sources */,
 				0FF4A0D00000000000000022 /* OverlayView.swift in Sources */,
 				0FF4A0D00000000000000023 /* Pill.swift in Sources */,

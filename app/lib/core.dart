@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
+import 'dart:ffi' hide Size;
+import 'dart:ffi' as ffi show Size;
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/widgets.dart';
@@ -27,6 +30,13 @@ abstract interface class Core {
   bool get inChinese;
   Map<String, String> strings({required bool chinese});
   WavePalette palette({required String wave, String width, Json? custom});
+
+  /// The suggested name for a problem report.
+  String get reportName;
+
+  /// Writes a problem report as a ZIP file. [report] is a line of JSON and
+  /// then the pictures.
+  Future<void> saveReport(Uint8List report, String path);
 }
 
 class NativeCore implements Core {
@@ -56,6 +66,14 @@ class NativeCore implements Core {
         'oh_palette',
       );
 
+  static final _reportName = _library
+      .lookupFunction<_Text Function(), _Text Function()>('oh_report_name');
+  static final _report = _library
+      .lookupFunction<
+        _Text Function(Pointer<Uint8>, ffi.Size, _Text),
+        _Text Function(Pointer<Uint8>, int, _Text)
+      >('oh_report');
+
   final _events =
       StreamController<({String name, Object? payload})>.broadcast();
   final _waiting = <int, Completer<Object?>>{};
@@ -77,11 +95,13 @@ class NativeCore implements Core {
     }
   });
 
-  static Json _json(_Text raw) {
+  static String _take(_Text raw) {
     final text = raw.toDartString();
     _free(raw);
-    return jsonDecode(text) as Json;
+    return text;
   }
+
+  static Json _json(_Text raw) => jsonDecode(_take(raw)) as Json;
 
   static T _with<T>(String text, T Function(_Text raw) use) {
     final raw = text.toNativeUtf8();
@@ -127,6 +147,28 @@ class NativeCore implements Core {
       (settings) => _json(_palette(settings)),
     ),
   );
+
+  @override
+  String get reportName => _take(_reportName());
+
+  @override
+  Future<void> saveReport(Uint8List report, String path) async {
+    // It compresses the pictures, which would hold up the window.
+    final failure = await Isolate.run(() {
+      final bytes = malloc<Uint8>(report.length);
+      try {
+        bytes.asTypedList(report.length).setAll(0, report);
+        final failure = _with(
+          path,
+          (path) => _report(bytes, report.length, path),
+        );
+        return failure == nullptr ? null : _take(failure);
+      } finally {
+        malloc.free(bytes);
+      }
+    });
+    if (failure != null) throw CoreError(failure);
+  }
 }
 
 typedef _Text = Pointer<Utf8>;

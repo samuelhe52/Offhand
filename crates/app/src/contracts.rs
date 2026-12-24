@@ -1,10 +1,16 @@
 use crate::{
-    models::Installed, preferences::Preferences, records::Statistics, store::Record, View,
+    models::{Installed, Models},
+    preferences::Preferences,
+    records::Statistics,
+    store::Record,
+    system, View,
 };
+use serde_json::json;
 use std::fs;
 use ts_rs::TS;
 
 const OUTPUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/contracts.ts");
+const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/test/samples.json");
 
 fn declarations() -> String {
     // Serde flattens two open JSON maps. Preferences accept arbitrary keys;
@@ -26,10 +32,34 @@ fn declarations() -> String {
     )
 }
 
+/// What a new profile answers, for the tests of the Flutter pages.
+fn samples() -> String {
+    let folder = tempfile::tempdir().unwrap();
+    let models = Models::new(folder.path().to_owned()).unwrap().list();
+    let samples = json!({
+        "preferences": Preferences::default().visible(),
+        "library": system::content(),
+        "catalog": system::catalog(),
+        "weights": models,
+    });
+    format!("{samples:#}\n")
+}
+
 #[test]
-#[ignore = "writes ui/contracts.ts"]
+#[ignore = "writes ui/contracts.ts and app/test/samples.json"]
 fn generate() {
     fs::write(OUTPUT, declarations()).unwrap();
+    fs::write(SAMPLES, samples()).unwrap();
+}
+
+// The app's defaults and rules differ on Windows, where the Flutter tests do not run.
+#[cfg(target_os = "macos")]
+#[test]
+fn flutter_samples_are_current() {
+    assert!(
+        fs::read_to_string(SAMPLES).unwrap() == samples(),
+        "app/test/samples.json is stale; run make types on a Mac"
+    );
 }
 
 #[test]
