@@ -16,9 +16,11 @@ FakeCore _windows({bool chinese = false, Json prefs = const {}}) => FakeCore(
   health: {'os': 'windows', 'controlSettings': ''},
 );
 
-/// What the core sends for one moment of a dictation.
-Json _view(String phase, [Json more = const {}]) => {
+/// What the core sends with a result.
+Json _result(String phase, [Json more = const {}]) => {
   'phase': phase,
+  'kind': 'result',
+  'busy': false,
   'turn': 7,
   'detail': '',
   'text': '',
@@ -31,14 +33,14 @@ final _longChinese = '能不能把我们的电话改到周四，之前先把笔�
 
 /// Every card, at its largest.
 List<(String, Json)> _cards(String text) => [
-  ('paste', _view('paste', {'text': text, 'detail': 'other'})),
+  ('paste', _result('paste', {'text': text, 'detail': 'other'})),
   (
     'untranslated',
-    _view('translation_error', {'text': text, 'detail': 'translate_no_ai'}),
+    _result('translation_error', {'text': text, 'detail': 'translate_no_ai'}),
   ),
   (
     'answer',
-    _view('answer', {
+    _result('answer', {
       'text': text,
       'detail': text,
       'sources': [
@@ -50,8 +52,7 @@ List<(String, Json)> _cards(String text) => [
 
 Future<void> _send(WidgetTester tester, FakeCore core, Json view) async {
   core.send('session', view);
-  await tester.pump();
-  await tester.pump(const Duration(seconds: 1));
+  await settle(tester);
 }
 
 void main() {
@@ -78,23 +79,21 @@ void main() {
   ) async {
     final core = _windows();
     await openApp(tester, core);
-    await _send(tester, core, _view('paste', {'text': 'Hello there'}));
+    await _send(tester, core, _result('paste', {'text': 'Hello there'}));
     expect(find.text('Hello there'), findsOneWidget);
     core.failures['copy_result'] = 'refused';
-    await tester.tap(find.byTooltip('Copy text'));
-    await tester.pump(const Duration(seconds: 1));
+    await tap(tester, find.byTooltip('Copy text'));
     expect(find.textContaining('did not accept the text'), findsOneWidget);
-    await tester.tap(find.byTooltip('Copy text'));
-    await tester.pump(const Duration(seconds: 1));
+    await tap(tester, find.byTooltip('Copy text'));
     expect(find.byTooltip('Copied'), findsOneWidget);
     expect(find.textContaining('did not accept the text'), findsNothing);
-    await tester.tap(find.byTooltip('Close'));
+    await tap(tester, find.byTooltip('Close'));
     expect(core.argsOf('copy_result'), [
       {'turn': 7},
       {'turn': 7},
     ]);
     expect(core.argsOf('command').single, {'action': 'dismiss', 'turn': 7});
-    await _send(tester, core, _view('idle'));
+    await _send(tester, core, {'phase': 'idle', 'kind': 'hidden', 'turn': 7});
     expect(find.text('Hello there'), findsNothing);
   });
 
@@ -104,13 +103,13 @@ void main() {
     await _send(
       tester,
       core,
-      _view('answer', {
+      _result('answer', {
         'text': 'Yes.',
         'sources': ['https://example.com/a', 'http://example.com/b'],
       }),
     );
-    await tester.tap(find.text('1. https://example.com/a'));
-    await tester.tap(find.text('2. http://example.com/b'));
+    await tap(tester, find.text('1. https://example.com/a'));
+    await tap(tester, find.text('2. http://example.com/b'));
     expect(core.argsOf('open_link').single, {'url': 'https://example.com/a'});
   });
 

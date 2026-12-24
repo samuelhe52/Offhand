@@ -1,4 +1,5 @@
-// How the recording pill looks. Pill.swift and OverlayView.swift draw the Mac's.
+// How the recording pill looks. The Mac's is in Pill.swift and
+// OverlayView.swift.
 #pragma once
 
 #include <windows.h>

@@ -51,18 +51,17 @@ double Estimate(uint64_t elapsed_ms) {
 }  // namespace
 
 PillDrawing::PillDrawing() {
-  check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
-                                  factory_.put()));
-  check_hresult(DWriteCreateFactory(
-      DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-      reinterpret_cast<IUnknown**>(writer_.put())));
+  check_hresult(
+      D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory_.put()));
+  check_hresult(
+      DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                          reinterpret_cast<IUnknown**>(writer_.put())));
   // In software: the picture is small, and a graphics card can go away.
-  check_hresult(factory_->CreateDCRenderTarget(
-      D2D1::RenderTargetProperties(
-          D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-          D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                            D2D1_ALPHA_MODE_PREMULTIPLIED)),
-      target_.put()));
+  const auto properties = D2D1::RenderTargetProperties(
+      D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                        D2D1_ALPHA_MODE_PREMULTIPLIED));
+  check_hresult(factory_->CreateDCRenderTarget(&properties, target_.put()));
   // ClearType needs to know what is behind the text.
   target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
   check_hresult(target_->CreateSolidColorBrush(kWhite, brush_.put()));
@@ -98,8 +97,7 @@ void PillDrawing::Draw(HDC canvas, SIZE pixels, float scale,
   target_->BeginDraw();
   target_->Clear();
 
-  const float left_padding =
-      state.Recording() && state.cleanup ? 36 : kPadding;
+  const float left_padding = state.Recording() && state.cleanup ? 36 : kPadding;
   const float goal = left_padding + Contents(0, 0, false) + kPadding;
   if (width_ == 0 || !moment.animated) {
     width_ = goal;
@@ -162,10 +160,9 @@ PillDrawing::Layout PillDrawing::Lay(const std::wstring& text, Font font,
       DWRITE_FONT_STRETCH_NORMAL, size, InChinese() ? L"zh-CN" : L"en-US",
       format.put()));
   Layout layout;
-  check_hresult(writer_->CreateTextLayout(text.c_str(),
-                                          static_cast<UINT32>(text.size()),
-                                          format.get(), width, 2000,
-                                          layout.put()));
+  check_hresult(
+      writer_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
+                                format.get(), width, 2000, layout.put()));
   return layout;
 }
 
@@ -224,32 +221,32 @@ void PillDrawing::Sparkle(float x, float y, float size, D2D1_COLOR_F color) {
 
 float PillDrawing::Contents(float x, float y, bool draw) {
   const PillState& state = model_->state;
-  if (state.phase == L"preparing") return Dots(x, y, draw);
+  if (state.kind == PillState::Kind::kPreparing) return Dots(x, y, draw);
   if (state.Recording()) {
     float width = Bars(x, y, draw);
     if (const std::wstring time = state.Time(); !time.empty()) {
-      const int left = state.SecondsLeft();
+      const int left = state.seconds_left;
       const Layout line = Lay(time, Font::kTime);
       width += 6;
       if (draw) {
         Write(line, x + width, y,
               ColorF(left > 60   ? state.timer
-                     : left > 10 ? 0xfb923c
-                                 : 0xfbbf24));
+                     : left > 10 ? 0xfbbf24
+                                 : 0xfb923c));
       }
       width += WidthOf(line);
     }
     return width;
   }
-  const Layout label = Lay(
-      state.Label(), state.Warning() ? Font::kStrong : Font::kText);
+  const Layout label =
+      Lay(state.Label(), state.Warning() ? Font::kStrong : Font::kText);
   if (!state.Working()) {
     if (draw) Write(label, x, y, state.Warning() ? kWarning : kWhite);
     return WidthOf(label);
   }
   const D2D1_COLOR_F color = ColorF(state.progress);
   float width = Track(x, y, draw) + 8;
-  if (state.Thinking()) {
+  if (state.thinking) {
     if (draw) {
       const float glow = moment_.animated ? Pulse(moment_.now, 1.8) : 1;
       Sparkle(x + width + 6, y, 10 + 2 * glow,
@@ -265,7 +262,7 @@ float PillDrawing::Bars(float x, float y, bool draw) {
   const PillState& state = model_->state;
   int count = static_cast<int>(state.bars.size());
   // The countdown is wider than the timer, so it takes the place of some bars.
-  if (state.show_time && state.SecondsLeft() <= 60) count = count * 2 / 3;
+  if (state.show_time && state.seconds_left <= 60) count = count * 2 / 3;
   if (count == 0) return 0;
   // Whole pixels, or every other bar would be blurred.
   const float bar = Snap(2.5f);
@@ -273,7 +270,8 @@ float PillDrawing::Bars(float x, float y, bool draw) {
   const auto* levels = model_->levels.data() + model_->levels.size() - count;
   for (int index = 0; draw && index < count; ++index) {
     const float side = std::abs(2.0f * index / std::max(count - 1, 1) - 1);
-    const float height = std::max(3.0f, 18 * levels[index] * (1 - 0.15f * side));
+    const float height =
+        std::max(3.0f, 18 * levels[index] * (1 - 0.15f * side));
     const float left = Snap(x) + step * index;
     Fill(RectF(left, y - height / 2, left + bar, y + height / 2), bar / 2,
          ColorF(state.bars[index], 0.7f + height / 60));
@@ -287,10 +285,9 @@ float PillDrawing::Track(float x, float y, bool draw) {
   const double elapsed = moment_.now - model_->working_since;
   const double estimate = Estimate(model_->state.elapsed_ms);
   const double late = std::max(0.0, elapsed - estimate);
-  const float part = moment_.animated
-                         ? 0.86f * EaseOut(elapsed / estimate) *
-                               (1 + 0.15f * EaseOut(late / 45))
-                         : 0.86f;
+  const float part = moment_.animated ? 0.86f * EaseOut(elapsed / estimate) *
+                                            (1 + 0.15f * EaseOut(late / 45))
+                                      : 0.86f;
   const D2D1_RECT_F track = RectF(x, y - 2, x + kTrack, y + 2);
   Fill(track, 2, kHairline);
   Fill(RectF(x, y - 2, x + std::max(4.0f, kTrack * part), y + 2), 2,
@@ -411,10 +408,9 @@ float PillDrawing::Reason(float bottom) {
   DWRITE_TEXT_METRICS size;
   check_hresult(lines->GetMetrics(&size));
   const float height = std::min(size.height, 6 * kReasonLine);
-  const D2D1_RECT_F area = RectF(Snap(kMiddle - size.width / 2 - kPadding),
-                                 Snap(bottom - height - 18),
-                                 Snap(kMiddle + size.width / 2 + kPadding),
-                                 bottom);
+  const D2D1_RECT_F area = RectF(
+      Snap(kMiddle - size.width / 2 - kPadding), Snap(bottom - height - 18),
+      Snap(kMiddle + size.width / 2 + kPadding), bottom);
   Panel(area, 16, kPanel);
   target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_ALIASED);
   brush_->SetColor(kQuiet);

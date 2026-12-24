@@ -1,5 +1,6 @@
 #include "core.h"
 
+#include <crtdbg.h>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -8,7 +9,7 @@
 namespace {
 
 HWND main_window = nullptr;
-std::function<void(const JsonObject&)> on_view;
+std::function<void(const PillState&)> on_view;
 std::function<void(const std::wstring&)> on_refusal;
 
 // The shell needs COM on the calling thread, which can be any of the core's.
@@ -102,10 +103,10 @@ bool SetOpensAtLogin(bool on) {
     program.resize(GetModuleFileNameW(nullptr, program.data(),
                                       static_cast<DWORD>(program.size())));
     const std::wstring command = L"\"" + program + L"\" --background";
-    if (RegSetKeyValueW(HKEY_CURRENT_USER, kLogin, kLoginEntry, REG_SZ,
-                        command.c_str(),
-                        static_cast<DWORD>((command.size() + 1) *
-                                           sizeof(wchar_t))) != ERROR_SUCCESS) {
+    if (RegSetKeyValueW(
+            HKEY_CURRENT_USER, kLogin, kLoginEntry, REG_SZ, command.c_str(),
+            static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) !=
+        ERROR_SUCCESS) {
       return false;
     }
   } else {
@@ -118,19 +119,25 @@ bool SetOpensAtLogin(bool on) {
 // What the core asks of Windows. These can be called from any thread.
 const OhShell kShell{
     .present =
-        [](const char* view) {
-          OnMainThread([json = std::string(view)] {
-            on_view(JsonObject::Parse(Utf16(json)));
-          });
+        [](const char* json) {
+          try {
+            const PillState state(JsonObject::Parse(Utf16(json)));
+            OnMainThread([state] { on_view(state); });
+          } catch (const UnreadableFrame& frame) {
+            // The pill would silently stop. The name of the field says enough,
+            // and its value can be dictated words.
+            const std::wstring text =
+                L"The recording pill got a state it cannot read: " +
+                frame.field;
+            OutputDebugStringW((text + L"\n").c_str());
+            _ASSERT_EXPR(false, text.c_str());
+          }
         },
     .localize =
-        [](bool chinese) {
-          OnMainThread([chinese] { UseLanguage(chinese); });
-        },
+        [](bool chinese) { OnMainThread([chinese] { UseLanguage(chinese); }); },
     .copy = Copy,
     .open_url = Open,
-    .open_path =
-        [](const char* path) { return Open(ShellPath(path).c_str()); },
+    .open_path = [](const char* path) { return Open(ShellPath(path).c_str()); },
     .reveal = Reveal,
     .opens_at_login = OpensAtLogin,
     .set_open_at_login = SetOpensAtLogin,
@@ -167,7 +174,7 @@ std::wstring ProfileFolder() {
 }
 
 JsonObject OpenCore(HWND window, const std::wstring& folder,
-                    std::function<void(const JsonObject&)> present) {
+                    std::function<void(const PillState&)> present) {
   main_window = window;
   on_view = std::move(present);
   const auto start = TakeJson(oh_open(Utf8(folder).c_str(), kShell));

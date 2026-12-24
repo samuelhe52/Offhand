@@ -8,7 +8,7 @@
 #include <functional>
 #include <string>
 
-#include "texts.h"
+#include "pill_state.h"
 
 // Messages to the main window.
 constexpr UINT kRunMessage = WM_APP + 1;
@@ -27,7 +27,7 @@ std::wstring ProfileFolder();
 // core as soon as it runs, so this has to come first. `present` gets the core's
 // view of the current dictation, on the main thread.
 JsonObject OpenCore(HWND window, const std::wstring& folder,
-                    std::function<void(const JsonObject&)> present);
+                    std::function<void(const PillState&)> present);
 
 // Sends what a button of the pill asks for. The core checks that it is about
 // the dictation on screen. `refused` hears why nothing happened, on the main

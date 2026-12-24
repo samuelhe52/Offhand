@@ -79,9 +79,8 @@ extension type const _View(Json json) {
   List<String> get sources =>
       (json['sources'] as List?)?.cast<String>() ?? const [];
 
-  /// `window.cpp` opens the window for the same ones.
-  bool get card =>
-      const {'answer', 'paste', 'translation_error'}.contains(phase);
+  /// `window.cpp` opens the window for it.
+  bool get card => json['kind'] == 'result';
 }
 
 class _Card extends StatefulWidget {

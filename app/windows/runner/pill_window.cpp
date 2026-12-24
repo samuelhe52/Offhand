@@ -26,8 +26,8 @@ PillWindow::PillWindow(Send send) : send_(std::move(send)) {
   type.lpszClassName = L"OffhandPill";
   type.lpfnWndProc = [](HWND window, UINT message, WPARAM wparam,
                         LPARAM lparam) -> LRESULT {
-    const auto self = reinterpret_cast<PillWindow*>(
-        GetWindowLongPtrW(window, GWLP_USERDATA));
+    const auto self =
+        reinterpret_cast<PillWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     return self ? self->Handle(message, wparam, lparam)
                 : DefWindowProcW(window, message, wparam, lparam);
   };
@@ -109,8 +109,7 @@ void PillWindow::Settle() {
 
   POINT pointer{};
   GetCursorPos(&pointer);
-  const HMONITOR display =
-      MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
+  const HMONITOR display = MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
   MONITORINFO info{sizeof(info)};
   GetMonitorInfoW(display, &info);
   const RECT& area = info.rcWork;
@@ -119,10 +118,10 @@ void PillWindow::Settle() {
 
   // The text size of Windows makes all of it larger, as far as it fits.
   constexpr D2D1_SIZE_F room = PillDrawing::kSize;
-  scale_ = std::min(
-      {dpi / 96.0f * static_cast<float>(settings_.TextScaleFactor()),
-       (area.right - area.left) / room.width,
-       (area.bottom - area.top) / (room.height + kBelow)});
+  scale_ =
+      std::min({dpi / 96.0f * static_cast<float>(settings_.TextScaleFactor()),
+                (area.right - area.left) / room.width,
+                (area.bottom - area.top) / (room.height + kBelow)});
   const SIZE size{std::lround(room.width * scale_),
                   std::lround(room.height * scale_)};
   position_ = {(area.left + area.right - size.cx) / 2,
@@ -170,7 +169,7 @@ void PillWindow::Press(PillButton button) {
   if (button == PillButton::kNone) return;
   model_.issue.clear();
   const char* action = button == PillButton::kStop ? "stop"
-                       : model_.state.Notice()     ? "dismiss"
+                       : model_.state.Over()       ? "dismiss"
                                                    : "cancel";
   send_(action, model_.state.turn);
 }

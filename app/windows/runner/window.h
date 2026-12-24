@@ -28,7 +28,7 @@ class MainWindow {
   LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
   void StartFlutter();
   void Show(bool activate);
-  void Present(const JsonObject& view);
+  void Present(const PillState& state);
   void Run(UINT command);
   void ApplyTheme();
   [[noreturn]] void Quit();

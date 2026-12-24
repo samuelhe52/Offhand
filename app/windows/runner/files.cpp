@@ -36,9 +36,9 @@ void AddPath(IShellItem* item, EncodableList& paths) {
 // The chosen paths, or none when the person cancels.
 EncodableList Choose(HWND window, const EncodableMap& arguments, bool save) {
   com_ptr<IFileDialog> dialog;
-  if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog,
-                              nullptr, CLSCTX_INPROC_SERVER,
-                              IID_PPV_ARGS(dialog.put())))) {
+  if (FAILED(CoCreateInstance(
+          save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr,
+          CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put())))) {
     return {};
   }
   FILEOPENDIALOGOPTIONS options = 0;

@@ -8,20 +8,46 @@
 
 #include "texts.h"
 
+// A frame without this field, or with something unknown in it.
+struct UnreadableFrame {
+  std::wstring field;
+};
+
 // One frame of a dictation: `View` in crates/app/src/view.rs, with its colors.
 struct PillState {
+  // What to show. The core sorts every phase into one of these.
+  enum class Kind {
+    kHidden,
+    kPreparing,
+    kRecording,
+    kWorking,
+    kNotice,
+    kWarning,
+    kFailure,
+    kResult,
+  };
+
   PillState() = default;
+  // Throws UnreadableFrame.
   explicit PillState(const JsonObject& view);
 
+  Kind kind = Kind::kHidden;
+  // A dictation is running, also while its text is typed and the pill is gone.
+  bool busy = false;
+  // Only for choosing the words.
   std::wstring phase = L"idle";
   uint64_t turn = 0;
   std::wstring action;
   std::wstring detail;
   std::wstring caption;
   uint64_t elapsed_ms = 0;
+  // Until a recording stops by itself.
+  int seconds_left = 0;
   int remaining = 0;
   float level = 0;
   bool cleanup = false;
+  // The AI is at work, not only the speech engine.
+  bool thinking = false;
   bool show_time = true;
 
   // As 0xRRGGBB.
@@ -29,20 +55,15 @@ struct PillState {
   uint32_t timer = 0xffffff;
   uint32_t progress = 0xffffff;
 
-  // The pill leaves before the text is typed, so that it cannot cover the
-  // field. The main window shows results.
-  bool Hidden() const;
-  bool Recording() const { return phase == L"recording"; }
-  bool Working() const { return phase == L"processing" || phase == L"grace"; }
-  bool Failed() const { return phase == L"error" || phase == L"timeout"; }
-  bool Warning() const;
+  // The main window shows results.
+  bool Hidden() const { return kind == Kind::kHidden || kind == Kind::kResult; }
+  bool Recording() const { return kind == Kind::kRecording; }
+  bool Working() const { return kind == Kind::kWorking; }
+  bool Warning() const {
+    return kind == Kind::kWarning || kind == Kind::kFailure;
+  }
   // Something that is over, so its button closes it and does not cancel.
-  bool Notice() const;
-  // The AI is at work, not only the voice engine.
-  bool Thinking() const;
-
-  // A recording stops by itself after five minutes.
-  int SecondsLeft() const;
+  bool Over() const { return Warning() || kind == Kind::kNotice; }
 
   std::wstring Label() const;
   std::wstring Time() const;

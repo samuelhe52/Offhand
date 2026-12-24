@@ -39,7 +39,7 @@ void Check(bool right, const std::string& what) {
   if (!right) ++failures;
 }
 
-// ---- The window below, in a process of its own -------------------------------
+// ---- The window below, in a process of its own ----
 
 constexpr wchar_t kBelow[] = L"BelowThePill";
 constexpr UINT kCountClicks = WM_APP;
@@ -82,16 +82,16 @@ int RunWindowBelow() {
     return DefWindowProcW(window, message, wparam, lparam);
   };
   RegisterClassW(&type);
-  const HWND window = CreateWindowExW(
-      0, kBelow, L"Below", WS_POPUP | WS_VISIBLE, 0, 0, 4000, 3000, nullptr,
-      nullptr, type.hInstance, nullptr);
+  const HWND window =
+      CreateWindowExW(0, kBelow, L"Below", WS_POPUP | WS_VISIBLE, 0, 0, 4000,
+                      3000, nullptr, nullptr, type.hInstance, nullptr);
   SetForegroundWindow(window);
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
   return 0;
 }
 
-// ---- The pill ----------------------------------------------------------------
+// ---- The pill ----
 
 void Pump(int milliseconds, const std::function<void()>& each = [] {}) {
   const auto end = std::chrono::steady_clock::now() +
@@ -106,12 +106,28 @@ void Pump(int milliseconds, const std::function<void()>& each = [] {}) {
   }
 }
 
+// Frames of the core's view, as JSON. The others differ from the first one.
+constexpr char kIdle[] = R"({"kind":"hidden","busy":false,"phase":"idle",
+  "action":"dictate","detail":"","caption":"","elapsedMs":0,"secondsLeft":0,
+  "remaining":0,"cleanup":null,"thinking":false,"showTime":true})";
+constexpr char kPreparing[] = R"({"kind":"preparing","phase":"preparing"})";
+constexpr char kRecording[] = R"({"kind":"recording","phase":"recording",
+  "elapsedMs":4200,"secondsLeft":296})";
+constexpr char kWorking[] = R"({"kind":"working","phase":"processing",
+  "elapsedMs":4200})";
+constexpr char kNothingHeard[] = R"({"kind":"notice","phase":"empty"})";
+constexpr char kMuted[] = R"({"kind":"warning","phase":"muted"})";
+constexpr char kInterrupted[] = R"({"kind":"warning","phase":"interrupted"})";
+constexpr char kError[] = R"({"kind":"failure","phase":"error"})";
+constexpr char kTimeout[] = R"({"kind":"failure","phase":"timeout"})";
+
 struct Scene {
   std::wstring name;
   std::string wave = "black-rainbow";
   std::string width = "short";
-  // Fields of the core's view, as JSON.
-  std::string fields;
+  std::string frame = kIdle;
+  // Fields that differ from the frame.
+  std::string more = "";
   int milliseconds = 700;
   PillButton pointer = PillButton::kNone;
   std::wstring issue = L"";
@@ -129,84 +145,79 @@ const std::string kLongChinese =
 std::vector<Scene> Scenes(bool chinese) {
   const std::string text = chinese ? kLongChinese : kLong;
   const std::string small = chinese ? "能不能改到周四" : "Could you move our";
-  const auto recording = [](const std::string& more) {
-    return R"("phase":"recording","action":"dictate","elapsedMs":4200)" + more;
-  };
-  const auto working = [](const std::string& phase, const std::string& more) {
-    return R"("phase":")" + phase + R"(","action":"dictate","elapsedMs":4200)" +
-           more;
-  };
   const std::string error =
       "HTTP 401: Incorrect API key provided. You can find your API key at "
       "https://example.com/account/keys.";
   std::string page;
   for (int line = 0; line < 12; ++line) page += error + " ";
   return {
-      {L"01-preparing", "", "", R"("phase":"preparing")"},
-      {L"02-recording-short", "black-rainbow", "short", recording("")},
-      {L"03-recording-medium-cleanup", "black-blue", "medium",
-       recording(R"(,"cleanup":true)")},
-      {L"04-recording-long", "black-white", "long", recording("")},
-      {L"05-recording-no-time", "custom", "long",
-       recording(R"(,"showTime":false)")},
-      {L"06-caption-short", "black-rainbow", "short",
-       recording(R"(,"caption":")" + small + "\"")},
-      {L"07-caption-long", "black-blue", "medium",
-       recording(R"(,"caption":")" + text + "\"")},
-      {L"08-countdown", "black-rainbow", "long",
-       R"("phase":"recording","action":"dictate","elapsedMs":251000)"},
-      {L"09-last-seconds", "black-rainbow", "short",
-       R"("phase":"recording","action":"dictate","elapsedMs":293000)"},
-      {L"10-translating-caption", "custom", "short",
-       R"("phase":"recording","action":"translate","detail":"ja",)"
-       R"("elapsedMs":9000,"caption":")" +
-           small + "\""},
-      {L"11-asking", "black-blue", "short",
-       R"("phase":"recording","action":"ask","elapsedMs":9000)"},
-      {L"12-processing", "black-rainbow", "short", working("processing", "")},
-      {L"13-ai-cleanup", "black-blue", "short",
-       working("processing", R"(,"detail":"ai")"), 1500},
-      {L"14-translating", "custom", "short",
-       R"("phase":"processing","action":"translate","detail":"ja",)"
-       R"("elapsedMs":4000)"},
-      {L"15-asking-late", "black-white", "short",
-       R"("phase":"processing","action":"ask","elapsedMs":4000)", 2900},
-      {L"16-late-result", "black-rainbow", "short",
-       working("grace", R"(,"remaining":25)")},
-      {L"17-nothing-heard", "", "", R"("phase":"empty")"},
-      {L"18-muted", "", "", R"("phase":"muted")"},
-      {L"19-interrupted", "", "", R"("phase":"interrupted")"},
-      {L"20-error", "", "",
-       R"("phase":"error","action":"dictate","detail":")" + error + "\""},
-      {L"21-error-page", "", "",
-       R"("phase":"error","action":"dictate","detail":")" + page + "\""},
-      {L"22-no-ai", "", "",
-       R"("phase":"error","action":"ask","detail":"ask_no_ai")"},
-      {L"23-timeout", "", "", R"("phase":"timeout","action":"dictate")"},
-      {L"24-buttons", "black-rainbow", "short", recording(""), 700,
+      {L"01-preparing", "black-rainbow", "short", kPreparing},
+      {L"02-recording-short", "black-rainbow", "short", kRecording},
+      {L"03-recording-medium-cleanup", "black-blue", "medium", kRecording,
+       R"("cleanup":true)"},
+      {L"04-recording-long", "black-white", "long", kRecording},
+      {L"05-recording-no-time", "custom", "long", kRecording,
+       R"("showTime":false)"},
+      {L"06-caption-short", "black-rainbow", "short", kRecording,
+       R"("caption":")" + small + "\""},
+      {L"07-caption-long", "black-blue", "medium", kRecording,
+       R"("caption":")" + text + "\""},
+      {L"08-countdown", "black-rainbow", "long", kRecording,
+       R"("elapsedMs":251000,"secondsLeft":49)"},
+      {L"09-last-seconds", "black-rainbow", "short", kRecording,
+       R"("elapsedMs":293000,"secondsLeft":7)"},
+      {L"10-translating-caption", "custom", "short", kRecording,
+       R"("action":"translate","detail":"ja","caption":")" + small + "\""},
+      {L"11-asking", "black-blue", "short", kRecording, R"("action":"ask")"},
+      {L"12-processing", "black-rainbow", "short", kWorking},
+      {L"13-ai-cleanup", "black-blue", "short", kWorking,
+       R"("detail":"ai","thinking":true)", 1500},
+      {L"14-translating", "custom", "short", kWorking,
+       R"("action":"translate","detail":"ja","thinking":true)"},
+      {L"15-asking-late", "black-white", "short", kWorking,
+       R"("action":"ask","thinking":true)", 2900},
+      {L"16-late-result", "black-rainbow", "short", kWorking,
+       R"("phase":"grace","remaining":25)"},
+      {L"17-nothing-heard", "black-rainbow", "short", kNothingHeard},
+      {L"18-muted", "black-rainbow", "short", kMuted},
+      {L"19-interrupted", "black-rainbow", "short", kInterrupted},
+      {L"20-error", "black-rainbow", "short", kError,
+       R"("detail":")" + error + "\""},
+      {L"21-error-page", "black-rainbow", "short", kError,
+       R"("detail":")" + page + "\""},
+      {L"22-no-ai", "black-rainbow", "short", kError,
+       R"("action":"ask","detail":"ask_no_ai")"},
+      {L"23-timeout", "black-rainbow", "short", kTimeout},
+      {L"24-buttons", "black-rainbow", "short", kRecording, "", 700,
        PillButton::kStop},
-      {L"25-buttons-long", "black-rainbow", "long", recording(""), 700,
+      {L"25-buttons-long", "black-rainbow", "long", kRecording, "", 700,
        PillButton::kCancel},
-      {L"26-cancel", "black-rainbow", "short", working("processing", ""), 700,
+      {L"26-cancel", "black-rainbow", "short", kWorking, "", 700,
        PillButton::kCancel},
-      {L"27-close", "", "", R"("phase":"empty")", 700, PillButton::kCancel},
-      {L"28-refused", "black-rainbow", "short",
-       R"("phase":"recording","action":"ask","elapsedMs":4200,"caption":")" +
-           text + "\"",
-       700, PillButton::kNone, L"This dictation is already over"},
+      {L"27-close", "black-rainbow", "short", kNothingHeard, "", 700,
+       PillButton::kCancel},
+      {L"28-refused", "black-rainbow", "short", kRecording,
+       R"("action":"ask","caption":")" + text + "\"", 700, PillButton::kNone,
+       L"This dictation is already over"},
   };
 }
 
 PillState StateOf(const Scene& scene, uint64_t turn, float level) {
-  const std::string palette =
-      Utf8(TakeJson(oh_palette(("{\"wave\":\"" + scene.wave +
-                                "\",\"width\":\"" + scene.width + "\"}")
-                                   .c_str()))
-               .Stringify());
-  return PillState(JsonObject::Parse(
-      Utf16("{\"turn\":" + std::to_string(turn) + ",\"level\":" +
-            std::to_string(level) + ",\"cleanup\":null," + scene.fields +
-            ",\"palette\":" + palette + "}")));
+  const auto frame = JsonObject::Parse(Utf16(kIdle));
+  for (const std::string& changes : {
+           scene.frame,
+           "{" + scene.more + "}",
+           "{\"turn\":" + std::to_string(turn) +
+               ",\"level\":" + std::to_string(level) + "}",
+       }) {
+    for (const auto& field : JsonObject::Parse(Utf16(changes))) {
+      frame.SetNamedValue(field.Key(), field.Value());
+    }
+  }
+  const std::string look =
+      R"({"wave":")" + scene.wave + R"(","width":")" + scene.width + "\"}";
+  frame.SetNamedValue(L"palette", TakeJson(oh_palette(look.c_str())));
+  return PillState(frame);
 }
 
 void SavePicture(const std::wstring& path) {
@@ -225,7 +236,9 @@ void SavePicture(const std::wstring& path) {
   BitBlt(copy, 0, 0, width, height, screen, (area.right - width) / 2,
          area.bottom - height, SRCCOPY | CAPTUREBLT);
   SelectObject(copy, old);
-  const CLSID png{0x557cf406, 0x1a04, 0x11d3,
+  const CLSID png{0x557cf406,
+                  0x1a04,
+                  0x11d3,
                   {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
   Gdiplus::Bitmap(bitmap, nullptr).Save(path.c_str(), &png);
   DeleteObject(bitmap);
@@ -268,8 +281,8 @@ class Test {
               .count();
       if (now - last < 0.045) return;
       last = now;
-      const auto wave = static_cast<float>(
-          0.45 + 0.4 * std::sin(now * 9) * std::cos(now * 23));
+      const auto wave = static_cast<float>(0.45 + 0.4 * std::sin(now * 9) *
+                                                      std::cos(now * 23));
       PillState state = StateOf(scene, turn_, wave);
       // Levels only count when the time moves on.
       state.elapsed_ms += ++frames_ % 40;
@@ -290,9 +303,7 @@ class Test {
   }
 
   void Hide() {
-    Scene scene;
-    scene.fields = R"("phase":"idle")";
-    pill_.Present(StateOf(scene, turn_, 0));
+    pill_.Present(StateOf(Scene{}, turn_, 0));
     MovePointer({5, 5});
     Pump(100);
   }
@@ -320,9 +331,8 @@ class Test {
   }
 
   void Clicks() {
-    const Scene recording{L"", "black-rainbow", "short",
-                          R"("phase":"recording","elapsedMs":4000)"};
-    const Scene notice{L"", "", "", R"("phase":"empty")"};
+    const Scene recording{L"", "black-rainbow", "short", kRecording};
+    const Scene notice{L"", "black-rainbow", "short", kNothingHeard};
     const auto on_button = [this](const Scene& scene, PillButton button) {
       Play(scene, L"");
       MovePointer(Middle());
@@ -382,7 +392,7 @@ class Test {
   int frames_ = 0;
 };
 
-// ---- Scaling -----------------------------------------------------------------
+// ---- Scaling ----
 
 // Windows has no public call for this. The Settings app uses the same one.
 bool SetScaling(int percent) {

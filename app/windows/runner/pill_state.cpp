@@ -5,12 +5,56 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <utility>
 
+using winrt::Windows::Data::Json::JsonValue;
 using winrt::Windows::Data::Json::JsonValueType;
 
 namespace {
 
-uint32_t Color(const winrt::hstring& hex) {
+using Kind = PillState::Kind;
+
+JsonValue Field(const JsonObject& object, const wchar_t* name) {
+  if (!object.HasKey(name)) throw UnreadableFrame{name};
+  return object.GetNamedValue(name);
+}
+
+JsonValue Field(const JsonObject& object, const wchar_t* name,
+                JsonValueType type) {
+  const JsonValue value = Field(object, name);
+  if (value.ValueType() != type) throw UnreadableFrame{name};
+  return value;
+}
+
+std::wstring String(const JsonObject& object, const wchar_t* name) {
+  return std::wstring(Field(object, name, JsonValueType::String).GetString());
+}
+
+double Number(const JsonObject& object, const wchar_t* name) {
+  return Field(object, name, JsonValueType::Number).GetNumber();
+}
+
+bool Boolean(const JsonObject& object, const wchar_t* name) {
+  return Field(object, name, JsonValueType::Boolean).GetBoolean();
+}
+
+Kind KindOf(const std::wstring& name) {
+  for (const auto& [known, kind] : {
+           std::pair{L"hidden", Kind::kHidden},
+           std::pair{L"preparing", Kind::kPreparing},
+           std::pair{L"recording", Kind::kRecording},
+           std::pair{L"working", Kind::kWorking},
+           std::pair{L"notice", Kind::kNotice},
+           std::pair{L"warning", Kind::kWarning},
+           std::pair{L"failure", Kind::kFailure},
+           std::pair{L"result", Kind::kResult},
+       }) {
+    if (name == known) return kind;
+  }
+  throw UnreadableFrame{L"kind"};
+}
+
+uint32_t Color(const std::wstring& hex) {
   return std::wcstoul(hex.c_str() + 1, nullptr, 16);
 }
 
@@ -30,43 +74,30 @@ std::wstring LanguageName(const std::wstring& code) {
 }  // namespace
 
 PillState::PillState(const JsonObject& view)
-    : phase(view.GetNamedString(L"phase")),
-      turn(static_cast<uint64_t>(view.GetNamedNumber(L"turn"))),
-      action(view.GetNamedString(L"action", L"")),
-      detail(view.GetNamedString(L"detail", L"")),
-      caption(view.GetNamedString(L"caption", L"")),
-      elapsed_ms(static_cast<uint64_t>(view.GetNamedNumber(L"elapsedMs", 0))),
-      remaining(static_cast<int>(view.GetNamedNumber(L"remaining", 0))),
-      level(static_cast<float>(view.GetNamedNumber(L"level", 0))),
-      show_time(view.GetNamedBoolean(L"showTime", true)) {
+    : kind(KindOf(String(view, L"kind"))),
+      busy(Boolean(view, L"busy")),
+      phase(String(view, L"phase")),
+      turn(static_cast<uint64_t>(Number(view, L"turn"))),
+      action(String(view, L"action")),
+      detail(String(view, L"detail")),
+      caption(String(view, L"caption")),
+      elapsed_ms(static_cast<uint64_t>(Number(view, L"elapsedMs"))),
+      seconds_left(static_cast<int>(Number(view, L"secondsLeft"))),
+      remaining(static_cast<int>(Number(view, L"remaining"))),
+      level(static_cast<float>(Number(view, L"level"))),
+      thinking(Boolean(view, L"thinking")),
+      show_time(Boolean(view, L"showTime")) {
   // It is null while nobody has chosen.
-  const auto chosen = view.GetNamedValue(L"cleanup", nullptr);
-  cleanup = chosen && chosen.ValueType() == JsonValueType::Boolean &&
-            chosen.GetBoolean();
-  const auto palette = view.GetNamedObject(L"palette");
-  for (const auto& bar : palette.GetNamedArray(L"bars")) {
-    bars.push_back(Color(bar.GetString()));
+  const JsonValue chosen = Field(view, L"cleanup");
+  cleanup = chosen.ValueType() == JsonValueType::Boolean && chosen.GetBoolean();
+  Field(view, L"palette", JsonValueType::Object);
+  const JsonObject palette = view.GetNamedObject(L"palette");
+  for (const auto& bar :
+       Field(palette, L"bars", JsonValueType::Array).GetArray()) {
+    bars.push_back(Color(std::wstring(bar.GetString())));
   }
-  timer = Color(palette.GetNamedString(L"timer"));
-  progress = Color(palette.GetNamedString(L"progress"));
-}
-
-bool PillState::Hidden() const {
-  return !(phase == L"preparing" || Recording() || Working() || Notice());
-}
-
-bool PillState::Warning() const {
-  return Failed() || phase == L"muted" || phase == L"interrupted";
-}
-
-bool PillState::Notice() const { return Warning() || phase == L"empty"; }
-
-bool PillState::Thinking() const {
-  return phase == L"processing" && (detail == L"ai" || action != L"dictate");
-}
-
-int PillState::SecondsLeft() const {
-  return std::max(0, 300 - static_cast<int>(elapsed_ms / 1000));
+  timer = Color(String(palette, L"timer"));
+  progress = Color(String(palette, L"progress"));
 }
 
 std::wstring PillState::Label() const {
@@ -81,8 +112,8 @@ std::wstring PillState::Label() const {
   if (phase == L"grace") {
     std::wstring label = Text(L"overlay.awaitingLateResult");
     if (remaining > 0) {
-      label += L" · " + Text(L"recording.remainingSeconds",
-                             std::to_wstring(remaining));
+      label += L" · " +
+               Text(L"recording.remainingSeconds", std::to_wstring(remaining));
     }
     return label;
   }
@@ -100,10 +131,9 @@ std::wstring PillState::Label() const {
 
 std::wstring PillState::Time() const {
   if (!Recording() || !show_time) return {};
-  const int left = SecondsLeft();
-  return left > 60
-             ? std::to_wstring(elapsed_ms / 1000) + L"s"
-             : Text(L"recording.remainingSeconds", std::to_wstring(left));
+  return seconds_left > 60 ? std::to_wstring(elapsed_ms / 1000) + L"s"
+                           : Text(L"recording.remainingSeconds",
+                                  std::to_wstring(seconds_left));
 }
 
 std::wstring PillState::Mode() const {

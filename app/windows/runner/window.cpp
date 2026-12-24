@@ -28,16 +28,15 @@ HWND CreateHiddenWindow(MainWindow* owner, WNDPROC handler) {
   type.hIcon = LoadIconW(app, MAKEINTRESOURCEW(IDI_APP_ICON));
   type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   RegisterClassW(&type);
-  const HWND window = CreateWindowExW(
-      0, type.lpszClassName, L"Offhand", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-      CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, app,
-      nullptr);
+  const HWND window =
+      CreateWindowExW(0, type.lpszClassName, L"Offhand", WS_OVERLAPPEDWINDOW,
+                      CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                      CW_USEDEFAULT, nullptr, nullptr, app, nullptr);
   if (!window) Fail(L"Windows did not create the window.");
   SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(owner));
 
   MONITORINFO screen{sizeof(screen)};
-  GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY),
-                  &screen);
+  GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &screen);
   const RECT& area = screen.rcWork;
   const SIZE wanted = OuterSize(1120, 768, GetDpiForWindow(window));
   const int width = std::min(wanted.cx, area.right - area.left);
@@ -61,13 +60,14 @@ MainWindow::MainWindow(const std::wstring& folder, bool background) {
       });
   ApplyTheme();
   const auto start = OpenCore(
-      window_, folder, [this](const JsonObject& view) { Present(view); });
+      window_, folder, [this](const PillState& state) { Present(state); });
   tray_ = std::make_unique<Tray>(window_);
-  pill_ = std::make_unique<PillWindow>([this](const char* action, uint64_t turn) {
-    SendFromPill(action, turn, [this](const std::wstring& reason) {
-      pill_->ShowIssue(reason);
-    });
-  });
+  pill_ =
+      std::make_unique<PillWindow>([this](const char* action, uint64_t turn) {
+        SendFromPill(action, turn, [this](const std::wstring& reason) {
+          pill_->ShowIssue(reason);
+        });
+      });
   if (!start.GetNamedBoolean(L"mayHide") ||
       !(background || start.GetNamedBoolean(L"startHidden"))) {
     Reveal();
@@ -221,22 +221,19 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
 // The pill and the tooltip show what is going on. A result opens the window,
 // and takes it away again if the person did not touch it.
-void MainWindow::Present(const JsonObject& view) {
-  pill_->Present(PillState(view));
-  const std::wstring phase(view.GetNamedString(L"phase"));
-  const auto is = [&phase](std::initializer_list<const wchar_t*> names) {
-    return std::find(names.begin(), names.end(), phase) != names.end();
-  };
+void MainWindow::Present(const PillState& state) {
+  using enum PillState::Kind;
+  pill_->Present(state);
   std::wstring tooltip = L"Offhand";
-  if (is({L"preparing", L"recording"})) {
+  if (state.kind == kPreparing || state.kind == kRecording) {
     tooltip += L" – " + Text(L"overlay.listening");
-  } else if (is({L"processing", L"grace", L"inserting"})) {
+  } else if (state.busy) {
     tooltip += L" – " + Text(L"overlay.processing");
   }
   tray_->SetTooltip(tooltip);
 
-  // The same ones as in app/lib/result_card.dart.
-  const bool card = is({L"paste", L"answer", L"translation_error"});
+  // app/lib/result_card.dart shows it.
+  const bool card = state.kind == kResult;
   if (card == card_) return;
   card_ = card;
   if (card && GetForegroundWindow() != window_) {
