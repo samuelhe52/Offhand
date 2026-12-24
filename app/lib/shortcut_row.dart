@@ -18,6 +18,8 @@ class ShortcutRow extends StatefulWidget {
     this.glyph,
     this.info,
     this.clearable = true,
+    this.value,
+    this.onChanged,
   });
 
   /// The setting that holds the shortcut.
@@ -27,6 +29,10 @@ class ShortcutRow extends StatefulWidget {
   final Glyph? glyph;
   final Widget? info;
   final bool clearable;
+
+  /// A shortcut that is saved later, together with other changes.
+  final String? value;
+  final ValueChanged<String>? onChanged;
 
   @override
   State<ShortcutRow> createState() => _ShortcutRowState();
@@ -60,12 +66,17 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
       mac: desktop.health.mac,
     );
     if (problem != null) return desktop.error(desktop.l(problem));
+    _save(shortcut);
+  }
+
+  void _save(String shortcut) {
+    if (widget.onChanged case final onChanged?) return onChanged(shortcut);
     unawaited(desktop.save({widget.name: shortcut}));
   }
 
   @override
   Widget build(BuildContext context) {
-    final saved = desktop.prefs.text(widget.name);
+    final saved = widget.value ?? desktop.prefs.text(widget.name);
     final label = !listening
         ? shortcutName(desktop, saved)
         : codes.isEmpty
@@ -83,9 +94,7 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
           if (widget.clearable && saved.isNotEmpty && !listening)
             IconButton(
               tooltip: desktop.t('Clear', '清除'),
-              onPressed: desktop.busy
-                  ? null
-                  : () => desktop.save({widget.name: ''}),
+              onPressed: desktop.busy ? null : () => _save(''),
               icon: const GlyphIcon(Glyphs.close),
             ),
           // A combination of several named keys can be longer than the row.
