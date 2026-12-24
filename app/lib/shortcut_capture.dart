@@ -27,6 +27,9 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   /// The person pressed Escape.
   void escaped();
 
+  /// The person clicked somewhere, perhaps on another shortcut.
+  void clicked() {}
+
   /// The window is in front again.
   void resumed() {}
 
@@ -116,7 +119,12 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   }
 
   void _down(String code) {
-    if (!codes.contains(code)) setState(() => codes.add(code));
+    if (codes.contains(code)) return;
+    setState(() {
+      codes.add(code);
+      // Many keyboards need Fn to reach F5. It is then not part of the shortcut.
+      if (!codes.every(isModifier)) codes.remove('Fn');
+    });
   }
 
   /// Letting go of any key ends the combination.
@@ -135,6 +143,6 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
       kForwardMouseButton => 'XButton2',
       _ => null,
     };
-    if (button != null) captured(button);
+    button == null ? clicked() : captured(button);
   }
 }

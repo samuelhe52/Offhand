@@ -101,6 +101,10 @@ final _codes = {
 };
 
 final _modifier = RegExp(r'^(Meta|Control|Alt|Shift)(Left|Right)?$');
+
+/// Whether a key can be held together with another one.
+bool isModifier(String code) => code == 'Fn' || _modifier.hasMatch(code);
+
 final _editing = RegExp(
   r'^(Key[A-Z]|Digit\d|Numpad\w+|Arrow(Up|Down|Left|Right)|Space|Comma|Period|'
   'Slash|Semicolon|Quote|BracketLeft|BracketRight|Backslash|Backquote|Minus|'

@@ -34,7 +34,22 @@ class ShortcutRow extends StatefulWidget {
 
 class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A page that is not on screen stands still, and must not take keys.
+    if (!TickerMode.valuesOf(context).enabled) _leave();
+  }
+
+  /// Not at once: this can run while the page is being built.
+  void _leave() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) endCapture();
+  });
+
+  @override
   void escaped() => endCapture();
+
+  @override
+  void clicked() => endCapture();
 
   @override
   void captured(String shortcut) {

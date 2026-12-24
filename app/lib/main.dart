@@ -168,9 +168,8 @@ class _ShellState extends State<Shell> {
     super.initState();
     _menus = AppWindow.pages.listen((id) => _desktop.page.value = id);
     unawaited(AppWindow.connect());
-    // Permissions change in System Settings while this window is behind it.
     _lifecycle = AppLifecycleListener(
-      onResume: () => unawaited(_desktop.reconnect()),
+      onResume: () => unawaited(_desktop.returned()),
     );
   }
 

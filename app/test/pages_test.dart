@@ -79,6 +79,16 @@ void main() {
     expect(find.text('Offhand needs your permission first'), findsNothing);
   });
 
+  testApp('coming back shows what changed in System Settings', (tester) async {
+    final core = FakeCore();
+    final desktop = await openApp(tester, core);
+    core.prefs['launchAtLogin'] = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(desktop.prefs.flag('launchAtLogin'), isTrue);
+  });
+
   testApp('the core changes the language of every page', (tester) async {
     final core = FakeCore();
     await openApp(tester, core);
@@ -146,6 +156,60 @@ void main() {
       expect(core.argsOf('configure'), isEmpty);
       expect(find.textContaining('Add a second modifier'), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testApp('a click on another shortcut records that one instead', (
+      tester,
+    ) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      await tester.tap(find.text('Fn 🌐'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyEvent(LogicalKeyboardKey.altRight);
+      await tester.pump();
+      expect(core.argsOf('configure').single, {
+        'patch': {'shortcutPTT': 'AltRight'},
+      });
+    });
+
+    testApp('leaving the page gives the shortcuts back', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      await openPage(tester, 'Home');
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+      await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+      await tester.pump();
+      expect(core.argsOf('configure'), isEmpty);
+    });
+
+    testApp('a menu that changes the page ends it too', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'offhand/window',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('page', 'about'),
+        ),
+        null,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+    });
+
+    testApp('Fn that is only there to reach F5 is left out', (tester) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      Future<void> fn(bool down) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'offhand/window',
+            const StandardMethodCodec().encodeMethodCall(
+              MethodCall('fn', down),
+            ),
+            null,
+          );
+      await fn(true);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+      await fn(false);
+      await tester.pump();
+      expect(core.argsOf('configure').single, {
+        'patch': {'shortcutHandsFree': 'F5'},
+      });
     });
 
     testApp('leaving the window gives the shortcuts back', (tester) async {

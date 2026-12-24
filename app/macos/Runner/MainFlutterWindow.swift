@@ -128,6 +128,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     private func inTitleBar(_ point: NSPoint) -> Bool {
         guard !styleMask.contains(.fullScreen), point.y >= contentLayoutRect.maxY,
               let button = standardWindowButton(.zoomButton) else { return false }
-        return point.x > button.convert(button.bounds, to: nil).maxX
+        // The switch at the end of the page's own bar reaches into the title bar.
+        return point.x > button.convert(button.bounds, to: nil).maxX && point.x < frame.width - 200
     }
 }
