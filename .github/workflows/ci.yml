@@ -30,24 +30,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/vulkan
-        if: runner.os == 'Windows'
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup
       - run: node --test release/packaging.test.mjs
       - run: cargo test --locked --workspace --no-fail-fast
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          flutter-version: 3.50.4
-          cache: true
       - name: Test and build the app
         if: runner.os == 'macOS'
         run: |
+          make check
           cargo build --locked -p offhand-bridge
           cd app
-          flutter pub get --enforce-lockfile
-          flutter analyze
           flutter test
           flutter build macos --debug
       # The other Flutter tests are about the Mac app.
@@ -57,7 +48,6 @@ jobs:
         run: |
           cargo rustc --locked -p offhand-bridge --crate-type cdylib
           cd app
-          flutter pub get --enforce-lockfile
           flutter test test/windows_test.dart
           flutter build windows --debug
       - name: Start the app
@@ -85,19 +75,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/vulkan
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          flutter-version: 3.50.4
-          cache: true
+      - uses: ./.github/actions/setup
       - shell: bash
         run: |
           cargo rustc --locked --release -p offhand-bridge --crate-type cdylib
           cd app
-          flutter pub get --enforce-lockfile
           flutter build windows --release
       - run: python app/windows/smoke.py app/build/windows/x64/runner/Release screenshots
       # It has no installer: people unzip the folder and start Offhand.exe.
