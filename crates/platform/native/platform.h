@@ -20,7 +20,6 @@ typedef struct {
     int64_t start, end, length;
     int32_t editable, secure;   // editable: -1 unknown, 0 no, 1 yes
 } SIInfo;
-typedef struct { double x, y, width, height; } SIArea;
 
 // Rust copies each UTF-16 slice synchronously, before the provider releases it.
 void si_field(void *fields, int32_t key, const uint16_t *text, size_t size);
@@ -57,15 +56,12 @@ void si_ready_sound(void);
 bool si_input_muted(const char *uid, size_t size);
 bool si_mute(void **changed);
 void si_unmute(void *changed);
-bool si_area(SIArea *area);
 #ifdef __APPLE__
+typedef struct { double x, y, width, height; } SIArea;
+bool si_area(SIArea *area);
 void si_set_frame(uintptr_t native_window, SIArea frame);
 bool si_running(const char *bundle);
 void si_will_terminate(void (*stop)(void));
-#else
-double si_scale(void);
-uintptr_t si_foreground(void);
-void si_raise(uintptr_t window, uintptr_t editor);
 #endif
 
 #ifdef __cplusplus

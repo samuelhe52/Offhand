@@ -22,8 +22,7 @@ fn main() {
                 .file("native/windows.cpp")
                 .compile("offhand_platform");
             for lib in [
-                "user32", "advapi32", "ole32", "oleaut32", "uuid", "gdi32", "shcore", "shlwapi",
-                "winmm",
+                "user32", "advapi32", "ole32", "oleaut32", "uuid", "gdi32", "shlwapi", "winmm",
             ] {
                 println!("cargo:rustc-link-lib={lib}");
             }
