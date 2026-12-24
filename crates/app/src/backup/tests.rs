@@ -473,6 +473,30 @@ fn one_shot_tickets_reject_changed_inputs_and_rollback_interruption() {
 }
 
 #[test]
+fn a_refused_login_item_does_not_stop_the_restore() {
+    let f = Fixture::new();
+    let mut data: Value = serde_json::from_str(SETTINGS).unwrap();
+    data["appSettings"]["launchAtLogin"] = json!(true);
+    let mut ticket = f.ticket(&f.preview(&f.json(&data.to_string())));
+    assert!(!ticket.old.launch_at_login && ticket.next.launch_at_login);
+    let asked = std::cell::Cell::new(false);
+    ticket
+        .activate(&f.db, f.dir.path(), |old, next| {
+            let runtime = |old: &Preferences, next: &Preferences| {
+                assert_eq!(old.launch_at_login, next.launch_at_login);
+                Ok(())
+            };
+            switch(old, next, runtime, |on| {
+                asked.set(on);
+                Err("refused".into())
+            })
+        })
+        .unwrap();
+    assert!(asked.get());
+    assert_eq!(f.db.prefs().unwrap().theme, ticket.next.theme);
+}
+
+#[test]
 fn all_data_carries_unlinked_clips_without_associating_a_colliding_id() {
     let first = Fixture::new();
     first.seed("same");
