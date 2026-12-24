@@ -24,7 +24,9 @@ namespace Gdiplus {
 using std::max;
 using std::min;
 }  // namespace Gdiplus
+#pragma warning(push, 3)
 #include <gdiplus.h>
+#pragma warning(pop)
 
 #include "pill_window.h"
 
