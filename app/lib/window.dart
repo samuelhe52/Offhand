@@ -14,6 +14,11 @@ abstract final class AppWindow {
   /// Presses of the Fn key, which Flutter does not report.
   static Stream<bool> get fnKey => _fn.stream;
 
+  static final _focus = StreamController<bool>.broadcast();
+
+  /// Whether keys go to this window. The app can be active without it.
+  static Stream<bool> get focus => _focus.stream;
+
   static ValueChanged<String>? _onColor;
 
   /// Opens the system's color panel. [onChanged] hears every color on the way,
@@ -37,6 +42,8 @@ abstract final class AppWindow {
           _pages.add(call.arguments as String);
         case 'fn':
           _fn.add(call.arguments as bool);
+        case 'focus':
+          _focus.add(call.arguments as bool);
         case 'color':
           _onColor?.call(call.arguments as String);
       }

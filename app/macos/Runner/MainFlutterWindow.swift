@@ -104,7 +104,14 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
     /// The page pauses shortcuts while it records a new one. Leaving the window
     /// must always give them back.
-    func windowDidResignKey(_ notification: Notification) { oh_pause_shortcuts(false) }
+    func windowDidResignKey(_ notification: Notification) {
+        oh_pause_shortcuts(false)
+        // Spotlight and other launchers take the keyboard while this app stays
+        // active, which Flutter does not report.
+        channel?.invokeMethod("focus", arguments: false)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { channel?.invokeMethod("focus", arguments: true) }
 
     /// Shows the system's color panel on one color, or closes it.
     private func pickColor(_ hex: String?) {

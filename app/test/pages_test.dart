@@ -213,6 +213,24 @@ void main() {
       });
     });
 
+    testApp('a launcher that takes the keyboard changes nothing', (
+      tester,
+    ) async {
+      final core = await begin(tester, 'Right ⌘ Command');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'offhand/window',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('focus', false),
+        ),
+        null,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      expect(core.argsOf('configure'), isEmpty);
+      expect(core.argsOf('shortcut_edit').last, {'paused': false});
+    });
+
     testApp('leaving the window gives the shortcuts back', (tester) async {
       final core = await begin(tester, 'Right ⌘ Command');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
