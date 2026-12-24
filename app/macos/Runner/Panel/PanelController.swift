@@ -1,0 +1,136 @@
+import AppKit
+import SwiftUI
+
+/// One frame of the recording panel: the core's `View`, with its colors.
+struct PanelState: Decodable, Equatable {
+    struct Palette: Decodable, Equatable {
+        var bars: [String] = []
+        var timer = "#ffffff"
+        var progress = "#ffffff"
+    }
+
+    var phase = "idle"
+    var turn: UInt64 = 0
+    var action = ""
+    var elapsedMs = 0
+    var level = 0.0
+    var cleanup: Bool?
+    var detail = ""
+    var text = ""
+    var caption = ""
+    var remaining = 0
+    var sources: [String] = []
+    var showTime = true
+    var palette = Palette()
+
+    /// The panel leaves before the text is typed, so that it cannot cover the
+    /// field or catch the paste.
+    var isHidden: Bool { ["idle", "", "inserting"].contains(phase) }
+    var isFailure: Bool { ["error", "timeout"].contains(phase) }
+    var isCard: Bool { isFailure || ["answer", "paste", "translation_error"].contains(phase) }
+    var isWorking: Bool { ["processing", "grace"].contains(phase) }
+}
+
+@MainActor @Observable
+final class PanelModel {
+    private(set) var state = PanelState()
+    /// The latest microphone peaks, oldest first. A silent microphone stays flat.
+    private(set) var samples = [Double](repeating: 0, count: 24)
+    private(set) var recorded = false
+    /// Why the last button press did nothing.
+    var issue = ""
+    private var problem: String?
+
+    func apply(_ next: PanelState) {
+        if next.turn != state.turn { recorded = false }
+        if next.turn != state.turn || next.phase != state.phase { issue = "" }
+        if next.phase == "recording", next.elapsedMs != state.elapsedMs || !recorded {
+            let peak = tanh(next.level * 1.7)
+            samples = recorded ? samples.dropFirst() + [peak] : Array(repeating: peak, count: samples.count)
+            recorded = true
+        }
+        state = next
+    }
+
+    /// Cancel, dismiss or stop the turn on screen.
+    func send(_ action: String) {
+        request("command", ["action": action, "turn": state.turn], nil)
+    }
+
+    func copyResult() {
+        request("copy_result", ["turn": state.turn], Strings.l("overlay.copyFailedHint"))
+    }
+
+    func open(_ link: String) {
+        request("open_link", ["url": link], Strings.t("Could not open the link.", "无法打开链接。"))
+    }
+
+    /// A failure shows as `problem`, or else in the core's own words.
+    private func request(_ name: String, _ arguments: [String: Any], _ problem: String?) {
+        issue = ""
+        self.problem = problem
+        let json = (try? JSONSerialization.data(withJSONObject: arguments)) ?? Data()
+        oh_panel(name, String(decoding: json, as: UTF8.self)) { error in
+            guard let error else { return }
+            let text = String(cString: error)
+            oh_free(error)
+            DispatchQueue.main.async {
+                let model = PanelController.shared.model
+                model.issue = model.problem ?? text
+            }
+        }
+    }
+}
+
+/// Floats above everything, including full-screen apps, and never takes the
+/// keyboard from the app being dictated into.
+private final class OverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+private final class OverlayHost<Content: View>: NSHostingView<Content> {
+    // The app is never active while dictating, so the first click must count.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class PanelController {
+    static let shared = PanelController()
+
+    /// One size for every state. The window never resizes, so nothing can
+    /// flicker; clicks on its transparent parts reach the app behind it.
+    static let size = CGSize(width: 470, height: 360)
+
+    let model = PanelModel()
+    private let window: NSPanel
+
+    private init() {
+        window = OverlayPanel(
+            contentRect: NSRect(origin: .zero, size: Self.size),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.appearance = NSAppearance(named: .darkAqua)
+        let host = OverlayHost(rootView: OverlayView(model: model))
+        host.sizingOptions = []
+        window.contentView = host
+    }
+
+    func present(_ state: PanelState) {
+        let visible = window.isVisible, turn = model.state.turn, card = model.state.isCard
+        guard state.turn >= turn else { return }
+        model.apply(state)
+        if state.isHidden {
+            window.orderOut(nil)
+        } else if !visible || state.turn != turn || state.isCard != card {
+            // On the display in use now, which may not be where the turn began.
+            oh_place(UInt(bitPattern: Unmanaged.passUnretained(window).toOpaque()),
+                     Self.size.width, Self.size.height)
+            window.orderFrontRegardless()
+        }
+    }
+}

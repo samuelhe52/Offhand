@@ -1,0 +1,5 @@
+// The app has its own name and identifier until it replaces the Tauri one:
+// macOS ties permissions to the identifier, and two apps must not share a profile.
+PRODUCT_NAME = Offhand Next
+PRODUCT_BUNDLE_IDENTIFIER = io.github.samuelhe52.offhand.next
+PRODUCT_COPYRIGHT = Copyright © 2026 Samuel He

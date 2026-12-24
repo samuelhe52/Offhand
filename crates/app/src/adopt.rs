@@ -1,4 +1,4 @@
-//! First launch only: copy what this app saved under its previous name, SayIt Local.
+//! First launch only: copy what the app this one replaces has saved.
 //! The old folder is only read, so the old app keeps working until it is removed.
 use crate::store::message;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -8,7 +8,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const PREVIOUS: &str = "io.github.samuelhe52.sayit";
+const SAYIT_LOCAL: &str = "io.github.samuelhe52.sayit";
+const OFFHAND: &str = "io.github.samuelhe52.offhand";
+/// The Flutter app, until it takes over Offhand's name and folder.
+const NEXT: &str = "io.github.samuelhe52.offhand.next";
 const PROFILE: &str = "profile.sqlite3";
 
 fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
@@ -48,6 +51,31 @@ fn read(db: &Connection, name: &str) -> Result<Value, String> {
         .unwrap_or_default())
 }
 
+/// The bundle identifier of the app that the profile in `dir` starts from.
+pub fn previous(dir: &Path) -> &'static str {
+    if dir.ends_with(NEXT) {
+        OFFHAND
+    } else {
+        SAYIT_LOCAL
+    }
+}
+
+/// Offhand stays in use beside the Flutter app. Backups from both would land in
+/// one folder, where each deletes the other's once there are enough.
+fn pause_backups(profile: &Path) -> Result<(), String> {
+    let db = Connection::open(profile).map_err(message)?;
+    let mut settings = read(&db, "settings")?;
+    if settings["webdav.enabled"] == true {
+        settings["webdav.enabled"] = json!(false);
+        db.execute(
+            "UPDATE kv SET data=?1 WHERE name='settings'",
+            [settings.to_string()],
+        )
+        .map_err(message)?;
+    }
+    Ok(())
+}
+
 /// Two saved locations contain the old name. Kept as they are, this app would
 /// download models into the old folder, and scheduled backups would stop.
 fn rename_locations(profile: &Path, old: &Path) -> Result<(), String> {
@@ -79,7 +107,7 @@ fn rename_locations(profile: &Path, old: &Path) -> Result<(), String> {
 }
 
 pub fn previous_profile(dir: &Path) -> Result<bool, String> {
-    let old = dir.with_file_name(PREVIOUS);
+    let old = dir.with_file_name(previous(dir));
     let source = old.join(PROFILE);
     let target = dir.join(PROFILE);
     if target.exists() || !source.is_file() {
@@ -107,6 +135,9 @@ pub fn previous_profile(dir: &Path) -> Result<bool, String> {
     let access = fs::metadata(&source).map_err(message)?.permissions();
     fs::set_permissions(&staged, access).map_err(message)?;
     rename_locations(&staged, &old)?;
+    if dir.ends_with(NEXT) {
+        pause_backups(&staged)?;
+    }
     // Without these files the profile still works: a model can be downloaded again.
     // They come second, so that a large model cannot take the space the profile needs.
     for name in ["Restored recordings", "models"] {
@@ -127,8 +158,8 @@ mod tests {
     #[test]
     fn a_model_that_cannot_be_copied_does_not_stop_the_profile() {
         let root = tempfile::tempdir().unwrap();
-        let old = root.path().join(PREVIOUS);
-        let new = root.path().join("io.github.samuelhe52.offhand");
+        let old = root.path().join(SAYIT_LOCAL);
+        let new = root.path().join(OFFHAND);
         drop(Store::open(&old).unwrap());
         fs::create_dir_all(old.join("models")).unwrap();
         fs::write(old.join("models/a.gguf"), b"weights").unwrap();
@@ -140,10 +171,30 @@ mod tests {
     }
 
     #[test]
+    fn the_flutter_app_starts_from_offhand_without_its_scheduled_backups() {
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join(OFFHAND), root.path().join(NEXT));
+        let running = Store::open(&old).unwrap();
+        let folder = "https://dav.example/me/Offhand/";
+        running
+            .set(
+                "settings",
+                &json!({"theme":"dark","webdav.enabled":true,"webdav.confirmedFolder":folder}),
+            )
+            .unwrap();
+        assert!(previous_profile(&new).unwrap());
+        let copied = Store::open(&new).unwrap().prefs().unwrap();
+        assert_eq!(copied.theme, "dark");
+        assert_eq!(copied.text("webdav.confirmedFolder", ""), folder);
+        assert_eq!(copied.extra["webdav.enabled"], false);
+        assert_eq!(running.prefs().unwrap().extra["webdav.enabled"], true);
+    }
+
+    #[test]
     fn the_first_launch_copies_the_old_profile_and_leaves_it_alone() {
         let root = tempfile::tempdir().unwrap();
-        let old = root.path().join(PREVIOUS);
-        let new = root.path().join("io.github.samuelhe52.offhand");
+        let old = root.path().join(SAYIT_LOCAL);
+        let new = root.path().join(OFFHAND);
         assert!(!previous_profile(&new).unwrap());
         assert!(!new.exists());
 

@@ -1,0 +1,60 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+/// The native window around the pages: `MainFlutterWindow.swift`.
+abstract final class AppWindow {
+  static const _channel = MethodChannel('offhand/window');
+  static final _pages = StreamController<String>.broadcast();
+  static final _fn = StreamController<bool>.broadcast();
+
+  /// Pages that the menus ask for.
+  static Stream<String> get pages => _pages.stream;
+
+  /// Presses of the Fn key, which Flutter does not report.
+  static Stream<bool> get fnKey => _fn.stream;
+
+  static final _focus = StreamController<bool>.broadcast();
+
+  /// Whether keys go to this window. The app can be active without it.
+  static Stream<bool> get focus => _focus.stream;
+
+  static ValueChanged<String>? _onColor;
+
+  /// Opens the system's color panel. [onChanged] hears every color on the way,
+  /// until another caller opens the panel.
+  static void pickColor(String hex, ValueChanged<String> onChanged) {
+    _onColor = onChanged;
+    unawaited(_channel.invokeMethod('color', hex));
+  }
+
+  /// Closes the color panel, if [onChanged] is what it was opened for.
+  static void endPicking(ValueChanged<String> onChanged) {
+    if (_onColor != onChanged) return;
+    _onColor = null;
+    unawaited(_channel.invokeMethod('color'));
+  }
+
+  static Future<void> connect() async {
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'page':
+          _pages.add(call.arguments as String);
+        case 'fn':
+          _fn.add(call.arguments as bool);
+        case 'focus':
+          _focus.add(call.arguments as bool);
+        case 'color':
+          _onColor?.call(call.arguments as String);
+      }
+    });
+    // A menu can open the window before anything here is listening.
+    final page = await _channel.invokeMethod<String>('page');
+    if (page != null) _pages.add(page);
+  }
+
+  /// Makes the title bar and the sidebar's material light, dark or, for
+  /// `system`, whatever macOS is.
+  static void setAppearance(String mode) =>
+      unawaited(_channel.invokeMethod('appearance', mode));
+}

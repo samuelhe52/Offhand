@@ -1,0 +1,10 @@
+// Links the Rust core into the app. `make core` builds it first.
+MACOSX_DEPLOYMENT_TARGET = 14.0
+SWIFT_OBJC_BRIDGING_HEADER = $(PROJECT_DIR)/../../crates/bridge/include/offhand.h
+CORE_LIBRARY = $(PROJECT_DIR)/../../target/$(CORE_PROFILE)/liboffhand_bridge.a
+OTHER_LDFLAGS = $(inherited) -force_load $(CORE_LIBRARY) -lc++ -liconv -framework AppKit -framework ApplicationServices -framework Carbon -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework Accelerate -framework Metal -framework MetalKit -framework Security -framework SystemConfiguration
+// Dart looks the functions up by name, so they have to survive stripping.
+STRIP_STYLE = non-global
+DEAD_CODE_STRIPPING = NO
+// The Rust library is built for this Mac only.
+ARCHS = arm64

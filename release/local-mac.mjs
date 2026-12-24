@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { verifyMacDistribution } from './packaging.mjs';
 
@@ -26,9 +26,9 @@ function identity() {
   return matches[0][1];
 }
 
-function verify(app) {
+function verify(app, id = identifier) {
   verifyMacDistribution(app, env);
-  run('codesign', '--verify', '-R=identifier "' + identifier + '"', app);
+  run('codesign', '--verify', '-R=identifier "' + id + '"', app);
   console.log('Verified Developer ID, bundle identity, audio input and Apple Events for', app);
 }
 
@@ -67,8 +67,22 @@ function install() {
   }
 }
 
+// The Flutter app. macOS ties its permissions to the certificate, so an ad hoc
+// signature would lose them with every build.
+function signNext() {
+  const app = 'app/build/macos/Build/Products/Release/Offhand Next.app';
+  const signer = identity();
+  const sign = (path, ...options) => run('codesign', '--force', '--sign', signer,
+    '--options', 'runtime', '--timestamp=none', ...options, path);
+  const frameworks = join(app, 'Contents/Frameworks');
+  for (const name of readdirSync(frameworks)) sign(join(frameworks, name));
+  sign(app, '--entitlements', 'app/macos/Runner/Release.entitlements');
+  verify(app, identifier + '.next');
+}
+
 function main() {
   if (process.platform !== 'darwin') throw new Error('This target requires macOS');
+  if (action === 'sign-next') return signNext();
   if (action === 'verify') return verify(installed);
   if (action === 'install') return install();
   if (action !== 'release') throw new Error('Expected release, install or verify');

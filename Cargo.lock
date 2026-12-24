@@ -3049,6 +3049,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "offhand-bridge"
+version = "0.4.0"
+dependencies = [
+ "offhand-app",
+ "offhand-platform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "offhand-input"
 version = "0.1.0"
 dependencies = [

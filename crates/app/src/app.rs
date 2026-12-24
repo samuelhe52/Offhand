@@ -101,6 +101,7 @@ impl App {
         if offhand_platform::permissions(false) {
             app.connect(&prefs)
         }
+        app.keep_connecting();
         #[cfg(target_os = "macos")]
         app.stop_on_terminate();
         webdav::start(app.clone());
@@ -164,6 +165,22 @@ impl App {
     fn connect(&self, prefs: &Preferences) {
         let error = self.shortcuts(prefs).err().unwrap_or_default();
         *self.key_error.lock().unwrap() = error;
+    }
+
+    /// An app that started in the menu bar has no page that would notice when
+    /// the person allows the shortcuts later.
+    fn keep_connecting(&self) {
+        let app = self.clone();
+        thread::spawn(move || {
+            while app.keys.lock().unwrap().is_none() {
+                thread::sleep(Duration::from_secs(2));
+                if offhand_platform::permissions(false) {
+                    if let Ok(prefs) = app.core.store.prefs() {
+                        app.connect(&prefs)
+                    }
+                }
+            }
+        });
     }
 
     /// Leaves the keys to the interface while it records a new shortcut.
@@ -323,7 +340,7 @@ impl App {
             "microphone": system::mic_permission(),
             "secureInput": system::secure_input(),
             "controlSettings": offhand_platform::control_settings(),
-            "previousApp": offhand_platform::is_running(adopt::PREVIOUS),
+            "previousApp": offhand_platform::is_running(adopt::previous(&self.dir)),
             "translocated": std::env::current_exe().is_ok_and(|path| {
                 path.components().any(|part| part.as_os_str() == "AppTranslocation")
             }),

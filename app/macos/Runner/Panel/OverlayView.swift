@@ -1,0 +1,217 @@
+import SwiftUI
+
+extension Color {
+    static let panel = Color(red: 11 / 255, green: 11 / 255, blue: 12 / 255)
+    static let hairline = Color.white.opacity(0.1)
+    static let quiet = Color(white: 0.6)
+
+    init(hex: String) {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0xffffff
+        self.init(
+            red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255,
+            blue: Double(value & 255) / 255)
+    }
+}
+
+/// Fades and sharpens in once, when the view first appears.
+struct Reveal: ViewModifier {
+    var delay = 0.0
+    var blur = 3.0
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .blur(radius: shown || reduceMotion ? 0 : blur)
+            .onAppear { withAnimation(.easeOut(duration: 0.26).delay(delay)) { shown = true } }
+    }
+}
+
+private struct Appear: ViewModifier {
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown || reduceMotion ? 1 : 0.94, anchor: .bottom)
+            .opacity(shown || reduceMotion ? 1 : 0.4)
+            .onAppear { withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { shown = true } }
+    }
+}
+
+struct OverlayView: View {
+    let model: PanelModel
+
+    var body: some View {
+        let state = model.state
+        VStack(spacing: 5) {
+            Spacer(minLength: 0)
+            if state.isHidden {
+                EmptyView()
+            } else if state.isCard {
+                Issue(text: model.issue)
+                ResultCard(model: model)
+                    .modifier(Appear())
+                    // Before the spacer, so a long answer gets all the height.
+                    .layoutPriority(1)
+                    .id("\(state.turn)-\(state.phase)")
+            } else {
+                Indicator(model: model)
+                    .modifier(Appear())
+                    .id(state.turn)
+            }
+        }
+        .padding([.horizontal, .bottom], 8)
+        .frame(width: PanelController.size.width, height: PanelController.size.height)
+        .foregroundStyle(.white)
+    }
+}
+
+/// Why the last button press did nothing.
+private struct Issue: View {
+    let text: String
+
+    var body: some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(hex: "#fca5a5"))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(Color.panel, in: .rect(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.hairline) }
+                .layoutPriority(2)
+        }
+    }
+}
+
+private struct Indicator: View {
+    let model: PanelModel
+    @State private var hovering = false
+
+    private var mode: String? {
+        switch model.state.action {
+        case "ask": Strings.l("overlay.modeAsk")
+        case "translate": target
+        default: nil
+        }
+    }
+
+    private var target: String {
+        let locale = Locale(identifier: Strings.chinese ? "zh-Hans" : "en")
+        guard let language = locale.localizedString(forIdentifier: model.state.detail)
+        else { return Strings.l("voiceActions.translate.title") }
+        return Strings.l("overlay.modeTranslate", ["language": language])
+    }
+
+    var body: some View {
+        let state = model.state, recording = state.phase == "recording"
+        let notice = !recording && !state.isWorking && state.phase != "preparing"
+        HStack(spacing: 4) {
+            RoundButton(symbol: "xmark", label: Strings.l(notice ? "window.close" : "common.cancel")) {
+                model.send(notice ? "dismiss" : "cancel")
+            }
+            .opacity(hovering ? 1 : 0)
+            Pill(state: state, samples: model.samples, recorded: model.recorded)
+            RoundButton(symbol: "stop.fill", label: Strings.t("Stop", "停止")) { model.send("stop") }
+                .opacity(hovering && recording ? 1 : 0)
+                .disabled(!recording)
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        // Hung above the pill rather than stacked with it, so that captions
+        // coming and going can never move the pill.
+        .overlay(alignment: .top) {
+            VStack(spacing: 5) {
+                Issue(text: model.issue)
+                if let mode, recording || state.isWorking {
+                    Label(mode, systemImage: "sparkles")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .background(Color.panel, in: .capsule)
+                        .overlay { Capsule().strokeBorder(Color.hairline) }
+                        .modifier(Reveal())
+                }
+                if recording, !state.caption.isEmpty {
+                    Caption(text: state.caption)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                }
+            }
+            .fixedSize()
+            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: state.caption.isEmpty)
+            .alignmentGuide(.top) { $0[.bottom] + 5 }
+        }
+    }
+}
+
+private struct RoundButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+                .frame(width: 26, height: 26)
+                .background(hovering ? Color(white: 0.22) : .panel, in: .circle)
+                .overlay { Circle().strokeBorder(Color.hairline) }
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// As narrow as its text, and never taller than three lines. Frames cannot do
+/// both: they measure the height before the text wraps.
+private struct LastLines: Layout {
+    private static let wrapped = ProposedViewSize(width: 400, height: nil)
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(Self.wrapped)
+        return CGSize(width: size.width, height: min(size.height, 66))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: Self.wrapped)
+    }
+}
+
+/// Live captions. Shows the last three lines, newest at the bottom.
+private struct Caption: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(Strings.l("overlay.liveCaption")).font(.system(size: 10, weight: .medium)).tracking(1.8).foregroundStyle(Color.quiet)
+            TimelineView(.animation(minimumInterval: 1 / 30)) { time in
+                let blink = 0.5 + 0.5 * cos(time.date.timeIntervalSinceReferenceDate * 2 * .pi / 1.1)
+                LastLines {
+                    (Text(text) + Text("▏").foregroundStyle(.white.opacity(blink)))
+                        .font(.system(size: 14))
+                        .lineSpacing(6)
+                }
+                .clipped()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+        .background(Color.panel, in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.hairline) }
+        .overlay(alignment: .bottom) {
+            Path { path in
+                path.addLines([.zero, CGPoint(x: 14, y: 0), CGPoint(x: 7, y: 7)])
+            }
+            .fill(Color.panel)
+            .frame(width: 14, height: 7)
+            .offset(y: 6)
+        }
+    }
+}

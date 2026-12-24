@@ -44,6 +44,21 @@ jobs:
       - run: npm run build
       - run: node --test release/packaging.test.mjs
       - run: cargo test --locked --workspace --no-fail-fast
+      # The Flutter app that will replace the current one, still Mac only.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        if: runner.os == 'macOS'
+        with:
+          flutter-version: 3.50.4
+          cache: true
+      - name: Test and build the Flutter app
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --locked -p offhand-bridge
+          cd app
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
+          flutter build macos --debug
 
   installer:
     name: Build the Windows installer
