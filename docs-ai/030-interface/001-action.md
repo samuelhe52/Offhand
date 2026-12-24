@@ -9,9 +9,9 @@
 
 ## Outcome & current state (as of 2026-12-24)
 
-- `app/lib/scale.dart` draws the whole interface at 0.8 and converts what passes between Flutter and the system: pointer events and the place of the text cursor.
+- `app/lib/scale.dart` draws the whole interface at one scale (0.8 at first, a setting since [002](002-panels.md)) and converts what passes between Flutter and the system: pointer events and the place of the text cursor.
 - `app/lib/app_page.dart` lists the six places and the pages behind them. `app/lib/shell/` has the window, the motion between pages and the messages.
-- `app/lib/rows.dart`, `app/lib/forms.dart` and `app/lib/editor.dart` are the only rows, form fields and dialog. A page puts them together and draws nothing of its own.
+- `app/lib/rows.dart`, `app/lib/forms.dart` and `app/lib/editor.dart` are the only rows, form fields and form. A page puts them together and draws nothing of its own.
 - A row has no description. Its second line shows a value, a state or a problem.
 
 Removed, because nobody would miss them or because the page now shows the same thing:
@@ -28,11 +28,11 @@ Changed behavior beyond the look:
 
 - A new word group is on as soon as it has words. It used to be off until someone found its switch.
 - In Settings, a shortcut that something else uses can be moved with one click. It used to be refused. The editor of a style still refuses one that is not another style's.
-- Going back to the sidebar place that is already open returns to its first page.
+- A click on the sidebar place that is already open closes what is open over it.
 
 ## Deviations from plan
 
-- Long texts open in the same dialog as everything else, whose field grows with the text. A page of its own would have needed a second way to save and to ask about unsaved text.
+- Long texts opened in the same dialog as everything else, until [002](002-panels.md) replaced the dialogs.
 - Hardly any explanation moved to a tooltip. Most were deleted, after the maintainer pointed out that FlClash describes hardly any of its settings.
 - The speech page has no test of its own, for the reason above.
 
@@ -46,4 +46,4 @@ Changed behavior beyond the look:
 
 - Not tried on a Windows PC. The tests there cover the pages, but not how the scale looks on its displays.
 - Dragging rows and the system's color panel were tried in tests only, not in the real window.
-- New profiles start with four replacements from SayIt, one of which turns 我的邮箱 into `test@example.com`. Whether to drop them is the maintainer's decision, because it changes dictated text.
+- New profiles started with four replacements from SayIt, one of which turned 我的邮箱 into `test@example.com`. Resolved in [002](002-panels.md).

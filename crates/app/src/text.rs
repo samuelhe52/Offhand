@@ -2,22 +2,9 @@ mod numbers;
 
 use crate::preferences::Preferences;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::LazyLock;
-
-const DEFAULTS: [(&str, &str); 4] = [
-    ("安卓说话", "按住说话"),
-    ("我的邮箱", "test@example.com"),
-    ("pump", "Prompt"),
-    ("Cloud Code", "Claude Code"),
-];
-
-pub(crate) fn default_replacements() -> Value {
-    Value::Array(DEFAULTS.iter().enumerate().map(|(i, (from, to))| {
-        json!({"id":format!("builtin_{}", i+1), "from":from, "to":to, "enabled":true})
-    }).collect())
-}
 
 // Keep the address, not the surrounding prose (including sentence punctuation).
 static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
@@ -277,35 +264,6 @@ fn literal(text: &mut String, from: &str, to: &str) {
     *text = text.replace(from, to);
 }
 
-fn builtin(text: &mut String, from: &str, to: &str) {
-    if !text.contains(from) {
-        return;
-    }
-    if !text.contains(['.', ':', '@']) {
-        literal(text, from, to);
-        return;
-    }
-    // Implicit spelling corrections should not rewrite a URL path or mailbox.
-    // A user-authored rule can still explicitly replace an address.
-    let mut corrected = String::with_capacity(text.len());
-    spans(text, |s, protected| {
-        if protected {
-            corrected.push_str(s);
-        } else {
-            let mut offset = 0;
-            for (at, _) in s.match_indices(from) {
-                corrected.push_str(&s[offset..at]);
-                corrected.push_str(to);
-                offset = at + from.len();
-            }
-            corrected.push_str(&s[offset..]);
-        }
-    });
-    if corrected.len() <= MAX_REPLACED_BYTES || corrected.len() <= text.len() {
-        *text = corrected;
-    }
-}
-
 fn replace(text: &mut String, configured: Option<&Value>) {
     if let Some(rules) = configured.and_then(Value::as_array) {
         for rule in rules {
@@ -319,10 +277,6 @@ fn replace(text: &mut String, configured: Option<&Value>) {
                     rule.get("to").and_then(Value::as_str).unwrap_or_default(),
                 );
             }
-        }
-    } else {
-        for (from, to) in DEFAULTS {
-            builtin(text, from, to);
         }
     }
 }

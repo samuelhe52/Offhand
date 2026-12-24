@@ -9,10 +9,10 @@ import '../customize/text.dart';
 import '../customize/word_editor.dart';
 import '../customize/words.dart';
 import '../desktop.dart';
-import '../fields.dart';
 import '../glyphs.dart';
 import '../rows.dart';
 import '../shell/page.dart';
+import '../shell/panel.dart';
 
 /// Names and terms that Offhand should write correctly, and what it writes
 /// instead of something else.
@@ -37,7 +37,8 @@ class _WordsPageState extends State<WordsPage> {
     final Desktop(:l, :t, :activeWords, :ownGroups, :builtInGroups) = desktop;
     final query = _query.trim().toLowerCase();
     // A handful of groups is quicker to read than to search.
-    final many = ownGroups.length + builtInGroups.length > 5;
+    final many =
+        ownGroups.length + builtInGroups.length > 5 || _query.isNotEmpty;
     bool found(String text) => text.toLowerCase().contains(query);
     bool shown(WordGroup group) => found(group.name) || group.words.any(found);
     final own = {for (final group in ownGroups.where(shown)) group.id: group};
@@ -57,7 +58,7 @@ class _WordsPageState extends State<WordsPage> {
             : (on) => desktop.enableGroup(group.key, on),
       ),
       onTap: () =>
-          showCard<void>(context, WordEditor(id: group.key, query: query)),
+          showPanel<void>(context, WordEditor(id: group.key, query: query)),
     );
 
     return SortableSection(
@@ -72,12 +73,12 @@ class _WordsPageState extends State<WordsPage> {
         IconButtonData(
           glyph: AppGlyphs.exportFile,
           tooltip: t('Export words', '导出词语'),
-          onPressed: () => showCard<void>(context, const TransferEditor()),
+          onPressed: () => showPanel<void>(context, const TransferEditor()),
         ),
         IconButtonData(
           glyph: AppGlyphs.add,
           tooltip: t('New group', '新建分组'),
-          onPressed: () => showCard<void>(context, const NewGroup()),
+          onPressed: () => showPanel<void>(context, const NewGroup()),
         ),
       ],
       header: !many
@@ -136,7 +137,7 @@ class _UsedBy extends StatelessWidget {
                 key: ValueKey(status),
                 l('dict.usedBy.$status', {'cap': _cap}),
               ),
-            PrefToggle('injectHotwordsToPrompt', title: l('dict.inPrompt')),
+            NeedsCleanup('injectHotwordsToPrompt', title: l('dict.inPrompt')),
           ],
         );
       },

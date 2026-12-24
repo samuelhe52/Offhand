@@ -25,14 +25,9 @@ class AiPage extends StatelessWidget {
       AppPage.ai,
       sections: [
         const ServiceSection(ServiceKind.ai),
-        SettingSection(
-          title: l('titleBar.aiCleanup'),
-          rows: [
-            PrefToggle('aiEnabled', title: l('aiProofread.title')),
-            if (on) const _ShortSpeech(key: ValueKey('short')),
-          ],
-        ),
-        SliverReveal(shown: on, sliver: stylesSection(context)),
+        // Also while cleanup is off: its shortcut and the title bar can turn it
+        // on for the next dictation.
+        stylesSection(context),
         if (!on) const FormattingSection(key: ValueKey('formatting')),
         SettingSection(
           key: const ValueKey('more'),
@@ -60,6 +55,7 @@ class AiPage extends StatelessWidget {
         SettingSection(
           key: const ValueKey('prompts'),
           rows: [
+            const _ShortSpeech(),
             OptionsRow(
               title: l('promptPreset.promptLanguage'),
               options: [
@@ -79,7 +75,7 @@ class AiPage extends StatelessWidget {
 
 /// How long the person has to speak before AI edits what they said.
 class _ShortSpeech extends StatelessWidget {
-  const _ShortSpeech({super.key});
+  const _ShortSpeech();
 
   @override
   Widget build(BuildContext context) {

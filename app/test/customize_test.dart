@@ -15,8 +15,8 @@ import 'package:offhand/customize/text.dart';
 import 'package:offhand/customize/word_editor.dart';
 import 'package:offhand/customize/words.dart';
 import 'package:offhand/editor.dart';
-import 'package:offhand/fields.dart';
 import 'package:offhand/rows.dart';
+import 'package:offhand/shell/panel.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -104,15 +104,16 @@ Finder _button(String tooltip) => find.byWidgetPredicate(
 
 /// The text fields of the open editor.
 final _fields = find.descendant(
-  of: find.byType(EditorCard),
+  of: find.byType(EditorPanel),
   matching: find.byType(TextField),
 );
 
 void main() {
   for (final chinese in [false, true]) {
-    for (final (theme, size) in [
-      ('light', const Size(1120, 768)),
-      ('dark', const Size(800, 600)),
+    for (final (theme, size, scale) in [
+      ('light', const Size(1120, 768), 1.0),
+      // The least room there can be.
+      ('dark', const Size(800, 600), 1.4),
     ]) {
       final name = '${chinese ? 'zh' : 'en'}-$theme';
       testApp('every card fits: $name', (tester) async {
@@ -121,6 +122,7 @@ void main() {
           prefs: {
             ..._full(chinese: chinese),
             'theme': theme,
+            'interfaceScale': scale,
           },
         );
         core.replies['active_model'] = (_) =>
@@ -160,11 +162,11 @@ void main() {
           TransferEditor(name: 'Another', words: team.words),
           const TransferEditor(),
         ].indexed) {
-          unawaited(showCard<void>(page, editor));
+          unawaited(showPanel<void>(page, editor));
           await settle(tester);
           await shoot(tester, 'card-$name-$index');
-          await tap(tester, _button(desktop.l('common.close')));
-          expect(find.byType(EditorCard), findsNothing);
+          await closePanel(tester);
+          expect(find.byType(EditorPanel), findsNothing);
         }
       });
     }
@@ -252,7 +254,7 @@ void main() {
       final question = find.text('Discard your changes?');
       for (final close in <Future<void> Function()>[
         () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
-        () => tester.tapAt(const Offset(5, 400)),
+        () => tester.tapAt(const Offset(400, 400)),
         () => tester.tap(_button('Close')),
       ]) {
         await close();
@@ -427,7 +429,7 @@ void main() {
       core.calls.clear();
       await tap(tester, _button('New rule'));
       await tap(tester, find.text('Detect the app I switch to'));
-      await tap(tester, _button('Close'));
+      await closePanel(tester);
       await tester.pump(const Duration(seconds: 10));
       expect(core.argsOf('active_app'), isEmpty);
     });

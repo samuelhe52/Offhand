@@ -10,8 +10,11 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/main.dart';
+import 'package:offhand/records/figures.dart';
 import 'package:offhand/scale.dart';
+import 'package:offhand/shell/panel.dart';
 import 'package:offhand/shell/sidebar.dart';
+import 'package:prism_ui/prism_ui.dart' show IconButton;
 
 import 'fake_core.dart';
 
@@ -40,6 +43,10 @@ Future<Desktop> openApp(
   final desktop = Desktop(core);
   addTearDown(desktop.dispose);
   await desktop.load();
+  followScale(desktop);
+  void rescale() => tester.view.devicePixelRatio = interfaceScale;
+  desktop.addListener(rescale);
+  rescale();
   await tester.pumpWidget(
     RepaintBoundary(
       key: _screen,
@@ -83,7 +90,8 @@ Future<void> settle(WidgetTester tester) async {
 /// Clicks [finder], after scrolling to it if it is out of sight.
 Future<void> tap(WidgetTester tester, Finder finder) async {
   if (finder.hitTestable().evaluate().isEmpty) {
-    await tester.ensureVisible(finder);
+    // The middle, clear of the title bar.
+    await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
     await settle(tester);
   }
   await tester.tap(finder);
@@ -93,29 +101,59 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 /// Opens [page] the way a person does: its place in the sidebar, and then the
 /// row that leads to it.
 Future<void> openPage(WidgetTester tester, AppPage page) async {
-  final sidebar = find.byType(Sidebar);
-  final desktop = Desktop.of(tester.element(sidebar));
-  Finder place() => find.descendant(
-    of: sidebar,
-    matching: find.text(desktop.l(page.place.title)),
-  );
+  final desktop = Desktop.of(tester.element(find.byType(Sidebar)));
+  final place = placeButton(desktop, page.place);
   if (desktop.page.value.place != page.place) {
-    await tester.tap(place());
+    await tester.tap(place);
     await settle(tester);
   }
   if (desktop.page.value == page) return;
   // The place that is in front goes back to its first page.
   if (desktop.page.value != page.place) {
-    await tester.tap(place());
+    await tester.tap(place);
     await settle(tester);
   }
   if (page == page.place) return;
-  await tap(tester, await reach(tester, find.text(desktop.l(page.title))));
+  await tap(tester, await reach(tester, wayTo(desktop, page)));
   expect(desktop.page.value, page);
 }
 
-/// The list of the page in front.
-Finder get list => find.byType(Scrollable).hitTestable().last;
+/// What leads to [place] in the sidebar, which can be folded into icons.
+Finder placeButton(Desktop desktop, AppPage place) => find.descendant(
+  of: find.byType(Sidebar),
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.label == desktop.l(place.title),
+  ),
+);
+
+/// What opens [page] from its place.
+Finder wayTo(Desktop desktop, AppPage page) => page == AppPage.usage
+    ? find.byType(Figures)
+    : find.text(desktop.l(page.title));
+
+/// What of [finder] is in the panel in front.
+Finder inPanel(Finder finder) =>
+    find.descendant(of: find.byType(Panel).last, matching: finder);
+
+/// Closes the panel in front with its own button.
+Future<void> closePanel(WidgetTester tester) =>
+    tap(tester, inPanel(find.byType(IconButton)).first);
+
+/// The list of the page or panel in front.
+Finder get list {
+  final lists = find.byElementPredicate(
+    (element) =>
+        element.widget is Scrollable &&
+        (element.widget as Scrollable).axisDirection == AxisDirection.down &&
+        element.findAncestorWidgetOfExactType<EditableText>() == null,
+  );
+  final panels = find.byType(Panel);
+  return panels.evaluate().isEmpty
+      ? lists.hitTestable().last
+      : find.descendant(of: panels.last, matching: lists).first;
+}
 
 /// Scrolls until [finder] is built and in sight, and answers it.
 Future<Finder> reach(WidgetTester tester, Finder finder) async {

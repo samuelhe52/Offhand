@@ -10,11 +10,12 @@ import '../forms.dart';
 import '../rows.dart';
 import 'dav.dart';
 import 'rows.dart';
+import '../shell/panel.dart';
 
 const _suggestedUrl = 'https://dav.jianguoyun.com/dav';
 
 Future<void> editDavSettings(BuildContext context, Desktop desktop) =>
-    showCard<void>(context, DavSettingsSheet(desktop: desktop));
+    showPanel<void>(context, DavSettingsSheet(desktop: desktop));
 
 /// Nothing is saved before the person presses Save.
 class DavSettingsSheet extends StatefulWidget {
@@ -126,7 +127,7 @@ class _DavSettingsSheetState extends State<DavSettingsSheet> {
         problem.isEmpty &&
         _draft.username.trim().isNotEmpty &&
         (canKeep || _draft.password.isNotEmpty);
-    return EditorCard(
+    return EditorPanel(
       phase: _task,
       title: l('webdav.settingsTitle'),
       // What is being saved or tested stays as it was when that started.

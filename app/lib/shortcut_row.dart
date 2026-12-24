@@ -41,6 +41,9 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
   /// Why the last try was refused.
   String _problem = '';
 
+  /// The person clicked during a dictation, which has the keys.
+  bool _waits = false;
+
   /// The click that comes next is on this row, which answers it itself.
   bool _own = false;
 
@@ -89,13 +92,11 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
 
   void _begin() {
     if (desktop.busy) {
-      setState(
-        () => _problem = desktop.t('Finish the dictation first.', '请先结束当前的听写。'),
-      );
-      return;
+      return setState(() => _waits = true);
     }
     if (listening) return endCapture();
     setState(() {
+      _waits = false;
       _problem = _loser = '';
       _taken = null;
     });
@@ -162,15 +163,18 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
     final t = desktop.t;
     final saved = widget.value ?? desktop.prefs.text(widget.name);
     final taken = _taken;
+    final waits = _waits && desktop.busy;
     return Listener(
       onPointerDown: (_) => _own = listening,
       child: SettingRow(
         title: widget.title,
-        problem: _problem.isNotEmpty || taken != null,
+        problem: _problem.isNotEmpty || taken != null || waits,
         subtitle: taken != null
             ? _usedBy(taken.owner)
             : _problem.isNotEmpty
             ? _problem
+            : waits
+            ? t('Finish the dictation first.', '请先结束当前的听写。')
             : listening
             ? t(
                 'Press the keys, then let go. Esc cancels.',
@@ -197,34 +201,30 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
                 child: Text(t('Use it here', '改用于此')),
               ),
             ],
-            Semantics(
-              button: true,
+            _Keys(
               label: '${widget.title}, ${shortcutName(desktop, saved)}',
-              excludeSemantics: true,
-              child: _Keys(
-                keys: shortcutKeys(
-                  desktop,
-                  taken?.shortcut ?? (listening ? codes.join('+') : saved),
-                ),
-                listening: listening,
-                refused: _problem.isNotEmpty && listening,
-                placeholder: listening
-                    ? t('Press keys', '请按键')
-                    : desktop.l('shortcut.notSet'),
-                onTap: taken == null ? _begin : null,
-                clear: t('Clear', '清除'),
-                onClear:
-                    widget.clearable &&
-                        saved.isNotEmpty &&
-                        !listening &&
-                        taken == null
-                    ? () {
-                        if (desktop.busy) return _begin();
-                        setState(() => _loser = '');
-                        unawaited(_save(''));
-                      }
-                    : null,
+              keys: shortcutKeys(
+                desktop,
+                taken?.shortcut ?? (listening ? codes.join('+') : saved),
               ),
+              listening: listening,
+              refused: _problem.isNotEmpty && listening,
+              placeholder: listening
+                  ? t('Press keys', '请按键')
+                  : desktop.l('shortcut.notSet'),
+              onTap: taken == null ? _begin : null,
+              clear: t('Clear', '清除'),
+              onClear:
+                  widget.clearable &&
+                      saved.isNotEmpty &&
+                      !listening &&
+                      taken == null
+                  ? () {
+                      if (desktop.busy) return _begin();
+                      setState(() => _loser = '');
+                      unawaited(_save(''));
+                    }
+                  : null,
             ),
           ],
         ),
@@ -237,6 +237,7 @@ class _ShortcutRowState extends State<ShortcutRow> with ShortcutCapture {
 /// line up.
 class _Keys extends StatelessWidget {
   const _Keys({
+    required this.label,
     required this.keys,
     required this.listening,
     required this.refused,
@@ -246,6 +247,8 @@ class _Keys extends StatelessWidget {
     required this.onClear,
   });
 
+  /// What screen readers call it. The button that clears it has its own name.
+  final String label;
   final List<String> keys;
   final bool listening;
   final bool refused;
@@ -285,57 +288,71 @@ class _Keys extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: AnimatedSwitcher(
-                      duration: context.motionDuration(_duration),
-                      layoutBuilder: (current, previous) => Stack(
-                        alignment: AlignmentDirectional.centerStart,
-                        children: [...previous, ?current],
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  label: label,
+                  onTap: onTap,
+                  excludeSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: AnimatedSwitcher(
+                        duration: context.motionDuration(_duration),
+                        layoutBuilder: (current, previous) => Stack(
+                          alignment: AlignmentDirectional.centerStart,
+                          children: [...previous, ?current],
+                        ),
+                        child: keys.isEmpty
+                            ? Padding(
+                                key: ValueKey(placeholder),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Text(
+                                  placeholder,
+                                  style: AppTextStyle.subheadline
+                                      .of(context)
+                                      .copyWith(
+                                        color: listening
+                                            ? accent
+                                            : colors.onSurfaceVariant,
+                                      ),
+                                ),
+                              )
+                            : Row(
+                                key: ValueKey(keys.join('+')),
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 4,
+                                children: [for (final key in keys) KeyCap(key)],
+                              ),
                       ),
-                      child: keys.isEmpty
-                          ? Padding(
-                              key: ValueKey(placeholder),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                              ),
-                              child: Text(
-                                placeholder,
-                                style: AppTextStyle.subheadline
-                                    .of(context)
-                                    .copyWith(
-                                      color: listening
-                                          ? accent
-                                          : colors.onSurfaceVariant,
-                                    ),
-                              ),
-                            )
-                          : Row(
-                              key: ValueKey(keys.join('+')),
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 4,
-                              children: [for (final key in keys) KeyCap(key)],
-                            ),
                     ),
                   ),
                 ),
               ),
               if (onClear != null)
-                Tooltip(
-                  message: clear,
-                  child: PressRegion(
-                    onTap: onClear,
-                    shape: AppShape.full,
-                    overlay: PressRegion.hoverOverlay,
-                    child: Padding(
-                      padding: const EdgeInsets.all(9),
-                      child: GlyphIcon(
-                        Glyphs.close,
-                        size: 16,
-                        color: colors.onSurfaceVariant,
+                Semantics(
+                  container: true,
+                  button: true,
+                  label: clear,
+                  onTap: onClear,
+                  excludeSemantics: true,
+                  child: Tooltip(
+                    message: clear,
+                    child: PressRegion(
+                      onTap: onClear,
+                      shape: AppShape.full,
+                      overlay: PressRegion.hoverOverlay,
+                      child: Padding(
+                        padding: const EdgeInsets.all(9),
+                        child: GlyphIcon(
+                          Glyphs.close,
+                          size: 16,
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),

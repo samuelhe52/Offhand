@@ -483,6 +483,9 @@ fn every_portable_setting_has_a_checked_type() {
 const LEFT_OUT: &[&str] = &[
     "localAsr.gpuDevice",
     "onboardingComplete",
+    // Both suit one screen.
+    "interfaceScale",
+    "sidebarCollapsed",
     "selectedMic",
     "serviceChecks",
 ];

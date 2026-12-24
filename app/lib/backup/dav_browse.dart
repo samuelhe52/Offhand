@@ -10,9 +10,9 @@ import '../rows.dart';
 import 'dav.dart';
 import 'review.dart';
 import '../editor.dart';
-import '../fields.dart';
 import 'rows.dart';
 import 'transfer.dart';
+import '../shell/panel.dart';
 
 /// Asks which backup on the server to restore, and downloads it. Answers what
 /// [reviewBackup] shows, or null.
@@ -20,7 +20,8 @@ Future<Json?> chooseDavBackup(
   BuildContext context,
   Desktop desktop,
   DavSettings settings,
-) => showCard<Json>(context, BrowseSheet(desktop: desktop, settings: settings));
+) =>
+    showPanel<Json>(context, BrowseSheet(desktop: desktop, settings: settings));
 
 class BrowseSheet extends StatefulWidget {
   const BrowseSheet({super.key, required this.desktop, required this.settings});
@@ -90,7 +91,7 @@ class _BrowseSheetState extends State<BrowseSheet> {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t) = desktop;
     final busy = _loading || _chosen.isNotEmpty;
-    return EditorCard(
+    return EditorPanel(
       phase: busy,
       title: l('webdav.restoreTitle'),
       description: widget.settings.destination,

@@ -26,6 +26,8 @@ Non-goals: new features, the recording panel, other languages.
 
 ### Scale
 
+> Superseded by [002](002-panels.md): the size is a setting, and 1.0 is the default.
+
 The whole interface is drawn at 0.8, as macOS draws iPad apps at 0.77. Text, controls, spacing and glyphs keep the proportions the kit was designed with, and one number changes them all. No text is smaller than 11 points on screen, the size of macOS's own small text.
 
 ### Places
@@ -39,7 +41,7 @@ The whole interface is drawn at 0.8, as macOS draws iPad apps at 0.77. Text, con
 | AI | Services, cleanup, styles, app rules, selected text, Voice translate and Ask anything. |
 | Settings | At the foot of the sidebar. Shortcuts, sounds, insertion and startup on the page itself; Appearance, History and storage, Backup, Troubleshooting and About behind it. |
 
-A page behind another opens inside its place, with a back button. Each place keeps its own.
+A page behind another opens inside its place, with a back button. Each place keeps its own. Superseded by [002](002-panels.md): it opens as a panel from the right.
 
 ### Rows
 
@@ -55,7 +57,7 @@ A page behind another opens inside its place, with a back button. Each place kee
 | What | How |
 | --- | --- |
 | Another place | The new page fades in and rises a little, always the same way. |
-| A page behind another | The kit's push, as in FlClash. |
+| A page behind another | The kit's push, as in FlClash. Since [002](002-panels.md), a panel that slides in. |
 | A row or section that comes or goes | Grows or shrinks while the rest makes room. |
 | A value or badge | Cross-fades in place. |
 | Copying | The button turns into a check mark. |
@@ -69,7 +71,7 @@ A message stands where its cause is. Only what has no place on the page, such as
 
 ### Forms
 
-All forms use one frame, with one rule: Esc and the close button ask before typed text is lost. Long texts, such as the prompt of a style, open as a page and not as a dialog.
+All forms use one frame, with one rule: Esc and the close button ask before typed text is lost. Long texts, such as the prompt of a style, open as a page and not as a dialog. Superseded by [002](002-panels.md): forms are panels too.
 
 ### Shortcuts
 
@@ -89,3 +91,7 @@ All shortcuts are on one list, including the one that switches AI cleanup. A sho
 - Tests hold the rules: the scale, one line under a title, the same transition for every place, rows that animate, reduced motion.
 - Pictures of every page in both languages, both themes and two sizes, checked for alignment and cut-off text.
 - The real Mac window, unseen: pointer, Chinese input, menus and dragging at the new scale.
+
+## Amendments
+
+- Updated 2026-12-25: interface size as a setting, panels instead of pages and dialogs, the AI cleanup switch back in the title bar — see [002-panels.md](002-panels.md)

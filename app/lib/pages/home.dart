@@ -46,7 +46,14 @@ class HomePage extends StatelessWidget {
     return AppPageView(
       AppPage.home,
       sections: [
-        const SettingSection(rows: [_Microphone(), _Speech(), _Cleanup()]),
+        SettingSection(
+          rows: [
+            const _Microphone(),
+            const _Speech(),
+            if (desktop.prefs.flag('aiEnabled'))
+              const _Cleanup(key: ValueKey('cleanup')),
+          ],
+        ),
         if (blocked)
           PermissionSection(
             key: const ValueKey('permissions'),
@@ -72,23 +79,30 @@ class HomePage extends StatelessWidget {
           Column(
             key: const ValueKey('numbers'),
             children: [
-              LinkHeader(AppPage.usage, title: l('nav.usage')),
-              Figures(columns: 4, [
-                (
-                  'totalChars',
-                  NumberFormat.decimalPattern(desktop.locale)
-                      .format(characters),
-                ),
-                ('dictationTime', readableTime(desktop, seconds)),
-                ('savedTime', readableTime(desktop, typingSeconds(characters))),
-                ('avgSpeed', readableSpeed(desktop, characters, seconds)),
-              ]),
+              ListHeader(title: l('nav.usage')),
+              Figures(
+                columns: 4,
+                onTap: () => desktop.page.value = AppPage.usage,
+                [
+                  (
+                    'totalChars',
+                    NumberFormat.decimalPattern(desktop.locale)
+                        .format(characters),
+                  ),
+                  ('dictationTime', readableTime(desktop, seconds)),
+                  (
+                    'savedTime',
+                    readableTime(desktop, typingSeconds(characters)),
+                  ),
+                  ('avgSpeed', readableSpeed(desktop, characters, seconds)),
+                ],
+              ),
             ],
           ),
         if (recent.isNotEmpty)
           SettingSection(
             key: const ValueKey('recent'),
-            header: LinkHeader(AppPage.history, title: t('Recent', '最近')),
+            title: t('Recent', '最近'),
             rows: [
               for (final row in recent)
                 _RecentRow(key: ValueKey(row['id']), row: row),
@@ -106,7 +120,7 @@ class _Microphone extends StatelessWidget {
   Widget build(BuildContext context) => const MicrophoneRow(testable: false);
 }
 
-/// A choice that cannot work yet, and the page where that is solved.
+/// A choice that cannot work yet, and a button to where that is solved.
 class _Unready extends StatelessWidget {
   const _Unready(this.page, {required this.title, required this.problem});
 
@@ -121,8 +135,11 @@ class _Unready extends StatelessWidget {
       title: title,
       subtitle: problem,
       problem: true,
-      end: Glyphs.chevronForward,
-      onTap: () => desktop.page.value = page,
+      trailingInset: blankAfterText,
+      trailing: TextButton(
+        onPressed: () => desktop.page.value = page,
+        child: Text(desktop.t('Set up', '去设置')),
+      ),
     );
   }
 }
@@ -173,17 +190,15 @@ class _Speech extends StatelessWidget {
   }
 }
 
-/// How AI edits the next dictation, or that it does not.
+/// How AI edits the next dictation. The title bar has the switch for it.
 class _Cleanup extends StatelessWidget {
-  const _Cleanup();
+  const _Cleanup({super.key});
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t, :prefs, :styles, aiService: service) = desktop;
-    final on = prefs.flag('aiEnabled');
-    if (on &&
-        !desktop.speechCleansUp &&
+    if (!desktop.speechCleansUp &&
         (service == null || desktop.missing(service).isNotEmpty)) {
       return _Unready(
         AppPage.ai,
@@ -196,19 +211,9 @@ class _Cleanup extends StatelessWidget {
     final style = prefs.text('activePresetId');
     return OptionsRow(
       title: l('titleBar.aiCleanup'),
-      options: [
-        ('', t('Off', '关闭')),
-        for (final style in styles) (style.id, style.name),
-      ],
-      value: !on
-          ? ''
-          : styles.any((each) => each.id == style)
-          ? style
-          : defaultStyle,
-      onChanged: (style) => desktop.save({
-        'aiEnabled': style.isNotEmpty,
-        if (style.isNotEmpty) 'activePresetId': style,
-      }),
+      options: [for (final style in styles) (style.id, style.name)],
+      value: styles.any((each) => each.id == style) ? style : defaultStyle,
+      onChanged: (style) => desktop.save({'activePresetId': style}),
     );
   }
 }

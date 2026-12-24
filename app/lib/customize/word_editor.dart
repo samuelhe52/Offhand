@@ -8,6 +8,7 @@ import '../fields.dart';
 import '../files.dart';
 import '../rows.dart';
 import 'words.dart';
+import '../shell/panel.dart';
 
 /// The words of one group. Each change is saved at once.
 class WordEditor extends StatefulWidget {
@@ -117,7 +118,7 @@ class _WordEditorState extends State<WordEditor> with SavesAndCloses {
           if (word.toLowerCase().contains(query)) word,
       ];
       final long = query.isEmpty && found.length > _few;
-      return EditorCard(
+      return EditorPanel(
         title: group.name,
         busy: busy,
         dirty: _new.text.trim().isNotEmpty,
@@ -251,9 +252,8 @@ class _NewGroupState extends State<NewGroup> with SavesAndCloses {
       final create = _name.text.trim().isEmpty || problem.isNotEmpty
           ? null
           : () => _create(desktop);
-      return EditorCard(
+      return EditorPanel(
         title: desktop.t('New group', '新建分组'),
-        width: 480,
         busy: busy,
         dirty: _name.text.isNotEmpty || _words.text.isNotEmpty,
         save: l('common.save'),
@@ -300,7 +300,7 @@ Future<void> importWords(BuildContext context) async {
         .last
         .replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '');
     if (context.mounted) {
-      await showCard<void>(context, TransferEditor(name: name, words: words));
+      await showPanel<void>(context, TransferEditor(name: name, words: words));
     }
   } catch (failure) {
     desktop.error(failure);
@@ -386,9 +386,8 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
       final action = imported == null
           ? t('Export words', '导出词语')
           : t('Import words', '导入词语');
-      return EditorCard(
+      return EditorPanel(
         title: action,
-        width: 480,
         busy: busy,
         save: action,
         onSave: !ready

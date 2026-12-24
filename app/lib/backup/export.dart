@@ -6,13 +6,13 @@ import '../customize/words.dart';
 import '../desktop.dart';
 import '../rows.dart';
 import '../editor.dart';
-import '../fields.dart';
 import 'rows.dart';
+import '../shell/panel.dart';
 
 /// Asks what the settings file should hold. Answers the `selection` of
 /// `backup_export`, or null.
 Future<Json?> chooseExport(BuildContext context) =>
-    showCard<Json>(context, ExportSheet(desktop: Desktop.of(context)));
+    showPanel<Json>(context, ExportSheet(desktop: Desktop.of(context)));
 
 class ExportSheet extends StatefulWidget {
   const ExportSheet({super.key, required this.desktop});
@@ -59,7 +59,7 @@ class _ExportSheetState extends State<ExportSheet> {
     final Desktop(:l) = desktop;
     final count =
         _chosenGroups.length + _chosenPresets.length + (_replacements ? 1 : 0);
-    return EditorCard(
+    return EditorPanel(
       title: l('configTransfer.exportTitle'),
       save: l('configTransfer.export'),
       onSave: _all || count > 0

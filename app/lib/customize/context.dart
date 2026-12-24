@@ -6,7 +6,7 @@ import '../desktop.dart';
 import '../engines/service_row.dart';
 import '../rows.dart';
 import '../shell/page.dart';
-import 'prompt_row.dart';
+import 'prompt_field.dart';
 import 'prompts.dart';
 
 /// Lets AI read the text around the cursor and change selected text.
@@ -24,24 +24,25 @@ class SelectionPage extends StatelessWidget {
         SettingSection(
           footer: c('footer'),
           rows: [
-            PrefToggle('contextAwareWritingEnabled', title: c('title')),
+            NeedsCleanup('contextAwareWritingEnabled', title: c('title')),
             if (prefs.flag('contextAwareWritingEnabled')) ...[
               ServiceRow(
                 key: const ValueKey('service'),
                 'contextSelectionAiProfileId',
                 title: c('model'),
               ),
-              PromptRow(
-                key: const ValueKey('prompt'),
-                name: 'contextSelectionEditPrompt',
-                title: c('promptTitle'),
-                ours:
-                    (library['selection']! as Json)[promptLanguage(prefs)]!
-                        as String,
-              ),
             ],
           ],
         ),
+        if (prefs.flag('contextAwareWritingEnabled'))
+          PromptField(
+            key: const ValueKey('prompt'),
+            name: 'contextSelectionEditPrompt',
+            title: c('promptTitle'),
+            ours:
+                (library['selection']! as Json)[promptLanguage(prefs)]!
+                    as String,
+          ),
       ],
     );
   }

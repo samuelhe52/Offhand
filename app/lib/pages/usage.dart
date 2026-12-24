@@ -98,21 +98,16 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
     final format = NumberFormat.decimalPattern(locale);
     return AppPageView(
       AppPage.usage,
-      actions: [
-        SizedBox(
-          width: 340,
-          child: SegmentedControl(
-            segments: [
-              for (final range in _ranges.keys) (range, l('range.$range')),
-            ],
-            value: _range,
-            onChanged: _choose,
-          ),
-        ),
-        const SizedBox(width: 10),
-      ],
       sections: [
-        Figures(columns: 3, [
+        SegmentedControl(
+          segments: [
+            for (final range in _ranges.keys) (range, l('range.$range')),
+          ],
+          value: _range,
+          onChanged: _choose,
+        ),
+        const SizedBox(key: ValueKey('gap'), height: 16),
+        Figures(key: const ValueKey('figures'), columns: 3, [
           ('totalChars', format.format(characters)),
           ('dictationTime', readableTime(desktop, seconds)),
           ('savedTime', readableTime(desktop, typingSeconds(characters))),
@@ -175,7 +170,7 @@ class _Share extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       SizedBox(
-        width: 200,
+        width: 100,
         child: TweenAnimationBuilder(
           tween: Tween(begin: 0.0, end: times / math.max(of, 1)),
           duration: context.motionDuration(const Duration(milliseconds: 420)),

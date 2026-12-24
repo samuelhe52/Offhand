@@ -285,7 +285,8 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
     final l = desktop.l;
     return [
       SizedBox(
-        width: 280,
+        // A small window needs the room for the title and the buttons.
+        width: (MediaQuery.widthOf(context) / 4).clamp(140, 280),
         child: SearchField(
           controller: _search,
           fill: context.raisedSurfaceLevel.colorOf(context.colorScheme),

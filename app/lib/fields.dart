@@ -69,19 +69,8 @@ class _SavedFieldState extends State<SavedField> {
   );
 }
 
-/// Opens [card] over the whole window, and not only over the page. A click
-/// beside it closes it, unless it [stays].
-Future<T?> showCard<T>(
-  BuildContext context,
-  Widget card, {
-  bool stays = false,
-}) => showFloatingDialog<T>(
-  context: Navigator.of(context, rootNavigator: true).context,
-  dismissible: !stays,
-  child: card,
-);
-
-/// Asks before something that cannot be undone. True when the person agrees.
+/// Asks before something that cannot be undone, over the whole window. True
+/// when the person agrees.
 Future<bool> confirm(
   BuildContext context, {
   required String title,
@@ -90,9 +79,9 @@ Future<bool> confirm(
   bool destructive = true,
 }) async {
   final cancel = Desktop.of(context).l('common.cancel');
-  final agreed = await showCard<bool>(
-    context,
-    Builder(
+  final agreed = await showFloatingDialog<bool>(
+    context: Navigator.of(context, rootNavigator: true).context,
+    child: Builder(
       builder: (context) => AlertDialog(
         title: title,
         destructive: destructive,

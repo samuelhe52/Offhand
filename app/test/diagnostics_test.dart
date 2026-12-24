@@ -99,7 +99,7 @@ Future<void> _choose(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await tester.pump();
-    if (!tester.widget<EditorCard>(find.byType(EditorCard)).busy) break;
+    if (!tester.widget<EditorPanel>(find.byType(EditorPanel)).busy) break;
   }
   await settle(tester);
 }
@@ -131,15 +131,16 @@ void main() {
       (File('${folder.path}/$name')..writeAsBytesSync(bytes)).path;
 
   for (final chinese in [false, true]) {
-    for (final (theme, size) in [
-      ('light', const Size(1120, 768)),
-      ('dark', const Size(800, 600)),
+    for (final (theme, size, scale) in [
+      ('light', const Size(1120, 768), 1.0),
+      // The least room there can be.
+      ('dark', const Size(800, 600), 1.4),
     ]) {
       final name = '${chinese ? 'zh' : 'en'}-$theme';
       testApp('everything fits: $name', (tester) async {
         final core = _core(
           chinese: chinese,
-          prefs: {..._cloud, 'theme': theme},
+          prefs: {..._cloud, 'theme': theme, 'interfaceScale': scale},
         );
         final desktop = await openApp(tester, core, size: size);
         final l = desktop.l;

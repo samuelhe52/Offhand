@@ -72,36 +72,34 @@ class _ServiceSectionState extends State<ServiceSection> {
     });
   }
 
-  /// Saves the services, and tests those that a change could have broken.
-  Future<bool> _submit(List<Json> rows) async {
-    final first = rows.first;
+  /// Saves the service, and tests it if the change could have broken it.
+  Future<bool> _submit(Json service) async {
+    final id = service['id'];
     var changed = true;
     final saved = await _desktop.edit((_) {
       final services = [..._desktop.services(_kind)];
-      final index = services.indexWhere((row) => row['id'] == first['id']);
-      final before = index < 0 ? null : services[index];
-      if (before == null) {
-        services.addAll(rows);
+      final index = services.indexWhere((row) => row['id'] == id);
+      if (index < 0) {
+        services.add(service);
       } else {
-        services.replaceRange(index, index + 1, rows);
-        changed = {...before.keys, ...first.keys}
+        final before = services[index];
+        services[index] = service;
+        changed = {...before.keys, ...service.keys}
             .where((name) => name != 'name')
-            .any((name) => (before[name] ?? '') != (first[name] ?? ''));
+            .any((name) => (before[name] ?? '') != (service[name] ?? ''));
       }
       return {
         _kind.list: services,
-        if (before == null) _kind.active: first['id'],
-        if (before != null && changed) 'serviceChecks': _without(first['id']),
+        if (index < 0) _kind.active: id,
+        if (index >= 0 && changed) 'serviceChecks': _without(id),
       };
     });
-    if (!saved || !mounted) return saved;
-    final ids = {for (final row in changed ? rows : rows.skip(1)) row['id']};
-    _test([
-      for (final row in _desktop.services(_kind))
-        if (ids.contains(row['id'])) row,
-    ]);
-    return true;
+    if (saved && changed && mounted) _test([?_saved(id)]);
+    return saved;
   }
+
+  Json? _saved(Object? id) =>
+      _desktop.services(_kind).where((row) => row['id'] == id).firstOrNull;
 
   /// Tests the services at the same time. The outcome is saved even if the
   /// person has left the page.
@@ -130,7 +128,10 @@ class _ServiceSectionState extends State<ServiceSection> {
       },
     );
     _testing.remove(service['id']);
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    final now = _saved(service['id']);
+    if (now != null && !desktop.unchanged(_kind, service)) _test([now]);
   }
 
   Future<Json> _check(Desktop desktop, Json service) async {

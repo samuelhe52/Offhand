@@ -59,8 +59,24 @@ Failed runs on the tuning texts, old wording against new:
 - **Final check.** All eight prompts ran twice through OpenRouter on 53 cases and 18 dictations, because the mixed-language example changed in every one. Nothing held out failed. The only failure was Clean in Chinese, once in two runs, on the known correction case.
 - **Incomplete on DeepSeek.** The account ran out of credit during the test of the final English wording. The held-out texts and the other three styles' new example were not run there.
 
+## The coding style keeps the speaker's wording
+
+The maintainer found that the coding style sometimes changed what they meant. In their own saved dictations it had replaced 2.7 of 100 words and dropped 3.0, and in 6 of 52 texts a hedge or a negation had changed. The prompt itself asked for that: it told the model to write limits and conditions out as separate points, to be exact about details, and what to do with unclear words.
+
+Those lines are gone, and the first line asks for the speaker's own words, order and tone. A list is written only if the speaker dictated one. Rules against each fault were the alternative, but a longer prompt gives the model more to act on.
+
+Eight invented cases (`mean-1` to `mean-8`) check that hedges, doubts and unclear words survive. Failed texts, English prompt, through OpenRouter, two runs each on 2026-12-24:
+
+| | Tuning | Held out | What failed |
+| --- | ---: | ---: | --- |
+| Before | 2 of 44 | 0 of 20 | "I kind of want… don't really know" became certain; unclear words were guessed |
+| After | 2 of 44 | 0 of 20 | One correction kept once; a dollar sign added once |
+
+The new prompt has other failures, not fewer. What it no longer does is change the meaning.
+
 ## Open issues
 
 - The new prompts were not run on Qwen, and only partly on DeepSeek.
 - The written case `code-1` says little, because the coding prompts use `useState` as an example.
+- The Chinese coding prompt was changed in the same way, but not tested.
 - Nobody has run this on Windows.

@@ -8,6 +8,7 @@ import '../fields.dart';
 import '../glyphs.dart';
 import '../rows.dart';
 import '../editor.dart';
+import '../shell/panel.dart';
 
 /// Runs work during which nothing else about the speech engine may change.
 typedef Hold = Future<void> Function(Future<void> Function() work);
@@ -238,9 +239,10 @@ class _LocalModelsState extends State<LocalModels> {
             ? 0
             : progress != null
             ? blankAfterButton(context, AppGlyphs.pause)
-            : installed || partial > 0
-            ? blankAfterButton(context, AppGlyphs.delete)
-            : 0,
+            : blankAfterButton(
+                context,
+                installed ? AppGlyphs.delete : AppGlyphs.download,
+              ),
         trailing: Row(
           // New buttons when they turn off, because prism_ui 0.2.0 fails when
           // a press disables its own button.
@@ -267,23 +269,31 @@ class _LocalModelsState extends State<LocalModels> {
                 child: ActivityIndicator(size: 20),
               )
             else ...[
-              _Rating(model),
-              if (!installed)
-                Tooltip(
-                  message: modelSize(model['bytes']),
-                  child: FilledButton(
-                    onPressed: idle ? null : () => _download(model, _source),
-                    child: Text(
-                      partial > 0 ? t('Resume', '继续') : l('local.download'),
-                    ),
-                  ),
+              // Before the rating, so that the ratings line up.
+              if (!installed && partial > 0)
+                IconButton(
+                  tooltip: l('common.delete'),
+                  onPressed: idle ? null : () => _delete(model),
+                  icon: const GlyphIcon(AppGlyphs.delete),
                 ),
-              if (installed || partial > 0)
+              _Rating(model),
+              if (installed)
                 IconButton(
                   tooltip:
                       '${l('common.delete')} (${modelSize(model['bytes'])})',
                   onPressed: idle ? null : () => _delete(model),
                   icon: const GlyphIcon(AppGlyphs.delete),
+                )
+              else
+                IconButton(
+                  tooltip:
+                      '${partial > 0 ? t('Resume', '继续') : l('local.download')}'
+                      ' (${modelSize(model['bytes'])})',
+                  onPressed: idle ? null : () => _download(model, _source),
+                  icon: GlyphIcon(
+                    AppGlyphs.download,
+                    color: idle ? null : context.colorScheme.primary,
+                  ),
                 ),
             ],
           ],
@@ -362,7 +372,8 @@ class _Meter extends StatelessWidget {
       Text(label),
       // Gray, so that it does not look like the progress of a download.
       SizedBox(
-        width: 48,
+        // A row gives half of its width to what is at its end.
+        width: MediaQuery.widthOf(context) < 640 ? 20 : 48,
         height: 4,
         child: DecoratedBox(
           decoration: ShapeDecoration(
@@ -388,7 +399,7 @@ class _Meter extends StatelessWidget {
 /// Shows where to get the files of the models without the app's help, and
 /// looks for them afterwards.
 Future<void> showDownloadGuide(BuildContext context, Desktop desktop) async {
-  await showCard<void>(context, const _DownloadGuide());
+  await showPanel<void>(context, const _DownloadGuide());
   await desktop.weights().catchError(desktop.error);
 }
 
@@ -399,7 +410,7 @@ class _DownloadGuide extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l) = desktop;
-    return EditorCard(
+    return EditorPanel(
       title: l('local.manualGuide'),
       description: l('local.offlineGuide'),
       side: TextButton(

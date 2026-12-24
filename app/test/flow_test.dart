@@ -1,0 +1,336 @@
+import 'dart:async';
+
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/app_page.dart';
+import 'package:offhand/core.dart';
+import 'package:offhand/editor.dart';
+import 'package:offhand/scale.dart';
+import 'package:offhand/shell/page.dart';
+import 'package:offhand/shell/panel.dart';
+import 'package:offhand/shell/sidebar.dart';
+import 'package:offhand/shortcut_row.dart';
+import 'package:prism_ui/prism_ui.dart';
+
+import 'app.dart';
+import 'fake_core.dart';
+
+const _beside = Offset(400, 400);
+
+final _question = find.text('Discard your changes?');
+
+/// The words in sight.
+Set<String?> _texts() => {
+  for (final text in find.byType(Text).hitTestable().evaluate())
+    (text.widget as Text).data,
+};
+
+void main() {
+  group('panels', () {
+    testApp('close by Escape, their button or a click beside them', (
+      tester,
+    ) async {
+      final desktop = await openApp(tester, filled());
+      for (final close in <Future<void> Function()>[
+        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        () => tester.tapAt(_beside),
+        () => closePanel(tester),
+      ]) {
+        await openPage(tester, AppPage.appearance);
+        expect(find.byType(Panel), findsOneWidget);
+        await close();
+        await settle(tester);
+        expect(find.byType(Panel), findsNothing);
+        expect(desktop.page.value, AppPage.general);
+      }
+    });
+
+    testApp('the sidebar stays in use beside a panel', (tester) async {
+      final desktop = await openApp(tester, filled());
+      await openPage(tester, AppPage.backup);
+      Finder place(AppPage page) => placeButton(desktop, page);
+      await tap(tester, place(AppPage.words));
+      expect(desktop.page.value, AppPage.words);
+      expect(find.byType(Panel), findsNothing);
+      // The place it belongs to is as it was left, and a second click
+      // closes what is open there.
+      await tap(tester, place(AppPage.general));
+      expect(desktop.page.value, AppPage.backup);
+      expect(find.byType(Panel), findsOneWidget);
+      await tap(tester, place(AppPage.general));
+      expect(desktop.page.value, AppPage.general);
+      expect(find.byType(Panel), findsNothing);
+    });
+
+    testApp('a page chosen in the menu never drops what was typed', (
+      tester,
+    ) async {
+      final desktop = await openApp(tester, filled());
+      await openPage(tester, AppPage.ai);
+      await tap(tester, await reach(tester, find.byTooltip('New style')));
+      await tester.enterText(
+        inPanel(find.byType(TextField)).last,
+        'A long prompt',
+      );
+      await tester.pump();
+      await fromWindow(tester, 'page', 'about');
+      await settle(tester);
+      expect(desktop.page.value, AppPage.about);
+      await tap(tester, placeButton(desktop, AppPage.ai));
+      expect(find.text('A long prompt'), findsOneWidget);
+      expect(_question, findsNothing);
+    });
+
+    testApp('a menu inside a panel takes the first Escape', (tester) async {
+      await openApp(tester, filled());
+      await openPage(tester, AppPage.appearance);
+      await openPage(tester, AppPage.translate);
+      await tap(tester, inPanel(find.text('English')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(Panel), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(Panel), findsNothing);
+    });
+  });
+
+  group('sidebar', () {
+    testApp('folds into icons and stays that way', (tester) async {
+      final core = filled();
+      final desktop = await openApp(tester, core);
+      double width() => tester.getSize(find.byType(Sidebar)).width;
+      final wide = width();
+      final button = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            '${widget.properties.label}'.endsWith(' the sidebar'),
+      );
+      await tester.tap(button);
+      await tester.pump();
+      final seen = <double>{};
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        seen.add(width());
+      }
+      expect(seen.length, greaterThan(6));
+      expect(width(), lessThan(wide / 2));
+      expect(core.argsOf('configure').single['patch'], {
+        'sidebarCollapsed': true,
+      });
+      // The icons still have names, and lead where the names did.
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Tooltip &&
+              widget.message == desktop.l(AppPage.words.title),
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, placeButton(desktop, AppPage.words));
+      expect(desktop.page.value, AppPage.words);
+      await tester.tap(button);
+      await settle(tester);
+      expect(width(), wide);
+      expect(desktop.prefs.flag('sidebarCollapsed'), isFalse);
+    });
+  });
+
+  testApp('AI cleanup can be switched in every place', (tester) async {
+    final core = filled(prefs: {'aiEnabled': true});
+    await openApp(tester, core);
+    for (final place in AppPage.places) {
+      await openPage(tester, place);
+      core.calls.clear();
+      await tap(tester, find.byType(CleanupSwitch).hitTestable());
+      expect(
+        [for (final call in core.calls) '${call.name} ${call.args}'].join(),
+        contains('toggle-default-ai'),
+        reason: place.name,
+      );
+    }
+  });
+
+  testApp('the size changes when the slider is let go', (tester) async {
+    final core = filled();
+    final desktop = await openApp(tester, core);
+    await openPage(tester, AppPage.appearance);
+    final slider = await reach(tester, find.byType(Slider));
+    final before = tester.getRect(slider);
+    final press = await tester.startGesture(before.center);
+    await press.moveTo(before.centerRight - const Offset(2, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('140%'), findsWidgets);
+    // Not yet, or the slider would leave the pointer.
+    expect(tester.getRect(slider), before);
+    expect(core.argsOf('configure'), isEmpty);
+    await press.up();
+    await settle(tester);
+    expect(core.argsOf('configure').single['patch'], {'interfaceScale': 1.4});
+    expect(interfaceScale, 1.4);
+    expect(
+      MediaQuery.sizeOf(tester.element(find.byType(Sidebar))).width,
+      closeTo(1120 / 1.4, .01),
+    );
+    await tap(tester, find.byTooltip('Back to 100%'));
+    expect(desktop.prefs['interfaceScale'], 1);
+    expect(find.byTooltip('Back to 100%'), findsNothing);
+  });
+
+  // What a review found.
+
+  testApp('Vocabulary can be searched until the field is empty', (
+    tester,
+  ) async {
+    final core = FakeCore(
+      prefs: {
+        'customHotwordThemes': [
+          for (final name in ['Work', 'Chem', 'Friends', 'Law', 'Music'])
+            {
+              'id': name,
+              'name': name,
+              'words': ['$name-word'],
+            },
+        ],
+      },
+    );
+    await openApp(tester, core);
+    await openPage(tester, AppPage.words);
+    await tester.enterText(find.byType(SearchField), 'Chem');
+    await settle(tester);
+    await tap(tester, find.text('Chem').hitTestable().last);
+    await tap(tester, inPanel(find.text('Delete')));
+    await tap(tester, find.text('Delete').hitTestable().last);
+    // Fewer groups than need a search, but the word in it still filters.
+    await tester.enterText(find.byType(SearchField), '');
+    await settle(tester);
+    expect(_texts(), containsAll(['Work', 'Friends', 'Law', 'Music']));
+  });
+
+  testApp('a download that fails out of sight is told', (tester) async {
+    final core = filled(prefs: {'workMode': 'local'});
+    final done = Completer<Object?>();
+    core.replies['model'] = (_) => done.future;
+    final desktop = await openApp(tester, core);
+    await openPage(tester, AppPage.speech);
+    await tap(
+      tester,
+      find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is IconButton &&
+                '${widget.tooltip}'.startsWith('Download ('),
+          )
+          .hitTestable()
+          .first,
+    );
+    await tap(tester, find.text(desktop.l('mode.cloudApi')));
+    done.completeError(const CoreError('The connection was lost.'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('connection was lost'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testApp('an export goes on without its page and says how it went', (
+    tester,
+  ) async {
+    final core = filled();
+    final done = Completer<Object?>();
+    core.replies['backup_export'] = (_) => done.future;
+    final desktop = await openApp(tester, core);
+    answer(tester, 'offhand/files', (_) => '/tmp/offhand-backup.zip');
+    await openPage(tester, AppPage.backup);
+    await tap(tester, find.text(desktop.l('backup.export')).last);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await closePanel(tester);
+    await openPage(tester, AppPage.backup);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.tap(
+      find.text(desktop.l('backup.export')).last,
+      warnIfMissed: false,
+    );
+    await settle(tester);
+    expect(core.argsOf('backup_export'), hasLength(1));
+    await closePanel(tester);
+    done.completeError(const CoreError('The disk is full.'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('disk is full'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testApp('a shortcut can be changed and cleared by a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final core = filled(prefs: {'shortcutToggleAi': 'F9'});
+    final desktop = await openApp(tester, core);
+    await openPage(tester, AppPage.general);
+    final title = desktop.l('settings.shortcuts.toggleAi');
+    await reach(tester, find.text(title));
+    final row = find.widgetWithText(ShortcutRow, title);
+    SemanticsNode node(Pattern label) => tester.getSemantics(
+      find.descendant(of: row, matching: find.bySemanticsLabel(label)).last,
+    );
+    final keys = node(RegExp('F9'));
+    expect(keys.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    keys.owner!.performAction(keys.id, SemanticsAction.tap);
+    await settle(tester);
+    expect(core.argsOf('shortcut_edit'), isNotEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final clear = node(RegExp('Clear'));
+    clear.owner!.performAction(clear.id, SemanticsAction.tap);
+    await settle(tester);
+    expect(desktop.prefs.text('shortcutToggleAi'), '');
+    handle.dispose();
+  });
+
+  testApp('what waits for a dictation says so only that long', (tester) async {
+    final core = filled();
+    final desktop = await openApp(tester, core);
+    const waits = 'Finish the dictation first.';
+    await openPage(tester, AppPage.general);
+    core.send('session', {'busy': true});
+    await settle(tester);
+    final row = find.text(desktop.l('settings.shortcuts.toggleAi'));
+    await tap(tester, await reach(tester, row));
+    expect(find.text(waits), findsOneWidget);
+    core.send('session', {'busy': false});
+    await settle(tester);
+    expect(find.text(waits), findsNothing);
+
+    await openPage(tester, AppPage.speech);
+    core.send('session', {'busy': true});
+    await settle(tester);
+    expect(find.text(waits), findsOneWidget);
+    await tester.tap(
+      find.text(desktop.l('mode.localMac')).last,
+      warnIfMissed: false,
+    );
+    await settle(tester);
+    expect(desktop.prefs.text('workMode'), 'cloud_api');
+  });
+
+  testApp('a report says what it still needs', (tester) async {
+    final desktop = await openApp(tester, filled());
+    await openPage(tester, AppPage.diagnostics);
+    await tap(
+      tester,
+      await reach(
+        tester,
+        find.text('${desktop.l('diagnosticsReport.title')}…'),
+      ),
+    );
+    expect(find.text('Choose what went wrong.'), findsOneWidget);
+    await tap(tester, find.text(desktop.l('diagnosticsReport.issue.other')));
+    expect(find.text('Describe what happened.'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_question, findsOneWidget);
+    expect(find.byType(EditorPanel), findsOneWidget);
+  });
+}

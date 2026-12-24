@@ -43,6 +43,10 @@ class Desktop extends ChangeNotifier {
   /// The model being downloaded: `id`, `bytes` and `total`.
   final download = ValueNotifier<Json?>(null);
 
+  /// The backup file being written: its `kind`, and how far it is. It goes on
+  /// when the person closes the page.
+  final export = ValueNotifier<({String kind, Json? progress})?>(null);
+
   /// The page on screen.
   final page = ValueNotifier(AppPage.home);
 
@@ -219,10 +223,11 @@ class Desktop extends ChangeNotifier {
   }
 
   /// The window is in front again. Permissions and the login item may have
-  /// changed in System Settings.
+  /// changed in System Settings, and a microphone may have been plugged in.
   Future<void> returned() => Future.wait([
     refreshHealth().catchError(error),
     readPrefs().catchError(error),
+    devices().catchError(error),
   ]);
 
   Future<void> refreshHistory() async {
@@ -257,7 +262,9 @@ class Desktop extends ChangeNotifier {
     } catch (failure) {
       if ('$failure' != 'download_paused') {
         problem = '$failure';
-        if (!loading || page.value != AppPage.speech) error(failure);
+        final inRow =
+            page.value == AppPage.speech && prefs.text('workMode') == 'local';
+        if (!loading || !inRow) error(failure);
       }
     } finally {
       if (loading) download.value = null;
@@ -325,6 +332,7 @@ class Desktop extends ChangeNotifier {
     unawaited(_events.cancel());
     unawaited(_notices.close());
     download.dispose();
+    export.dispose();
     page.dispose();
     super.dispose();
   }

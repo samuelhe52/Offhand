@@ -14,6 +14,7 @@ import '../shell/page.dart';
 import 'lists.dart';
 import 'prompts.dart';
 import 'sortable.dart';
+import '../shell/panel.dart';
 
 List<String> _names(Json rule, String kind) =>
     ((rule['matcher'] as Json?)?[kind] as List?)?.cast<String>() ?? const [];
@@ -36,7 +37,7 @@ class RulesPage extends StatelessWidget {
             IconButtonData(
               glyph: AppGlyphs.add,
               tooltip: l('appPrompt.newRule'),
-              onPressed: () => showCard<void>(context, const RuleEditor()),
+              onPressed: () => showPanel<void>(context, const RuleEditor()),
             ),
           ],
           ids: rules.keys.toList(),
@@ -54,7 +55,7 @@ class RulesPage extends StatelessWidget {
                 semanticLabel: ruleName(rule),
                 onChanged: (on) => desktop.enableRule(id, on),
               ),
-              onTap: () => showCard<void>(context, RuleEditor(rule: rule)),
+              onTap: () => showPanel<void>(context, RuleEditor(rule: rule)),
             );
           },
           onSort: desktop.sortRules,
@@ -222,7 +223,7 @@ class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
           'automationIds',
         ].any((kind) => _names(rule, kind).isNotEmpty);
     final valid = _name.text.trim().isNotEmpty && (apps.isNotEmpty || byWindow);
-    return EditorCard(
+    return EditorPanel(
       title: rule == null ? l('appPrompt.newRule') : desktop.ruleName(rule),
       busy: busy,
       dirty:

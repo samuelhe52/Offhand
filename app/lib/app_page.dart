@@ -2,9 +2,9 @@ import 'package:prism_ui/icons/icons.dart';
 
 import 'glyphs.dart';
 
-/// Everything that can fill the window. A page without a [parent] is a place
-/// in the sidebar, in this order. Any other opens inside its parent's place,
-/// with a way back. The menus ask for a page by its name.
+/// Everything the menus can ask for by its name. A page without a [parent] is
+/// a place in the sidebar, in this order. Any other opens as a panel over its
+/// parent.
 enum AppPage {
   home('nav.home', AppGlyphs.dashboard),
   history('nav.history', AppGlyphs.clock),

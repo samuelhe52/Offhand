@@ -6,7 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../app_page.dart';
 import '../core.dart';
-import '../customize/prompt_row.dart';
+import '../customize/prompt_field.dart';
 import '../customize/prompts.dart';
 import '../desktop.dart';
 import '../forms.dart';
@@ -60,20 +60,20 @@ class VoiceActionPage extends StatelessWidget {
               title: l('voiceActions.model.label'),
               usual: ask ? l('voiceActions.model.askAuto') : null,
             ),
-            PromptRow(
-              name: '$action.prompt',
-              title: l('voiceActions.prompt.label'),
-              ours:
-                  (library[action]! as Json)[promptLanguage(prefs)]! as String,
-              note: ask
-                  ? null
-                  : l('voiceActions.translate.promptHint', {
-                      'placeholder': '{{language}}',
-                    }),
-            ),
           ],
         ),
         if (ask) const _WebSearch(key: ValueKey('search')),
+        PromptField(
+          key: const ValueKey('prompt'),
+          name: '$action.prompt',
+          title: l('voiceActions.prompt.label'),
+          ours: (library[action]! as Json)[promptLanguage(prefs)]! as String,
+          note: ask
+              ? null
+              : l('voiceActions.translate.promptHint', {
+                  'placeholder': '{{language}}',
+                }),
+        ),
       ],
     );
   }

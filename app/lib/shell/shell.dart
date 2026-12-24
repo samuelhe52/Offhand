@@ -26,6 +26,7 @@ import '../pages/words.dart';
 import '../scale.dart';
 import '../welcome.dart';
 import '../window.dart';
+import 'panel.dart';
 import 'sidebar.dart';
 
 Widget _contents(AppPage page) => switch (page) {
@@ -61,11 +62,15 @@ class _ShellState extends State<Shell> {
   late Desktop _desktop;
   ThemeMode? _mode;
   bool _inField = false;
+  final _window = GlobalKey<_WindowState>();
 
   @override
   void initState() {
     super.initState();
-    _menus = AppWindow.pages.listen((page) => _desktop.page.value = page);
+    _menus = AppWindow.pages.listen((page) {
+      final window = _window.currentState;
+      window == null ? _desktop.page.value = page : window.open(page);
+    });
     unawaited(AppWindow.connect());
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_desktop.returned()),
@@ -106,6 +111,13 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final surface = SurfaceLevel.page.colorOf(context.colorScheme);
+    if (!desktop.ready || !desktop.prefs.flag('onboardingComplete')) {
+      // Neither puts anything into the title bar.
+      final width = MediaQuery.sizeOf(context).width;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => AppWindow.setFreeSpace([0, width]),
+      );
+    }
     if (!desktop.ready) {
       return ColoredBox(
         color: surface,
@@ -115,7 +127,7 @@ class _ShellState extends State<Shell> {
     if (!desktop.prefs.flag('onboardingComplete')) {
       return ColoredBox(color: surface, child: const Welcome());
     }
-    return const _Window();
+    return _Window(key: _window);
   }
 }
 
@@ -142,7 +154,7 @@ class _Problem extends StatelessWidget {
 }
 
 class _Window extends StatefulWidget {
-  const _Window();
+  const _Window({super.key});
 
   @override
   State<_Window> createState() => _WindowState();
@@ -178,11 +190,46 @@ class _WindowState extends State<_Window> {
     }
   }
 
-  void _choose(Desktop desktop, AppPage place) => desktop.page.value =
-      // The place that is already in front goes back to its first page.
-      desktop.page.value.place == place ? place : _open[place] ?? place;
+  /// Another place comes back as it was left. The one that is already in front
+  /// closes its panels.
+  void _choose(AppPage place) {
+    if (_page!.value.place == place) {
+      _close(place);
+    } else {
+      _page!.value = _open[place] ?? place;
+    }
+  }
+
+  /// Shows [page], unless a panel in its place holds text that is not saved.
+  /// The person then sees that one, and is asked about it.
+  Future<void> open(AppPage page) async {
+    final place = page.place;
+    if (_open[place] != page && !await _close(place)) {
+      _page!.value = _open[place] ?? place;
+      return;
+    }
+    _page!.value = page;
+  }
+
+  /// Closes the panels of [place], and says whether all of them did.
+  Future<bool> _close(AppPage place) async {
+    final navigator = _navigators[place]!.currentState;
+    while (navigator != null && navigator.canPop()) {
+      late Route<dynamic> top;
+      navigator.popUntil((route) {
+        top = route;
+        return true;
+      });
+      await navigator.maybePop();
+      if (top.isCurrent) return false;
+    }
+    return true;
+  }
 
   void _back(AppPage place) => _navigators[place]!.currentState?.maybePop();
+
+  /// What a page needs beside the open sidebar.
+  static const _leastPage = 480.0;
 
   @override
   Widget build(BuildContext context) {
@@ -194,6 +241,9 @@ class _WindowState extends State<_Window> {
       builder: (context, page, _) {
         final current = page.place;
         _open[current] = page;
+        final roomy =
+            MediaQuery.sizeOf(context).width >= Sidebar.width + _leastPage;
+        final collapsed = desktop.prefs.flag('sidebarCollapsed');
         return CallbackShortcuts(
           bindings: {
             SingleActivator(
@@ -202,6 +252,10 @@ class _WindowState extends State<_Window> {
               control: windows,
             ): () =>
                 _back(current),
+            // For a panel that does not have the keyboard.
+            const SingleActivator(LogicalKeyboardKey.escape): unlessComposing(
+              () => _back(current),
+            ),
           },
           child: Listener(
             onPointerDown: (event) {
@@ -221,8 +275,13 @@ class _WindowState extends State<_Window> {
                   child: Sidebar(
                     current: current,
                     // Below the buttons that macOS puts over it.
-                    top: windows ? 16 : 52 / interfaceScale,
-                    onSelected: (place) => _choose(desktop, place),
+                    top: windows ? 12 : 48 / interfaceScale,
+                    windowButtons: windows ? 0 : 78 / interfaceScale,
+                    collapsed: collapsed || !roomy,
+                    onToggle: roomy
+                        ? () => desktop.save({'sidebarCollapsed': !collapsed})
+                        : null,
+                    onSelected: _choose,
                   ),
                 ),
                 Expanded(
@@ -325,7 +384,7 @@ class _PlaceState extends State<_Place> with SingleTickerProviderStateMixin {
   );
 }
 
-/// The pages of one place, on top of each other.
+/// A place and the panel that is open over it.
 class _Pages extends StatelessWidget {
   const _Pages({
     required this.navigator,
@@ -360,12 +419,12 @@ class _Route extends Page<void> {
   final AppPage page;
 
   @override
-  Route<void> createRoute(BuildContext context) => context.disableAnimations
+  Route<void> createRoute(BuildContext context) => page.parent == null
       ? PageRouteBuilder(
           settings: this,
           transitionDuration: Duration.zero,
           reverseTransitionDuration: Duration.zero,
           pageBuilder: (_, _, _) => _contents(page),
         )
-      : CardPageRoute(settings: this, builder: (_) => _contents(page));
+      : PanelRoute(context, settings: this, builder: (_) => _contents(page));
 }

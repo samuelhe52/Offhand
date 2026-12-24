@@ -29,6 +29,7 @@ Future<void> main() async {
     return false;
   };
   await desktop.load();
+  followScale(desktop);
   runApp(OffhandApp(desktop: desktop));
 }
 
@@ -65,7 +66,8 @@ class OffhandApp extends StatelessWidget {
               data: media.copyWith(textScaler: ReadableText(media.textScaler)),
               child: ViewScope(
                 size: media.size,
-                isMobile: media.size.width < 600,
+                // A narrow window is still a window, not a phone.
+                isMobile: false,
                 child: Messages(child: child!),
               ),
             );

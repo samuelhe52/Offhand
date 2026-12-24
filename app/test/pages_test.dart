@@ -13,17 +13,24 @@ import 'fake_core.dart';
 void main() {
   // Text that does not fit fails a test by itself.
   for (final chinese in [false, true]) {
-    for (final (theme, size) in [
-      ('light', const Size(1120, 768)),
-      ('dark', const Size(800, 600)),
+    for (final (theme, size, scale) in [
+      ('light', const Size(1120, 768), 1.0),
+      ('dark', const Size(800, 600), 1.0),
+      ('light', const Size(800, 600), 1.4),
+      ('dark', const Size(1120, 768), 0.8),
     ]) {
-      final name = '${chinese ? 'zh' : 'en'}-$theme-${size.width.toInt()}';
+      final name =
+          '${chinese ? 'zh' : 'en'}-$theme-${size.width.toInt()}-$scale';
       testApp('every page fits: $name', (tester) async {
         await openApp(
           tester,
           filled(
             inChinese: chinese,
-            prefs: {'theme': theme, 'overlayWaveTheme': 'custom'},
+            prefs: {
+              'theme': theme,
+              'overlayWaveTheme': 'custom',
+              'interfaceScale': scale,
+            },
           ),
           size: size,
         );

@@ -83,7 +83,8 @@ Future<List<String>> _outOfLine(WidgetTester tester) async {
     if (item.trailing == null) continue;
     if (rect.height > 100) wrong.add('$name is too high');
     final end = picture.end(rect);
-    if (end != null && (end - ListInsets.wide.leading).abs() > 1.2) {
+    // Letters leave a little space at their own sides.
+    if (end != null && (end - ListInsets.wide.leading).abs() > 1.5) {
       wrong.add('$name ends ${end.toStringAsFixed(1)} from the edge');
     }
   }

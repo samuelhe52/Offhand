@@ -1,20 +1,16 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'desktop.dart';
-import 'fields.dart';
+import 'shell/panel.dart';
 
-/// A card over the window for changing or reading one thing. [children]
-/// scroll between its title and its buttons. While it is [dirty], closing it
-/// asks first, so that a long text is not lost.
-class EditorCard extends StatelessWidget {
-  const EditorCard({
+/// A panel for changing or reading one thing. [children] scroll between its
+/// title and its buttons.
+class EditorPanel extends StatelessWidget {
+  const EditorPanel({
     super.key,
     required this.title,
     this.description = '',
-    this.width = 600,
     this.dirty = false,
     this.busy = false,
     required this.children,
@@ -29,9 +25,8 @@ class EditorCard extends StatelessWidget {
 
   final String title;
 
-  /// One sentence about the whole card.
+  /// One sentence about the whole panel.
   final String description;
-  final double width;
   final bool dirty;
 
   /// While it works, it stays open and as it is.
@@ -54,15 +49,9 @@ class EditorCard extends StatelessWidget {
   /// because prism_ui 0.2.0 fails when a press disables its own button.
   final Object? phase;
 
-  /// The label of the button that saves the card.
+  /// The label of the button that saves it all.
   final String? save;
   final VoidCallback? onSave;
-
-  Future<void> _ask(BuildContext context) async {
-    if (await confirmDiscard(context) && context.mounted) {
-      Navigator.of(context).pop();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,117 +60,34 @@ class EditorCard extends StatelessWidget {
       if (save case final save?)
         FilledButton(onPressed: onSave, child: Text(save)),
     ];
-    return PopScope(
-      canPop: !dirty && !busy,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped && !busy) _ask(context);
-      },
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): _typed(
-            () => Navigator.of(context).maybePop(),
-          ),
-          if (onSave case final onSave?)
-            for (final meta in const [true, false])
-              SingleActivator(
-                LogicalKeyboardKey.enter,
-                meta: meta,
-                control: !meta,
-              ): _typed(
-                onSave,
-              ),
-        },
-        // Keeps the keys in the card, also when it has no field or none in use.
-        child: FocusScope(
-          autofocus: true,
-          child: ElevatedSurfaceTheme(
-            child: SurfaceScope(
-              level: SurfaceLevel.page,
-              child: Builder(
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Align(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: width),
-                      child: Surface(
-                        color: SurfaceLevel.page.colorOf(context.colorScheme),
-                        shape: AppShape.all(AppCorner.alert),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _head(context),
-                            Flexible(
-                              child: ExcludeFocus(
-                                excluding: busy,
-                                child: AbsorbPointer(
-                                  absorbing: busy,
-                                  child: _content(context),
-                                ),
-                              ),
-                            ),
-                            if (buttons.isNotEmpty ||
-                                side != null ||
-                                status.isNotEmpty)
-                              _foot(context, buttons),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+    return Panel(
+      title: title,
+      description: description,
+      dirty: dirty,
+      busy: busy,
+      onSave: onSave,
+      body: Column(
+        children: [
+          Expanded(
+            child: ExcludeFocus(
+              excluding: busy,
+              child: AbsorbPointer(
+                absorbing: busy,
+                // Below the panel, which says how much room its title needs.
+                child: Builder(builder: _content),
               ),
             ),
           ),
-        ),
+          if (buttons.isNotEmpty || side != null || status.isNotEmpty)
+            _foot(context, buttons),
+        ],
       ),
     );
   }
 
-  /// Leaves the keys to an input method while it is composing.
-  static VoidCallback _typed(VoidCallback action) => () {
-    final field = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorStateOfType<EditableTextState>();
-    final composing = field?.textEditingValue.composing;
-    if (composing == null || composing.isCollapsed) action();
-  };
-
-  Widget _head(BuildContext context) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(40, 18, 14, 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 2,
-            children: [
-              Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.headline.of(context),
-              ),
-              if (description.isNotEmpty)
-                Text(description, style: context.listCaptionStyle),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: Desktop.of(context).l('common.close'),
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const GlyphIcon(Glyphs.close),
-        ),
-      ],
-    ),
-  );
-
   Widget _content(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-    child: FilledInputTheme(
-      borderRadius: AppRadius.all(AppCorner.listGroup),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: SectionColumn(children: children),
-    ),
+    padding: EdgeInsets.fromLTRB(20, context.contentTopPadding, 20, 8),
+    child: CardFields(child: SectionColumn(children: children)),
   );
 
   Widget _foot(BuildContext context, List<Widget> buttons) => Padding(
@@ -218,6 +124,20 @@ class EditorCard extends StatelessWidget {
         ...buttons,
       ],
     ),
+  );
+}
+
+/// Fields that stand by themselves look like the cards that hold rows.
+class CardFields extends StatelessWidget {
+  const CardFields({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FilledInputTheme(
+    borderRadius: AppRadius.all(AppCorner.listGroup),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    child: child,
   );
 }
 

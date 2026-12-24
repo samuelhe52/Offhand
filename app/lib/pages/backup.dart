@@ -55,21 +55,19 @@ class _LocalBackup extends StatefulWidget {
 }
 
 class _LocalBackupState extends State<_LocalBackup> {
-  /// Such as `export-full`. Only one runs at a time.
+  /// Such as `import-full`. Only one runs at a time, and no import during an
+  /// export.
   String _task = '';
-  Json? _progress;
   String _problem = '';
 
   Future<void> _export(Desktop desktop, String kind) async {
-    if (_task.isNotEmpty) return;
+    if (_task.isNotEmpty || desktop.export.value != null) return;
     final Desktop(:core, :l) = desktop;
     final full = kind == 'full';
     final selection = full ? {'mode': 'full'} : await chooseExport(context);
-    if (selection == null || !mounted || _task.isNotEmpty) return;
-    setState(() {
-      _task = 'export-$kind';
-      _problem = '';
-    });
+    if (selection == null || !mounted || desktop.export.value != null) return;
+    setState(() => _problem = '');
+    desktop.export.value = (kind: kind, progress: null);
     StreamSubscription<Object?>? progress;
     try {
       final stamp = DateTime.now().toUtc().toIso8601String().substring(0, 19);
@@ -81,14 +79,14 @@ class _LocalBackupState extends State<_LocalBackup> {
             '${stamp.replaceAll(RegExp('[T:]'), '-')}.$extension',
         extensions: [extension],
       );
-      if (path == null || !mounted) return;
+      if (path == null) return;
       if (full) {
-        setState(() => _progress = {'phase': 'preparing', 'percent': 0});
+        void show(Json progress) =>
+            desktop.export.value = (kind: kind, progress: progress);
+        show({'phase': 'preparing', 'percent': 0});
         progress = core.events
             .where((event) => event.name == 'backup-export-progress')
-            .listen((event) {
-              if (mounted) setState(() => _progress = event.payload! as Json);
-            });
+            .listen((event) => show(event.payload! as Json));
       }
       await core.call('backup_export', {'path': path, 'selection': selection});
       desktop.saved(path);
@@ -96,16 +94,17 @@ class _LocalBackupState extends State<_LocalBackup> {
       _problem = l('backup.exportFailed', {
         'message': transferError(desktop, failure),
       });
+      // The person has closed the page in the meantime.
+      if (!mounted) desktop.error(_problem);
     } finally {
       unawaited(progress?.cancel());
-      _task = '';
-      _progress = null;
+      desktop.export.value = null;
       if (mounted) setState(() {});
     }
   }
 
   Future<void> _import(Desktop desktop, String kind) async {
-    if (_task.isNotEmpty) return;
+    if (_task.isNotEmpty || desktop.export.value != null) return;
     final Desktop(:core, :l) = desktop;
     setState(() {
       _task = 'import-$kind';
@@ -142,8 +141,16 @@ class _LocalBackupState extends State<_LocalBackup> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: Desktop.of(context).export,
+    builder: (context, export, _) => _build(
+      Desktop.of(context),
+      export == null ? _task : 'export-${export.kind}',
+      export?.progress,
+    ),
+  );
+
+  Widget _build(Desktop desktop, String task, Json? progress) {
     final Desktop(:l) = desktop;
     return SettingSection(
       title: l('backup.local'),
@@ -153,7 +160,7 @@ class _LocalBackupState extends State<_LocalBackup> {
             title: l('backup.${kind}Title'),
             trailingInset: blankAfterText,
             trailing: Row(
-              key: ValueKey(_task),
+              key: ValueKey(task),
               mainAxisSize: MainAxisSize.min,
               spacing: 4,
               children: [
@@ -162,15 +169,15 @@ class _LocalBackupState extends State<_LocalBackup> {
                   ('import', _import),
                 ])
                   TextButton(
-                    onPressed: _task.isEmpty ? () => work(desktop, kind) : null,
-                    child: _task == '$action-$kind'
+                    onPressed: task.isEmpty ? () => work(desktop, kind) : null,
+                    child: task == '$action-$kind'
                         ? const ActivityIndicator(size: 16)
                         : Text(l('backup.$action')),
                   ),
               ],
             ),
           ),
-        if (_progress case final progress?)
+        if (progress != null)
           _ProgressRow(
             key: const ValueKey('progress'),
             title: progress['phase'] == 'packingAudio'

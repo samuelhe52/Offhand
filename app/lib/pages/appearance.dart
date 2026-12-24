@@ -5,8 +5,10 @@ import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../fields.dart';
+import '../glyphs.dart';
 import '../look.dart';
 import '../rows.dart';
+import '../scale.dart';
 import '../shell/page.dart';
 import '../wave_preview.dart';
 import '../window.dart';
@@ -87,6 +89,7 @@ class AppearancePage extends StatelessWidget {
             ),
           ],
         ),
+        const _Size(),
         SettingSection(
           title: t('Recording panel', '录音浮窗'),
           rows: _panel(desktop),
@@ -192,6 +195,146 @@ class AppearancePage extends StatelessWidget {
         ),
     ];
   }
+}
+
+/// How large the window draws everything. It changes when the person lets go,
+/// because the slider would otherwise move away under the pointer.
+class _Size extends StatefulWidget {
+  const _Size();
+
+  @override
+  State<_Size> createState() => _SizeState();
+}
+
+class _SizeState extends State<_Size> {
+  static const _step = 0.05;
+
+  /// Where the slider is while it is being dragged.
+  double? _draft;
+
+  Future<void> _save(Desktop desktop, double scale) async {
+    // Without what adding up steps leaves behind, such as 1.1500000000000001.
+    await desktop.save({'interfaceScale': (scale * 100).round() / 100});
+    if (mounted) setState(() => _draft = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final t = desktop.t;
+    final colors = context.colorScheme;
+    final scale = _draft ?? interfaceScale;
+    final percent = '${(scale * 100).round()}%';
+    Widget letter(AppTextStyle style) => ExcludeSemantics(
+      child: Text(
+        'A',
+        style: style.of(context).copyWith(color: colors.onSurfaceVariant),
+      ),
+    );
+    return SettingSection(
+      title: t('Size', '大小'),
+      actions: [
+        if (interfaceScale != 1)
+          IconButtonData(
+            glyph: AppGlyphs.backupRestore,
+            tooltip: t('Back to 100%', '恢复为 100%'),
+            onPressed: () => _save(desktop, 1),
+          ),
+      ],
+      rows: [
+        DecorationListItem(
+          title: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    Expanded(child: _sample(context, desktop, scale)),
+                    DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: insetColor(context),
+                        shape: AppShape.full,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          percent,
+                          style: AppTextStyle.subheadline
+                              .of(context, emphasized: true)
+                              .copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    letter(AppTextStyle.footnote),
+                    Expanded(
+                      child: Semantics(
+                        label: t('Size', '大小'),
+                        child: Slider(
+                          min: leastScale,
+                          max: mostScale,
+                          divisions: ((mostScale - leastScale) / _step).round(),
+                          value: scale,
+                          label: percent,
+                          onChanged: (scale) => setState(() => _draft = scale),
+                          onChangeEnd: (scale) => _save(desktop, scale),
+                        ),
+                      ),
+                    ),
+                    letter(AppTextStyle.title2),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Text at the size it will have.
+  Widget _sample(BuildContext context, Desktop desktop, double scale) =>
+      AnimatedSize(
+        duration: context.motionDuration(const Duration(milliseconds: 200)),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topLeft,
+        child: MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(scale / interfaceScale)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              Text('Aa', style: AppTextStyle.title3.of(context)),
+              Text(
+                desktop.t(
+                  'Speak, and the words appear where you type.',
+                  '开口说话，文字就会出现在光标处。',
+                ),
+                style: AppTextStyle.subheadline
+                    .of(context)
+                    .copyWith(color: context.colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 /// One of the waveforms to choose from.

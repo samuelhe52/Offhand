@@ -60,7 +60,7 @@ Cleanup is optional and needs an AI service. DeepSeek is quick and cheap, and an
 | Light | Fixes errors and punctuation, and leaves the rest as you said it |
 | Clean | Also removes fillers and things you took back, in your own words |
 | Organized | Turns separate points into a list or short paragraphs |
-| For coding agents | Gets file names, commands and limits exactly right |
+| For coding agents | Gets file names and commands exactly right, and otherwise keeps your wording |
 
 What leaves your computer depends on what you turn on:
 

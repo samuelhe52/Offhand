@@ -4,7 +4,7 @@ import 'package:offhand/app_page.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/rows.dart';
 import 'package:offhand/shell/page.dart';
-import 'package:offhand/shell/sidebar.dart';
+import 'package:offhand/shell/panel.dart';
 
 import 'app.dart';
 import 'fake_core.dart';
@@ -17,7 +17,9 @@ typedef _Sight = ({double left, double top, double opacity});
 /// The page that is [shown], seen from the title.
 _Sight _see(WidgetTester tester, AppPage shown) {
   final page = find.byWidgetPredicate(
-    (widget) => widget is PageFrame && widget.page == shown,
+    (widget) => shown.parent == null
+        ? widget is PageFrame && widget.page == shown
+        : widget is Panel,
   );
   var opacity = 1.0;
   tester.element(page).visitAncestorElements((element) {
@@ -57,12 +59,7 @@ Future<void> Function() _click(
   Desktop desktop,
   AppPage place,
 ) =>
-    () => tester.tap(
-      find.descendant(
-        of: find.byType(Sidebar),
-        matching: find.text(desktop.l(place.title)),
-      ),
-    );
+    () => tester.tap(placeButton(desktop, place));
 
 void main() {
   testApp('every place arrives the same way, each time', (tester) async {
@@ -92,7 +89,7 @@ void main() {
     for (final page in AppPage.values) {
       if (page.parent == null) continue;
       await openPage(tester, page.place);
-      final row = await reach(tester, find.text(desktop.l(page.title)));
+      final row = await reach(tester, wayTo(desktop, page));
       final seen = await _watch(tester, page, () => tester.tap(row));
       usual ??= seen;
       expect(seen, usual, reason: page.name);

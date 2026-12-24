@@ -7,11 +7,11 @@ import 'package:prism_ui/prism_ui.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../editor.dart';
-import '../fields.dart';
 import '../files.dart';
 import '../glyphs.dart';
 import '../rows.dart';
 import 'pictures.dart';
+import '../shell/panel.dart';
 
 const _issues = {
   'insert_failed': 'insertFailed',
@@ -26,7 +26,7 @@ const _issues = {
 
 /// Opens a form that saves a file for a bug report. Nothing is sent anywhere.
 Future<void> showReport(BuildContext context) =>
-    showCard<void>(context, ReportCard(desktop: Desktop.of(context)));
+    showPanel<void>(context, ReportCard(desktop: Desktop.of(context)));
 
 class ReportCard extends StatefulWidget {
   const ReportCard({super.key, required this.desktop});
@@ -168,10 +168,9 @@ class _ReportCardState extends State<ReportCard> {
     String text(String key, [Map<String, Object> values = const {}]) =>
         desktop.l('diagnosticsReport.$key', values);
     if (_saved case final path?) {
-      return EditorCard(
+      return EditorPanel(
         title: text('saved'),
         description: text('sendToSupport'),
-        width: 480,
         phase: 'saved',
         actions: [
           TextButton(
@@ -188,13 +187,20 @@ class _ReportCardState extends State<ReportCard> {
       );
     }
     final free = _task.isEmpty;
-    return EditorCard(
+    return EditorPanel(
       title: text('title'),
       busy: !free,
       phase: (_task, _complete, _pictureProblem),
-      dirty: _description.text.trim().isNotEmpty || _pictures.isNotEmpty,
-      status: _problem,
-      failed: true,
+      dirty:
+          _issue.isNotEmpty ||
+          _description.text.trim().isNotEmpty ||
+          _pictures.isNotEmpty,
+      status: _problem.isNotEmpty || _complete
+          ? _problem
+          : _issue.isEmpty
+          ? desktop.t('Choose what went wrong.', '请选择问题类型。')
+          : desktop.t('Describe what happened.', '请描述发生了什么。'),
+      failed: _problem.isNotEmpty,
       save: text(_task == 'save' ? 'packing' : 'download'),
       onSave: free && _complete && _pictureProblem.isEmpty
           ? () => _save(desktop)

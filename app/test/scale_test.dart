@@ -2,13 +2,28 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/desktop.dart';
 import 'package:offhand/scale.dart';
 
 import 'app.dart';
 import 'fake_core.dart';
 
+/// Draws the window at [scale], as the setting does.
+Future<void> _draw(double scale) async {
+  Future<void> follow(double scale) async {
+    final desktop = Desktop(FakeCore(prefs: {'interfaceScale': scale}));
+    addTearDown(desktop.dispose);
+    await desktop.load();
+    followScale(desktop);
+  }
+
+  await follow(scale);
+  addTearDown(() => follow(1));
+}
+
 void main() {
-  test('pointer events arrive in the units of the pages', () {
+  test('pointer events arrive in the units of the pages', () async {
+    await _draw(0.8);
     const at = Offset(80, 40);
     for (final event in <PointerEvent>[
       const PointerDownEvent(position: at),
@@ -51,6 +66,7 @@ void main() {
   });
 
   test('the system hears where a text field is in its own units', () async {
+    await _draw(0.8);
     final system = _Recorder();
     final messenger = ScaledMessenger(system);
     final field = Matrix4.translationValues(100, 50, 0);
@@ -79,7 +95,8 @@ void main() {
     expect(system.sent.last, same(other));
   });
 
-  test('small print keeps the size of the system\'s own', () {
+  test('small print keeps the size of the system\'s own', () async {
+    await _draw(0.8);
     const text = ReadableText(TextScaler.noScaling);
     expect(text.scale(11) * interfaceScale, closeTo(11, .001));
     expect(text.scale(17), 17);
@@ -87,8 +104,8 @@ void main() {
     expect(text.scale(1), 1);
   });
 
-  testApp('the pages fill the window at the smaller scale', (tester) async {
-    await openApp(tester, FakeCore());
+  testApp('the pages fill the window at a smaller scale', (tester) async {
+    await openApp(tester, FakeCore(prefs: {'interfaceScale': 0.8}));
     final context = tester.element(find.text('Home').first);
     expect(MediaQuery.sizeOf(context), const Size(1400, 960));
   });

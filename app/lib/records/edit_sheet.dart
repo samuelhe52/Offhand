@@ -2,11 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../desktop.dart';
 import '../editor.dart';
-import '../fields.dart';
 import 'dictation.dart';
+import '../shell/panel.dart';
 
 Future<void> editDictation(BuildContext context, Dictation dictation) =>
-    showCard<void>(context, _EditCard(dictation: dictation));
+    showPanel<void>(context, _EditCard(dictation: dictation));
 
 /// The text of one dictation. It stays open when saving fails, so that nothing
 /// typed is lost.
@@ -68,7 +68,7 @@ class _EditCardState extends State<_EditCard> {
     listenable: _text,
     builder: (context, _) {
       final desktop = Desktop.of(context);
-      return EditorCard(
+      return EditorPanel(
         title: desktop.l('record.editText'),
         dirty: _text.text != _before,
         busy: _saving,

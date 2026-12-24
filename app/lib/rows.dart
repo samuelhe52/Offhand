@@ -138,49 +138,6 @@ double blankAfterButton(BuildContext context, Glyph glyph) =>
 /// The same for a [TextButton].
 const blankAfterText = 12.0;
 
-/// A title that leads to [page].
-class LinkHeader extends StatelessWidget {
-  const LinkHeader(this.page, {super.key, required this.title});
-
-  final AppPage page;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = context.colorScheme.onSurfaceVariant;
-    const reach = 6.0;
-    return Padding(
-      padding:
-          listHeaderPaddingOf(context) -
-          const EdgeInsets.fromLTRB(reach, reach, 0, reach),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: PressRegion(
-          onTap: () => Desktop.of(context).page.value = page,
-          shape: AppShape.all(8),
-          overlay: PressRegion.hoverOverlay,
-          child: Padding(
-            padding: const EdgeInsets.all(reach),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
-                Text(
-                  title,
-                  style: ListTextScope.of(context).header
-                      .of(context, emphasized: true)
-                      .copyWith(color: color),
-                ),
-                GlyphIcon(Glyphs.chevronForward, size: 18, color: color),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Marks the row that is in use, in the column where other rows have an icon.
 class RowCheck extends StatelessWidget implements ListLeadingSpace {
   const RowCheck({super.key, required this.shown});
@@ -515,6 +472,27 @@ class PrefToggle extends StatelessWidget {
   }
 }
 
+/// A switch for something that only AI cleanup does. While that is off, it says
+/// so.
+class NeedsCleanup extends StatelessWidget {
+  const NeedsCleanup(this.name, {super.key, required this.title});
+
+  final String name;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final Desktop(:prefs, :t) = Desktop.of(context);
+    return PrefToggle(
+      name,
+      title: title,
+      subtitle: prefs.flag(name) && !prefs.flag('aiEnabled')
+          ? t('Waits for AI cleanup, which is off', 'AI 整理已关闭，暂不生效')
+          : null,
+    );
+  }
+}
+
 /// The choices, with [value] ticked. A click on that one only closes the menu.
 /// Taken as a change, it could reset the form around it.
 PopupMenu optionsMenu<T>(
@@ -653,6 +631,7 @@ class SegmentsRow<T> extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.blocked = '',
   });
 
   final String title;
@@ -661,16 +640,29 @@ class SegmentsRow<T> extends StatelessWidget {
   final T value;
   final ValueChanged<T> onChanged;
 
+  /// Why nothing else can be chosen right now, or nothing.
+  final String blocked;
+
   @override
   Widget build(BuildContext context) => SettingRow(
     title: title,
+    subtitle: blocked,
     roomy: true,
     trailing: SizedBox(
       width: width,
-      child: SegmentedControl<T>(
-        segments: segments,
-        value: value,
-        onChanged: onChanged,
+      child: AnimatedOpacity(
+        duration: context.motionDuration(const Duration(milliseconds: 180)),
+        opacity: blocked.isEmpty ? 1 : 0.45,
+        child: IgnorePointer(
+          ignoring: blocked.isNotEmpty,
+          child: SegmentedControl<T>(
+            segments: segments,
+            value: value,
+            onChanged: (value) {
+              if (blocked.isEmpty) onChanged(value);
+            },
+          ),
+        ),
       ),
     ),
   );

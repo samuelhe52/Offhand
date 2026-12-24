@@ -55,9 +55,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
             case "color":
                 self?.pickColor(call.arguments as? String)
                 result(nil)
-            case "title":
-                if let ends = call.arguments as? [Double], ends.count == 2, ends[0] <= ends[1] {
-                    self?.title(from: ends[0], to: ends[1])
+            case "free":
+                let ends = call.arguments as? [Double] ?? []
+                self?.freeSpace = stride(from: 0, to: ends.count - 1, by: 2).compactMap {
+                    ends[$0] <= ends[$0 + 1] ? ends[$0]...ends[$0 + 1] : nil
                 }
                 result(nil)
             case "page":
@@ -167,17 +168,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         }
     }
 
-    /// The part of the page's own bar that holds nothing but its title. Its
-    /// buttons and fields reach into the title bar.
-    private var titleSpace: ClosedRange<Double> = 0...0
-
-    private func title(from start: Double, to end: Double) { titleSpace = start...end }
+    /// The parts of the title bar without a control of the page, whose buttons
+    /// and fields reach into it.
+    private var freeSpace: [ClosedRange<Double>] = []
 
     private func inTitleBar(_ point: NSPoint) -> Bool {
         guard !styleMask.contains(.fullScreen), point.y >= contentLayoutRect.maxY,
               let button = standardWindowButton(.zoomButton) else { return false }
-        // The sidebar starts below the title bar.
-        let overSidebar = point.x > button.convert(button.bounds, to: nil).maxX && point.x < 160
-        return overSidebar || titleSpace.contains(point.x)
+        return point.x > button.convert(button.bounds, to: nil).maxX && freeSpace.contains { $0.contains(point.x) }
     }
 }

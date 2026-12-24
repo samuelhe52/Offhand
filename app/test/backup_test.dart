@@ -12,7 +12,6 @@ import 'package:offhand/backup/rows.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/editor.dart';
-import 'package:offhand/pages/backup.dart';
 import 'package:offhand/rows.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -44,6 +43,9 @@ const Json _dav = {
 };
 
 const Json _own = {
+  'textReplacements': [
+    {'from': 'offhand', 'to': 'Offhand', 'enabled': true},
+  ],
   'customHotwordThemes': [
     {
       'id': 'g1',
@@ -114,47 +116,29 @@ Json _everything() => _backup({
   'shorterRetention': 30,
 });
 
-/// What scrolls on top: the page or a card.
-Finder _list() {
-  final cards = find.byType(EditorCard);
-  return find
-      .descendant(
-        of: cards.evaluate().isEmpty ? find.byType(BackupPage) : cards.last,
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is Scrollable &&
-              widget.axisDirection == AxisDirection.down,
-        ),
-      )
-      .first;
-}
-
 /// Scrolls through the list on top, so that all of it is laid out.
 Future<void> _scroll(WidgetTester tester, String name) async {
   await shoot(tester, name);
-  final list = tester.state<ScrollableState>(_list()).position;
-  for (var part = 1; list.extentAfter > 0; part++) {
-    list.jumpTo(math.min(list.pixels + 400, list.maxScrollExtent));
+  final position = tester.state<ScrollableState>(list).position;
+  for (var part = 1; position.extentAfter > 0; part++) {
+    position.jumpTo(math.min(position.pixels + 400, position.maxScrollExtent));
     await settle(tester);
     await shoot(tester, '$name-$part');
   }
-  list.jumpTo(0);
+  position.jumpTo(0);
   await settle(tester);
 }
 
 Future<void> _press(WidgetTester tester, String text) async {
   final found = find.text(text);
   if (found.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(found, 100, scrollable: _list());
+    await tester.scrollUntilVisible(found, 100, scrollable: list);
   }
   await tester.ensureVisible(found.last);
   await settle(tester);
   await tester.tap(found.last, warnIfMissed: false);
   await settle(tester);
 }
-
-Future<void> _close(WidgetTester tester) =>
-    tap(tester, find.byTooltip('Close').last);
 
 Future<void> _settings(WidgetTester tester, Desktop desktop) =>
     tap(tester, find.byTooltip(desktop.l('webdav.settingsTitle')));
@@ -168,15 +152,16 @@ Future<void> _read(WidgetTester tester, Desktop desktop) async {
 
 void main() {
   for (final chinese in [false, true]) {
-    for (final (theme, size) in [
-      ('light', const Size(1120, 768)),
-      ('dark', const Size(800, 600)),
+    for (final (theme, size, scale) in [
+      ('light', const Size(1120, 768), 1.0),
+      // The least room there can be.
+      ('dark', const Size(800, 600), 1.4),
     ]) {
       final name = '${chinese ? 'zh' : 'en'}-$theme';
       testApp('everything fits: $name', (tester) async {
         final core = FakeCore(
           inChinese: chinese,
-          prefs: {..._dav, ..._own, 'theme': theme},
+          prefs: {..._dav, ..._own, 'theme': theme, 'interfaceScale': scale},
         );
         final desktop = await openApp(tester, core, size: size);
         final l = desktop.l;
@@ -202,7 +187,7 @@ void main() {
         await tester.tap(find.text(l('backup.import')).last);
         await settle(tester);
         await _scroll(tester, 'review-$name');
-        await tap(tester, find.byTooltip(l('common.close')).last);
+        await closePanel(tester);
 
         core.replies['webdav_list'] = (_) => [
           {'name': _name, 'size': 123456789},
@@ -210,7 +195,7 @@ void main() {
         ];
         await _press(tester, l('webdav.restore'));
         await _scroll(tester, 'browse-$name');
-        await tap(tester, find.byTooltip(l('common.close')).last);
+        await closePanel(tester);
         await _settings(tester, desktop);
         await _scroll(tester, 'dav-$name');
       });
@@ -301,13 +286,13 @@ void main() {
     expect(find.text('41, replacing yours'), findsOneWidget);
     expect(find.text('3, replacing yours'), findsOneWidget);
     expect(find.text('Cleared'), findsOneWidget);
-    await _close(tester);
+    await closePanel(tester);
     expect(core.argsOf('backup_cancel'), [
       {'token': 'ticket'},
     ]);
 
     await _read(tester, desktop);
-    await tester.tapAt(const Offset(1100, 740));
+    await tester.tapAt(const Offset(400, 400));
     await settle(tester);
     expect(find.byType(ReviewSheet), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -369,7 +354,7 @@ void main() {
     await _press(tester, l('configTransfer.overwriteImport'));
     expect(find.text(l('configTransfer.importDone')), findsNothing);
     expect(find.text(l('configTransfer.overwriteImport')), findsNothing);
-    await _close(tester);
+    await closePanel(tester);
     expect(core.argsOf('backup_apply'), hasLength(1));
     expect(core.argsOf('backup_cancel'), isEmpty);
   });
@@ -388,7 +373,7 @@ void main() {
       warnIfMissed: false,
     );
     await settle(tester);
-    expect(find.byType(EditorCard), findsNothing);
+    expect(find.byType(EditorPanel), findsNothing);
 
     desktop.page.value = AppPage.home;
     await settle(tester);
@@ -407,7 +392,7 @@ void main() {
     await _settings(tester, desktop);
     await tester.enterText(find.byType(TextField).at(2), 'typed password');
     await settle(tester);
-    await tester.tapAt(const Offset(1100, 740));
+    await tester.tapAt(const Offset(400, 400));
     await settle(tester);
     expect(find.text('Discard your changes?'), findsOneWidget);
     await _press(tester, desktop.l('common.cancel'));
@@ -555,7 +540,7 @@ void main() {
     expect(find.byType(BrowseSheet), findsNothing);
     expect(find.byType(ReviewSheet), findsOneWidget);
     expect(core.argsOf('backup_apply'), isEmpty);
-    await _close(tester);
+    await closePanel(tester);
     expect(core.argsOf('backup_cancel').single, {'token': 'ticket'});
   });
 }

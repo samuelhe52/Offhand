@@ -4,11 +4,11 @@ import 'package:prism_ui/prism_ui.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../editor.dart';
-import '../fields.dart';
 import '../glyphs.dart';
 import '../rows.dart';
 import 'lists.dart';
 import 'sortable.dart';
+import '../shell/panel.dart';
 
 /// Simple rules for the text when AI does not edit it.
 class FormattingSection extends StatelessWidget {
@@ -68,13 +68,13 @@ SortableSection replacementsSection(BuildContext context) {
       IconButtonData(
         glyph: AppGlyphs.importFile,
         tooltip: l('textReplace.batch'),
-        onPressed: () => showCard<void>(context, const BulkEditor()),
+        onPressed: () => showPanel<void>(context, const BulkEditor()),
       ),
       if (list.isNotEmpty)
         IconButtonData(
           glyph: AppGlyphs.add,
           tooltip: l('textReplace.add'),
-          onPressed: () => showCard<void>(context, const ReplacementEditor()),
+          onPressed: () => showPanel<void>(context, const ReplacementEditor()),
         ),
     ],
     before: [
@@ -82,7 +82,7 @@ SortableSection replacementsSection(BuildContext context) {
         SettingRow(
           glyph: AppGlyphs.add,
           title: l('textReplace.addFirst'),
-          onTap: () => showCard<void>(context, const ReplacementEditor()),
+          onTap: () => showPanel<void>(context, const ReplacementEditor()),
         ),
     ],
     ids: rules.keys.toList(),
@@ -104,7 +104,7 @@ SortableSection replacementsSection(BuildContext context) {
             ],
           ),
         ),
-        onTap: () => showCard<void>(context, ReplacementEditor(rule: rule)),
+        onTap: () => showPanel<void>(context, ReplacementEditor(rule: rule)),
       );
     },
     onSort: (ids) => desktop._editReplacements((rules) => inOrder(rules, ids)),
@@ -166,9 +166,8 @@ class _ReplacementEditorState extends State<ReplacementEditor>
             (rule) => rule['id'] != _rule['id'] && _text(rule, 'from') == from,
           );
       final save = from.isEmpty || duplicate ? null : () => _save(desktop);
-      return EditorCard(
+      return EditorPanel(
         title: t('Replacement', '替换'),
-        width: 440,
         busy: busy,
         dirty:
             _from.text != _text(_rule, 'from') ||
@@ -274,7 +273,7 @@ class _BulkEditorState extends State<BulkEditor> with SavesAndCloses {
       final desktop = Desktop.of(context);
       final l = desktop.l;
       final empty = _lines.text.trim().isEmpty;
-      return EditorCard(
+      return EditorPanel(
         title: l('textReplace.batch'),
         busy: busy,
         dirty: !empty,

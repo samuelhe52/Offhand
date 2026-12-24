@@ -11,9 +11,9 @@ import '../glyphs.dart';
 import '../rows.dart';
 import '../shortcuts.dart';
 import '../editor.dart';
-import '../fields.dart';
 import 'rows.dart';
 import 'transfer.dart';
+import '../shell/panel.dart';
 
 /// Lets go of a backup that was read and will not be imported.
 Future<void> cancelBackup(Desktop desktop, Json backup) => desktop.core
@@ -25,7 +25,7 @@ Future<void> cancelBackup(Desktop desktop, Json backup) => desktop.core
 /// somebody clicks beside it, because the download may have taken long and the
 /// click may only have brought the window back.
 Future<void> reviewBackup(BuildContext context, Desktop desktop, Json backup) =>
-    showCard<void>(
+    showPanel<void>(
       context,
       ReviewSheet(desktop: desktop, backup: backup),
       stays: true,
@@ -99,7 +99,7 @@ class _ReviewSheetState extends State<ReviewSheet> {
     if (_done case final done?) return _finished(desktop, done);
     final kind = widget.backup['kind'];
     final selected = kind == 'selected';
-    return EditorCard(
+    return EditorPanel(
       phase: (_busy, _agreed),
       title: l(
         kind == 'archive'
@@ -159,9 +159,8 @@ class _ReviewSheetState extends State<ReviewSheet> {
 
   Widget _finished(Desktop desktop, Json done) {
     final Desktop(:l, :t) = desktop;
-    return EditorCard(
+    return EditorPanel(
       title: l('configTransfer.importDone'),
-      width: 480,
       phase: 'done',
       status: _problem,
       failed: true,

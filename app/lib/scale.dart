@@ -6,9 +6,30 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// `prism_ui` is measured for a phone, where body text is 17 points. On a Mac
-/// it is 13, so everything is drawn smaller, as macOS draws iPad apps at 0.77.
-const interfaceScale = 0.8;
+import 'desktop.dart';
+
+/// The sizes to choose from in Appearance. `preferences.rs` refuses others.
+const leastScale = 0.8;
+const mostScale = 1.4;
+
+final _scale = ValueNotifier(1.0);
+
+/// How large the window draws everything. At 1, one unit of the pages is one
+/// point on the screen.
+double get interfaceScale => _scale.value;
+
+/// Draws the window at the size that [desktop] has saved, now and whenever
+/// that changes.
+void followScale(Desktop desktop) {
+  void follow() {
+    if (!desktop.ready) return;
+    final saved = desktop.prefs['interfaceScale']! as num;
+    _scale.value = saved.toDouble().clamp(leastScale, mostScale);
+  }
+
+  desktop.addListener(follow);
+  follow();
+}
 
 /// The size of the system's own small text, in points on the screen.
 const _smallestText = 11.0;
@@ -18,6 +39,12 @@ const _smallestText = 11.0;
 /// not give: menus, dragging and scrolling all measure from the window.
 class ScaledBinding extends WidgetsFlutterBinding {
   static void ensureInitialized() => ScaledBinding();
+
+  @override
+  void initInstances() {
+    super.initInstances();
+    _scale.addListener(handleMetricsChanged);
+  }
 
   @override
   ViewConfiguration createViewConfigurationFor(RenderView renderView) {
@@ -52,8 +79,12 @@ class _ScaledMedia extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      MediaQuery(data: scaledMedia(MediaQuery.of(context)), child: child);
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _scale,
+    builder: (context, child) =>
+        MediaQuery(data: scaledMedia(MediaQuery.of(context)), child: child!),
+    child: child,
+  );
 }
 
 @visibleForTesting

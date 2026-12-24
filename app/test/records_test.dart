@@ -126,7 +126,8 @@ final _list = find.byType(CustomScrollView).hitTestable();
 
 /// Scrolls down until this can be clicked.
 Future<void> _reach(WidgetTester tester, Finder what) async {
-  while (what.hitTestable().evaluate().isEmpty) {
+  for (var turn = 0; what.hitTestable().evaluate().isEmpty; turn++) {
+    if (turn == 100) fail('Not in this list: $what');
     await tester.drag(_list, const Offset(0, -100));
     await settle(tester);
   }
@@ -140,18 +141,22 @@ Future<void> _open(WidgetTester tester, String row, Desktop desktop) async {
 
 void main() {
   for (final chinese in [false, true]) {
-    for (final (theme, size) in [
-      ('light', const Size(1120, 768)),
-      ('dark', const Size(1120, 768)),
-      ('light', const Size(800, 600)),
-      ('dark', const Size(800, 600)),
+    for (final (theme, size, scale) in [
+      ('light', const Size(1120, 768), 1.0),
+      ('dark', const Size(1120, 768), 1.0),
+      ('light', const Size(800, 600), 1.0),
+      ('dark', const Size(800, 600), 1.4),
     ]) {
       final name = '${chinese ? 'zh' : 'en'}-$theme-${size.width.toInt()}';
       testApp('everything fits: $name', (tester) async {
         final core = _History(
           _kinds,
           inChinese: chinese,
-          prefs: {'theme': theme, 'historyEnabled': theme == 'light'},
+          prefs: {
+            'theme': theme,
+            'historyEnabled': theme == 'light',
+            'interfaceScale': scale,
+          },
         );
         answer(
           tester,
@@ -393,7 +398,7 @@ void main() {
     await _open(tester, 'Dictation 60.', desktop);
     await tester.tap(find.text('Play'));
     await tester.pump();
-    await openPage(tester, AppPage.usage);
+    await openPage(tester, AppPage.home);
     loaded.complete(65);
     await settle(tester);
     expect(asked, ['load', 'stop']);
@@ -629,8 +634,9 @@ void main() {
 
   testApp('Usage counts whole days, and drops late answers', (tester) async {
     final core = _History([]);
-    await openApp(tester, core);
-    await openPage(tester, AppPage.usage);
+    final desktop = await openApp(tester, core);
+    desktop.page.value = AppPage.usage;
+    await settle(tester);
     final answers = <int, Completer<Json>>{};
     core.replies['statistics'] = (args) =>
         (answers[args['since']! as int] = Completer()).future;

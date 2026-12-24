@@ -137,9 +137,12 @@ class _SpeechPageState extends State<SpeechPage> {
                 ('cloud_api', l('mode.cloudApi')),
               ],
               value: local ? 'local' : 'cloud_api',
-              onChanged: (mode) {
-                if (!locked) desktop.save({'workMode': mode});
-              },
+              onChanged: (mode) => desktop.save({'workMode': mode}),
+              blocked: desktop.busy
+                  ? desktop.t('Finish the dictation first.', '请先结束当前的听写。')
+                  : _held
+                  ? desktop.t('A model is loading.', '正在加载模型。')
+                  : '',
             ),
           ],
         ),
@@ -179,11 +182,14 @@ class _Listening extends StatelessWidget {
         ? (desktop.localModel?['languages'] as List?)?.cast<String>() ??
               const <String>[]
         : speechLanguages;
+    final model = local || service == null
+        ? null
+        : desktop.recognitionModel(service);
     final ignored =
         !local &&
         language != 'auto' &&
         service != null &&
-        desktop.recognitionModel(service)?['language'] != true;
+        model?['language'] != true;
     return SettingSection(
       title: l('mic.title'),
       rows: [
@@ -207,7 +213,23 @@ class _Listening extends StatelessWidget {
         PrefToggle(
           'streamingDisplayEnabled',
           title: l('appearance.streaming'),
-          subtitle: l('appearance.streamingDesc'),
+          // What they still need.
+          subtitle: model?['live'] != true
+              ? l('appearance.streamingDesc')
+              : !prefs.flag('streamingDisplayEnabled')
+              ? null
+              : model!['provider'] == 'doubao'
+              ? desktop.t(
+                  'Turn on Streaming ASR 2.0 in the Doubao console',
+                  '请在豆包控制台开通流式语音识别 2.0',
+                )
+              : model['workspace'] == true &&
+                    Fields(service!).text('workspaceId').isEmpty
+              ? desktop.t(
+                  'This service needs its workspace ID',
+                  '需要为该服务填写业务空间 ID',
+                )
+              : null,
         ),
       ],
     );

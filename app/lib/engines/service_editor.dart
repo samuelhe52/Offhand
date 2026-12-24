@@ -8,14 +8,14 @@ import '../core.dart';
 import '../customize/lists.dart';
 import '../desktop.dart';
 import '../editor.dart';
-import '../fields.dart';
 import '../forms.dart';
 import '../rows.dart';
 import 'services.dart';
+import '../shell/panel.dart';
 
-/// Saves the services, the first of which may replace a saved one. Answers
-/// false when they were refused.
-typedef Submit = Future<bool> Function(List<Json> services);
+/// Saves the service, which may replace a saved one. Answers false when it was
+/// refused.
+typedef Submit = Future<bool> Function(Json service);
 
 Future<void> editService(
   BuildContext context, {
@@ -23,7 +23,7 @@ Future<void> editService(
   Json? initial,
   required Submit submit,
   Future<bool> Function()? delete,
-}) => showCard<void>(
+}) => showPanel<void>(
   context,
   _ServiceEditor(
     desktop: Desktop.of(context),
@@ -88,22 +88,13 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       name: TextEditingController(),
   };
 
-  /// The models of an AI service, each of which becomes a service, and the one
-  /// being typed.
-  List<String> _models = [];
-  final _newModel = TextEditingController();
-
   bool _saving = false;
   String _error = '';
 
   /// All that can be changed here, when the form opened.
   late final String _before;
-  String get _state => jsonEncode([
-    _draft,
-    _models,
-    _newModel.text,
-    for (final field in _text.values) field.text,
-  ]);
+  String get _state =>
+      jsonEncode([_draft, for (final field in _text.values) field.text]);
 
   /// The address before the last change to it.
   String _lastAddress = '';
@@ -177,11 +168,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
   String? get _savedKey =>
       _sameDestination ? _draft['apiKeyRef'] as String? : null;
 
-  List<String> get _targets => {
-    ..._models,
-    if (_newModel.text.trim() case final typed when typed.isNotEmpty) typed,
-  }.toList();
-
   @override
   void initState() {
     super.initState();
@@ -219,7 +205,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     for (final field in _text.values) {
       field.dispose();
     }
-    _newModel.dispose();
     super.dispose();
   }
 
@@ -286,9 +271,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       field.text = draft[key] as String? ?? '';
     }
     _lastAddress = _address;
-    final model = _text['model']!.text;
-    _models = [if (model.isNotEmpty) model];
-    _newModel.clear();
     _error = '';
   }
 
@@ -326,11 +308,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       };
     });
   }
-
-  void _addModel() => setState(() {
-    _models = _targets;
-    _newModel.clear();
-  });
 
   String get _keyWarning {
     final Desktop(:l) = _desktop;
@@ -374,41 +351,35 @@ class _ServiceEditorState extends State<_ServiceEditor> {
 
   /// What to save. A hidden key goes along as a reference, and never together
   /// with a typed one.
-  List<Json> get _rows {
+  Json get _row {
     final key = _value('apiKey');
     final keyRef = key.isEmpty ? _savedKey : null;
     if (!_asr) {
-      final targets = _targets;
-      return [
-        for (final (index, model) in (targets.isEmpty ? [''] : targets).indexed)
-          {
-            'id': index == 0 ? _draft['id'] : newId(),
-            'model': model,
-            'provider': _provider,
-            'apiUrl': _address,
-            'apiKey': _keyless ? '' : key,
-            if (!_keyless) 'apiKeyRef': ?keyRef,
-          },
-      ];
+      return {
+        'id': _draft['id'],
+        'model': _value('model'),
+        'provider': _provider,
+        'apiUrl': _address,
+        'apiKey': _keyless ? '' : key,
+        if (!_keyless) 'apiKeyRef': ?keyRef,
+      };
     }
     final otherKey = (_draft['otherKey'] as String? ?? '').trim();
-    return [
-      {
-        for (final MapEntry(:key, :value) in _draft.entries)
-          if (!key.endsWith('Ref')) key: value,
-        'name': _value('name'),
-        'model': _value('model', or: _model['id'] as String? ?? ''),
-        'apiUrl': _model['customUrl'] == true ? _address : '',
-        'appId': _value('appId'),
-        'workspaceId': _value('workspaceId'),
-        'omniPrompt': _text['omniPrompt']!.text,
-        'apiKey': key,
-        'apiKeyRef': ?keyRef,
-        'otherKey': otherKey,
-        if (otherKey.isEmpty && _sameDestination)
-          'otherKeyRef': ?_draft['otherKeyRef'],
-      },
-    ];
+    return {
+      for (final MapEntry(:key, :value) in _draft.entries)
+        if (!key.endsWith('Ref')) key: value,
+      'name': _value('name'),
+      'model': _value('model', or: _model['id'] as String? ?? ''),
+      'apiUrl': _model['customUrl'] == true ? _address : '',
+      'appId': _value('appId'),
+      'workspaceId': _value('workspaceId'),
+      'omniPrompt': _text['omniPrompt']!.text,
+      'apiKey': key,
+      'apiKeyRef': ?keyRef,
+      'otherKey': otherKey,
+      if (otherKey.isEmpty && _sameDestination)
+        'otherKeyRef': ?_draft['otherKeyRef'],
+    };
   }
 
   Future<void> _save() async {
@@ -419,7 +390,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       _error = '';
       _saving = true;
     });
-    final saved = await widget.submit(_rows);
+    final saved = await widget.submit(_row);
     if (!mounted) return;
     if (saved) return Navigator.of(context).pop();
     setState(() => _saving = false);
@@ -428,7 +399,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
   @override
   Widget build(BuildContext context) {
     final Desktop(:l) = Desktop.of(context);
-    return EditorCard(
+    return EditorPanel(
       title: l(
         '${_kind.name}.${widget.initial == null ? 'add' : 'editorEdit'}',
       ),
@@ -449,7 +420,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       save: l('common.save'),
       onSave: _save,
       children: [
-        SettingSection(rows: [..._serviceRows(), if (!_asr) _aiModels()]),
+        SettingSection(rows: _serviceRows()),
         SettingSection(rows: _accessRows()),
         if (_asr && _model['integrated'] == true)
           SettingSection(rows: _promptRows()),
@@ -470,11 +441,15 @@ class _ServiceEditorState extends State<_ServiceEditor> {
         value: _provider,
         onChanged: _changeProvider,
       ),
-      if (_compatible)
+      if (!_asr || _compatible)
         FieldRow(
           key: const ValueKey('model name'),
           label: l('asr.model'),
-          field: _field('model', hint: _model['id'] as String? ?? ''),
+          field: _field(
+            'model',
+            hint: _compatible ? _model['id'] as String? ?? '' : '',
+            offered: (_offer['models'] as List? ?? const []).cast<String>(),
+          ),
         )
       else if (choices.length > 1)
         ChoiceRow(
@@ -628,81 +603,37 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     ];
   }
 
-  Widget _aiModels() {
-    final Desktop(:l) = _desktop;
-    final offered = [
-      for (final model in _offer['models'] as List? ?? const [])
-        if (!_models.contains(model)) model as String,
-    ];
-    return FieldRow(
-      label: l('ai.model'),
-      hint: l('ai.multiModelHint'),
-      field: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
-          if (_models.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final model in _models)
-                  Semantics(
-                    label: l('ai.removeModel', {'model': model}),
-                    child: Chip(
-                      label: model,
-                      onDeleted: () => setState(
-                        () => _models = [
-                          for (final each in _models)
-                            if (each != model) each,
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          TextField(
-            controller: _newModel,
-            autocorrect: false,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _addModel(),
-            // Keeps the focus, for the next model.
-            onEditingComplete: () {},
-            decoration: inRow(
-              hint: _models.isEmpty ? null : l('ai.addAnother'),
-              suffix: offered.isEmpty
-                  ? null
-                  : PopupAnchor(
-                      targetBuilder: (open) => IconButton(
-                        tooltip: l('ai.model'),
-                        onPressed: open,
-                        icon: const GlyphIcon(Glyphs.picker),
-                      ),
-                      popupBuilder: (_) => PopupMenu(
-                        items: [
-                          for (final model in offered)
-                            PopupMenuItem(
-                              label: model,
-                              onPressed: () =>
-                                  setState(() => _models = [..._models, model]),
-                            ),
-                        ],
-                      ),
-                    ),
-            ),
-          ),
-        ],
+  /// With models [offered], a menu fills one of them in.
+  Widget _field(
+    String name, {
+    String hint = '',
+    List<String> offered = const [],
+    VoidCallback? onChanged,
+  }) {
+    final text = _text[name]!;
+    return TextField(
+      controller: text,
+      autocorrect: false,
+      onChanged: (_) => onChanged == null ? setState(() {}) : onChanged(),
+      decoration: inRow(
+        hint: hint,
+        suffix: offered.isEmpty
+            ? null
+            : PopupAnchor(
+                targetBuilder: (open) => IconButton(
+                  tooltip: _desktop.t('Suggested models', '推荐的模型'),
+                  onPressed: open,
+                  icon: const GlyphIcon(Glyphs.picker),
+                ),
+                popupBuilder: (_) => optionsMenu(
+                  [for (final model in offered) (model, model)],
+                  text.text.trim(),
+                  (model) => setState(() => text.text = model),
+                ),
+              ),
       ),
     );
   }
-
-  Widget _field(String name, {String hint = '', VoidCallback? onChanged}) =>
-      TextField(
-        controller: _text[name],
-        autocorrect: false,
-        onChanged: (_) => onChanged == null ? setState(() {}) : onChanged(),
-        decoration: inRow(hint: hint),
-      );
 
   /// A provider with a single model is named together with it.
   String _menuLabel(String id) {

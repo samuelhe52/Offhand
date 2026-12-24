@@ -12,6 +12,7 @@ import '../editor.dart';
 import 'lists.dart';
 import 'prompts.dart';
 import 'sortable.dart';
+import '../shell/panel.dart';
 
 /// The cleanup styles, with the one in use marked.
 SortableSection stylesSection(BuildContext context) {
@@ -52,7 +53,7 @@ SortableSection stylesSection(BuildContext context) {
           ),
         IconButton(
           tooltip: '${l('common.edit')} ${style.name}',
-          onPressed: () => showCard<void>(context, StyleEditor(style: style)),
+          onPressed: () => showPanel<void>(context, StyleEditor(style: style)),
           icon: const GlyphIcon(AppGlyphs.edit),
         ),
       ],
@@ -68,7 +69,7 @@ SortableSection stylesSection(BuildContext context) {
       IconButtonData(
         glyph: AppGlyphs.add,
         tooltip: l('promptPreset.createTitle'),
-        onPressed: () => showCard<void>(context, const StyleEditor()),
+        onPressed: () => showPanel<void>(context, const StyleEditor()),
       ),
     ],
     before: [
@@ -160,7 +161,7 @@ class _StyleEditorState extends State<StyleEditor> with SavesAndCloses {
       final style = widget.style;
       final named = _name.text.trim().isNotEmpty;
       final written = _prompt.text.trim().isNotEmpty;
-      return EditorCard(
+      return EditorPanel(
         title: style == null
             ? l('promptPreset.createTitle')
             : l('promptPreset.editTitle', {'name': style.name}),
