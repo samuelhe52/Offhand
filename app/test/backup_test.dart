@@ -295,6 +295,9 @@ void main() {
     ]);
 
     await _read(tester, desktop);
+    await tester.tapAt(const Offset(1100, 740));
+    await _settle(tester);
+    expect(find.byType(ReviewSheet), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await _settle(tester);
     expect(core.argsOf('backup_cancel'), hasLength(2));

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -57,6 +58,14 @@ class _ReviewSheetState extends State<ReviewSheet> {
   late final _retention = widget.backup['shorterRetention'] as int?;
   bool get _agreed =>
       (_mic == null || _keepMic) && (_retention == null || _acceptExpiry);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A click beside it does nothing: the backup may have taken long to
+    // download, and the click may only have brought the window back.
+    SheetDismissScope.of(context)?.value = () => SynchronousFuture(null);
+  }
 
   @override
   void dispose() {

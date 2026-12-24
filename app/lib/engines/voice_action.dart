@@ -107,7 +107,10 @@ class _VoiceAction extends StatelessWidget {
               onChanged: (id) => desktop.save({name: id}),
             ),
             if (service == null && prefs.text(name).isNotEmpty)
-              WarningRow(l('voiceActions.model.missing')),
+              WarningRow(
+                l('voiceActions.model.missing'),
+                onDismiss: () => desktop.save({name: ''}),
+              ),
             if (ask)
               PrefToggle(
                 'ask.useSelection',

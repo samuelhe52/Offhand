@@ -56,7 +56,8 @@ class _SavedFieldState extends State<SavedField> {
   void didUpdateWidget(SavedField old) {
     super.didUpdateWidget(old);
     // Something else changed the setting. Text being typed is not lost to it.
-    if (old.value != widget.value && !_focus.hasFocus) {
+    if (old.value != widget.value &&
+        (!_focus.hasFocus || _text.text == old.value)) {
       _text.text = widget.value;
     }
   }
