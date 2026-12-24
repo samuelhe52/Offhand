@@ -77,7 +77,9 @@ Your settings, API keys, history and recordings are in `~/Library/Application Su
 
 ## Windows
 
-The code also builds for Windows, but nobody has tested it there. Expect bugs. You need the MSVC toolchain and the Vulkan SDK, then `npm ci` and `npm run bundle`. Reports are welcome.
+Offhand builds for Windows and its automatic tests pass there, but nobody has used it on a real PC yet. Expect bugs; reports are welcome.
+
+To try it, sign in to GitHub, open the latest successful [CI run](https://github.com/samuelhe52/Offhand/actions/workflows/ci.yml?query=branch%3Amain) and download the installer under **Artifacts**. It isn't signed, so Windows will warn you. To build it yourself, install the MSVC toolchain and the Vulkan SDK, then run `npm ci` and `npm run bundle`.
 
 ## Working on Offhand
 
@@ -93,6 +95,8 @@ Rust does the recording, recognition and typing. The interface is Svelte, in a [
 | `./release/icons.sh` | Rebuild the icons from `desktop/icons/source` |
 
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
+
+GitHub runs the tests on macOS and Windows for every pull request and builds the Windows installer.
 
 [Design records](docs-ai/README.md) explain why things work the way they do.
 

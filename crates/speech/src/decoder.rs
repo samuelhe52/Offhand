@@ -375,10 +375,11 @@ mod tests {
     fn a_model_on_another_drive_is_copied_into_memory() {
         let here = std::env::temp_dir();
         assert!(!detachable(&here));
-        assert!(detachable(&here.join("missing.gguf")));
         // The device file system stands in for an external drive.
         #[cfg(unix)]
-        assert!(detachable(Path::new("/dev/null")));
+        for path in [here.join("missing.gguf").as_path(), Path::new("/dev/null")] {
+            assert!(detachable(path));
+        }
         #[cfg(windows)]
         assert!(detachable(Path::new(r"\\server\models\a.gguf")));
     }
