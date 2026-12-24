@@ -1,68 +1,80 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/shapes/shapes.dart';
 
+import '../app_page.dart';
 import '../core.dart';
+import '../customize/prompts.dart';
 import '../desktop.dart';
+import '../engines/local_models.dart';
+import '../engines/microphone.dart';
+import '../engines/services.dart';
 import '../glyphs.dart';
 import '../permission_rows.dart';
+import '../records/bars.dart';
 import '../records/dictation.dart';
+import '../records/figures.dart';
+import '../records/statistics.dart';
 import '../rows.dart';
+import '../shell/page.dart';
+import '../shortcut_row.dart';
 import '../shortcuts.dart';
 
+const _gap = 12.0;
+
+/// Whether dictation is ready, what the next one will use, and what the last
+/// ones were.
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:health, :totals, :l, :t) = desktop;
+    final Desktop(:health, :l, :t) = desktop;
     final blocked = health.mac && (!health.accessibility || !health.microphone);
-    final characters = (totals['characters'] as num?)?.toInt() ?? 0;
-    final seconds = (totals['seconds'] as num?)?.toDouble() ?? 0;
     final recent = [
       for (final row in desktop.recent)
         if (Entry(row).words.trim().isNotEmpty) row,
     ];
     final warnings = [
       if (health.previousApp case final name when name.isNotEmpty)
-        t(
-          '$name is still open and answers the same shortcut, so your text '
-              'could appear twice. Quit it while you use this app.',
-          '$name 仍在运行，也会响应同一个快捷键，文字可能出现两次。使用本应用时请先退出它。',
-        ),
+        t('Quit $name. It answers the same shortcut.', '请退出 $name，它会响应同一个快捷键。'),
       if (!blocked && !health.keys && health.keyError.isNotEmpty)
         health.mac
             ? l('permissions.restartHint')
             : t('Shortcuts are not working: ', '快捷键无法使用：') + health.keyError,
     ];
-    return SectionsView(
-      children: [
-        _Hint(
-          l(
-            seconds == 0 && characters == 0
-                ? 'home.newUserHint'
-                : 'home.subtitle',
-          ),
-        ),
+    return AppPageView(
+      AppPage.home,
+      sections: [
+        _Dashboard(blocked: blocked),
         if (blocked)
           PermissionSection(
-            title: t('Offhand needs your permission first', '请先授予 Offhand 权限'),
+            key: const ValueKey('permissions'),
+            title: t('Offhand needs your permission', '请授予 Offhand 权限'),
           ),
         if (warnings.isNotEmpty || desktop.unsaved.isNotEmpty)
           SettingSection(
+            key: const ValueKey('warnings'),
             rows: [
               if (desktop.unsaved.isNotEmpty)
-                WarningRow(desktop.unsaved, onDismiss: desktop.dismissUnsaved),
-              for (final warning in warnings) WarningRow(warning),
+                WarningRow(
+                  key: const ValueKey('unsaved'),
+                  desktop.unsaved,
+                  onDismiss: desktop.dismissUnsaved,
+                ),
+              for (final warning in warnings)
+                WarningRow(key: ValueKey(warning), warning),
             ],
           ),
-        const ListSectionGap(),
-        _Stats(characters: characters, seconds: seconds),
         if (recent.isNotEmpty)
           SettingSection(
-            title: t('Recent dictations', '最近的听写'),
+            key: const ValueKey('recent'),
+            title: t('Recent', '最近'),
             rows: [
               for (final row in recent)
                 _RecentRow(key: ValueKey(row['id']), row: row),
@@ -73,192 +85,556 @@ class HomePage extends StatelessWidget {
   }
 }
 
-/// How to start, with the person's own shortcut in the sentence.
-class _Hint extends StatelessWidget {
-  const _Hint(this.text);
+/// The cards, on one grid of two and of three columns.
+class _Dashboard extends StatelessWidget {
+  const _Dashboard({required this.blocked});
 
-  final String text;
+  final bool blocked;
+
+  /// Two cards beside each other need this much, and so do three small ones.
+  static const _wide = 520.0;
 
   @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final [before, ...after] = text.split('{key}');
-    final colors = context.colorScheme;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.listInsets.leading),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(text: before),
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: context.raisedSurfaceLevel.colorOf(colors),
-                  shape: AppShape.full,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    shortcutName(
-                      desktop,
-                      desktop.prefs.text('shortcutHandsFree'),
-                    ),
-                    style: AppTextStyle.subheadline.of(
-                      context,
-                      emphasized: true,
-                    ),
-                  ),
-                ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final wide = box.maxWidth >= _wide;
+      Widget row(List<Widget> cards) => wide
+          ? IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: _gap,
+                children: [for (final card in cards) Expanded(child: card)],
               ),
-            ),
-            TextSpan(text: after.join()),
-          ],
-        ),
-        style: AppTextStyle.callout
-            .of(context)
-            .copyWith(color: colors.onSurfaceVariant, height: 1.6),
-      ),
-    );
-  }
-}
-
-class _Stats extends StatelessWidget {
-  const _Stats({required this.characters, required this.seconds});
-
-  final int characters;
-  final double seconds;
-
-  /// Typing speed that dictation is compared with, in characters a minute.
-  static const _typing = 50;
-
-  @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final l = desktop.l;
-    List<(String, String)> time(int minutes) => [
-      if (minutes >= 60) ('${minutes ~/ 60}', l('home.unitHours')),
-      if (minutes < 60 || minutes % 60 != 0)
-        ('${minutes % 60}', l('home.unitMinutes')),
-    ];
-    final cards = [
-      (AppGlyphs.clock, 'statTotalTime', time((seconds / 60).round())),
-      (
-        AppGlyphs.mic,
-        'statChars',
-        [(compact(desktop, characters), l('home.unitChars'))],
-      ),
-      (AppGlyphs.bolt, 'statSavedTime', time((characters / _typing).round())),
-      (
-        AppGlyphs.speed,
-        'statSpeed',
-        [
-          (
-            seconds > 60 ? '${(characters * 60 / seconds).round()}' : '0',
-            l('home.unitCharsPerMinute'),
-          ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: _gap,
+              children: cards,
+            );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: _gap,
+        children: [
+          row([_Status(blocked: blocked), const _Week()]),
+          row(const [_Microphone(), _Speech(), _Cleanup()]),
         ],
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (context, box) {
-        const gap = 12.0;
-        final columns = box.maxWidth >= 860 ? 4 : 2;
-        final width = (box.maxWidth - gap * (columns - 1)) / columns;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final (glyph, label, values) in cards)
-              SizedBox(
-                width: width,
-                child: _Stat(
-                  glyph: glyph,
-                  label: l('home.$label'),
-                  values: values,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// A count short enough for a card: 12.3K, or 1.2万 in Chinese.
-String compact(Desktop desktop, int count) {
-  if (!desktop.chinese) return NumberFormat.compact(locale: 'en').format(count);
-  if (count < 1000) return '$count';
-  final scale = count >= 10000 ? 10000 : 1000;
-  return desktop.l(
-    scale == 10000 ? 'home.compactTenThousand' : 'home.compactThousand',
-    {'value': (count / scale).toStringAsFixed(1)},
+      );
+    },
   );
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.glyph, required this.label, required this.values});
+/// Whether Offhand is listening, with a button that starts and ends a
+/// dictation.
+class _Status extends StatelessWidget {
+  const _Status({required this.blocked});
 
-  final Glyph glyph;
-  final String label;
-
-  /// Numbers with their units.
-  final List<(String, String)> values;
+  final bool blocked;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: context.raisedSurfaceLevel.colorOf(colors),
-        shape: AppShape.all(AppCorner.listGroup),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
+    final desktop = Desktop.of(context);
+    final Desktop(:t, :busy, :listening) = desktop;
+    final unready = !blocked && speechProblem(desktop).isNotEmpty;
+    final title = listening
+        ? t('Listening', '正在听')
+        : busy
+        ? t('Writing', '正在书写')
+        : blocked || unready
+        ? t('Not ready yet', '尚未就绪')
+        : t('Ready', '已就绪');
+    return FigureCard(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 132),
+        child: Row(
+          spacing: 16,
           children: [
-            Row(
-              spacing: 8,
-              children: [
-                GlyphIcon(glyph, size: 20, color: colors.primary),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.footnote
-                        .of(context)
-                        .copyWith(color: colors.onSurfaceVariant),
-                  ),
-                ),
-              ],
-            ),
-            Text.rich(
-              TextSpan(
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
                 children: [
-                  for (final (value, unit) in values) ...[
-                    TextSpan(text: value),
-                    TextSpan(
-                      text: ' $unit ',
-                      style: AppTextStyle.footnote
-                          .of(context)
-                          .copyWith(color: colors.onSurfaceVariant),
-                    ),
-                  ],
+                  SwapText(
+                    title,
+                    style: AppTextStyle.title1.of(context, emphasized: true),
+                  ),
+                  if (busy || !blocked && !unready) _HowTo(busy: busy),
                 ],
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.pageTitle.of(context),
+            ),
+            _DictateButton(
+              label: busy ? t('Stop', '停止') : t('Start a dictation', '开始听写'),
+              lively: listening,
+              // Writing cannot be hurried.
+              onTap: listening
+                  // Unlike `toggle`, also ends one that a held key began.
+                  ? () => desktop.command('stop')
+                  : blocked || busy
+                  ? null
+                  : unready
+                  ? () => desktop.open(AppPage.speech)
+                  : () => desktop.command('toggle'),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Which keys to press.
+class _HowTo extends StatelessWidget {
+  const _HowTo({required this.busy});
+
+  /// A dictation is going on.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:prefs, :t) = desktop;
+    final free = prefs.text('shortcutHandsFree');
+    final held = prefs.text('shortcutPTT');
+    final shortcut = free.isEmpty ? held : free;
+    if (shortcut.isEmpty && !busy) return const SizedBox.shrink();
+    final text = busy
+        ? t('Press {key} to cancel', '按 {key} 取消')
+        : free.isEmpty
+        ? t('Hold {key} and speak', '按住 {key} 说话')
+        : desktop.totals.all.words == 0
+        ? desktop.l('home.newUserHint')
+        : t('Press {key} and speak', '按 {key} 开始说话');
+    final [before, ...after] = text.split('{key}');
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: before),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                for (final key
+                    in busy ? const ['Esc'] : shortcutKeys(desktop, shortcut))
+                  KeyCap(key),
+              ],
+            ),
+          ),
+          TextSpan(text: after.join()),
+        ],
+      ),
+      style: AppTextStyle.subheadline
+          .of(context)
+          .copyWith(color: context.colorScheme.onSurfaceVariant, height: 1.6),
+    );
+  }
+}
+
+/// A microphone on a round shape that opens into petals and turns while it is
+/// [lively].
+class _DictateButton extends StatefulWidget {
+  const _DictateButton({
+    required this.label,
+    required this.lively,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool lively;
+  final VoidCallback? onTap;
+
+  @override
+  State<_DictateButton> createState() => _DictateButtonState();
+}
+
+class _DictateButtonState extends State<_DictateButton>
+    with TickerProviderStateMixin {
+  late final _opening = AnimationController(
+    vsync: this,
+    value: widget.lively ? 1 : 0,
+  );
+  late final _turning = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  );
+  late final _open = CurvedAnimation(
+    parent: _opening,
+    curve: Curves.easeOutBack,
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _opening.duration = context.motionDuration(
+      const Duration(milliseconds: 420),
+    );
+    _turn();
+  }
+
+  @override
+  void didUpdateWidget(_DictateButton old) {
+    super.didUpdateWidget(old);
+    if (widget.lively == old.lively) return;
+    widget.lively ? _opening.forward() : _opening.reverse();
+    _turn();
+  }
+
+  void _turn() {
+    if (widget.lively && !context.disableAnimations) {
+      if (!_turning.isAnimating) _turning.repeat();
+    } else {
+      _turning.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    _opening.dispose();
+    _turning.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final enabled = widget.onTap != null;
+    final fill = enabled || widget.lively
+        ? colors.primary
+        : colors.onSurface.withValues(alpha: 0.12);
+    return Tooltip(
+      message: widget.label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.label,
+        child: PressRegion(
+          onTap: widget.onTap,
+          shape: AppShape.circle,
+          overlay: PressRegion.focusOverlay,
+          child: SizedBox.square(
+            dimension: 104,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _Petals(_open, _turning, fill)),
+                  ),
+                ),
+                GlyphIcon(
+                  AppGlyphs.mic,
+                  size: 38,
+                  fill: 1,
+                  color: enabled || widget.lively
+                      ? colors.onPrimary
+                      : colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final _petals = Morph(MaterialShapes.circle, MaterialShapes.cookie9Sided);
+
+class _Petals extends CustomPainter {
+  _Petals(this.open, this.turn, this.color)
+    : super(repaint: Listenable.merge([open, turn]));
+
+  final Animation<double> open;
+  final Animation<double> turn;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void shape(double scale, double angle, Color color) {
+      canvas
+        ..save()
+        ..translate(size.width / 2, size.height / 2)
+        ..rotate(angle)
+        ..scale(size.width * scale)
+        ..translate(-0.5, -0.5)
+        ..drawPath(
+          _petals.toPath(progress: open.value.clamp(0, 1)),
+          Paint()..color = color,
+        )
+        ..restore();
+    }
+
+    final angle = turn.value * 2 * math.pi;
+    shape(
+      0.86 + 0.14 * open.value,
+      -angle,
+      color.withValues(alpha: color.a * 0.18),
+    );
+    shape(0.74 + 0.04 * open.value, angle, color);
+  }
+
+  @override
+  bool shouldRepaint(_Petals old) => old.color != color;
+}
+
+/// The words of the last seven days.
+class _Week extends StatelessWidget {
+  const _Week();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:l, :t, :locale, :totals, :prefs) = desktop;
+    final days = lastDays(7);
+    final week = days.fold(const Tally(), (sum, day) => sum + totals.on(day));
+    final saved = week.savedAt(prefs.number('typingSpeed'));
+    return FigureCard(
+      glyph: AppGlyphs.chart,
+      title: t('Last 7 days', '最近 7 天'),
+      end: Glyphs.chevronForward,
+      label: l('nav.usage'),
+      onTap: () => desktop.open(AppPage.usage),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 12,
+            children: [
+              Expanded(
+                child: Figure(
+                  readableNumber(desktop, week.words),
+                  unit: t(week.words == 1 ? 'word' : 'words', '字'),
+                ),
+              ),
+              // Less than a minute says nothing.
+              if (saved >= 60)
+                Text(
+                  t(
+                    '${readableTime(desktop, saved)} saved',
+                    '节省 ${readableTime(desktop, saved)}',
+                  ),
+                  style: context.listCaptionStyle,
+                ),
+            ],
+          ),
+          BarChart(height: 52, current: days.length - 1, [
+            for (final day in days)
+              (
+                value: totals.on(day).words,
+                label: DateFormat.E(locale).format(day),
+                tip:
+                    '${DateFormat.MMMEd(locale).format(day)} · '
+                    '${readableWords(desktop, totals.on(day).words)}',
+              ),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// What is chosen for the next dictation. A click opens a menu of the others,
+/// or what has to be set up first.
+class _Choice<T> extends StatelessWidget {
+  const _Choice({
+    required this.glyph,
+    required this.title,
+    required this.text,
+    this.problem = false,
+    this.options = const [],
+    this.value,
+    this.onChanged,
+    this.onTap,
+  });
+
+  final Glyph glyph;
+  final String title;
+
+  /// What is chosen, or what is wrong.
+  final String text;
+  final bool problem;
+  final List<(T, String)> options;
+  final T? value;
+  final ValueChanged<T>? onChanged;
+
+  /// Instead of a menu.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final onChanged = this.onChanged;
+    Widget card(VoidCallback? onTap, Glyph? end) => FigureCard(
+      glyph: glyph,
+      title: title,
+      end: end,
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+      child: SwapText(
+        // What is missing is written for the end of a line.
+        problem ? toBeginningOfSentenceCase(text) : text,
+        maxLines: 1,
+        style: AppTextStyle.subheadline
+            .of(context, emphasized: true)
+            .copyWith(color: problem ? colors.onWarningContainer : null),
+      ),
+    );
+    if (onChanged == null) {
+      return card(onTap, onTap == null ? null : Glyphs.chevronForward);
+    }
+    return PopupAnchor(
+      targetBuilder: (open) => card(open, Glyphs.picker),
+      popupBuilder: (_) =>
+          optionsMenu<T?>(options, value, (choice) => onChanged(choice as T)),
+    );
+  }
+}
+
+class _Microphone extends StatelessWidget {
+  const _Microphone();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final (:options, :gone) = microphones(desktop);
+    final chosen = desktop.prefs.text('selectedMic');
+    final system = desktop.mics
+        .where((mic) => mic['default'] == true)
+        .firstOrNull;
+    return _Choice(
+      glyph: AppGlyphs.mic,
+      title: desktop.l('mic.select'),
+      // The card has no room to say that it is also the default.
+      text: chosen.isEmpty && system != null
+          ? '${system['name']}'
+          : options.where((option) => option.$1 == chosen).first.$2,
+      problem: gone,
+      options: options,
+      value: chosen,
+      onChanged: (mic) => desktop.save({'selectedMic': mic}),
+    );
+  }
+}
+
+/// Why speech cannot be recognized, or nothing.
+String speechProblem(Desktop desktop) {
+  final Desktop(:l, :prefs, :localModel, speechService: service) = desktop;
+  return prefs.text('workMode') == 'local'
+      ? (localModel?['installed'] == true
+            ? ''
+            : l('modeStatus.modelNotDownloaded'))
+      : service == null
+      ? l('modeStatus.noAsrService')
+      : desktop.missing(service);
+}
+
+/// Which model or service recognizes speech, on this computer or not.
+class _Speech extends StatelessWidget {
+  const _Speech();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:l, :prefs, :localModel, speechService: service) = desktop;
+    final problem = speechProblem(desktop);
+    if (problem.isNotEmpty) {
+      return _Choice<void>(
+        glyph: AppGlyphs.volume,
+        title: l('nav.speech'),
+        text: problem,
+        problem: true,
+        onTap: () => desktop.open(AppPage.speech),
+      );
+    }
+    final local = prefs.text('workMode') == 'local';
+    final titles = [
+      for (final row in desktop.services(ServiceKind.asr))
+        desktop.titleOf(ServiceKind.asr, row),
+    ];
+    // Several of one provider are told apart by their models.
+    String name(Json row) {
+      final title = desktop.titleOf(ServiceKind.asr, row);
+      return titles.where((other) => other == title).length > 1
+          ? desktop.nameOf(ServiceKind.asr, row)
+          : title;
+    }
+
+    return _Choice<(String, Object?)>(
+      glyph: AppGlyphs.volume,
+      title: l('nav.speech'),
+      text: local ? modelName(desktop, localModel!) : name(service!),
+      options: [
+        for (final model in desktop.models)
+          if (model['installed'] == true)
+            (('local', model['id']), modelName(desktop, model)),
+        for (final row in desktop.services(ServiceKind.asr))
+          if (desktop.missing(row).isEmpty)
+            (('cloud_api', row['id']), name(row)),
+      ],
+      value: local
+          ? ('local', localModel!['id'])
+          : ('cloud_api', service!['id']),
+      onChanged: desktop.busy
+          ? null
+          : (choice) => desktop.save({
+              'workMode': choice.$1,
+              if (choice.$1 == 'cloud_api')
+                ServiceKind.asr.active: choice.$2
+              else if (choice.$2 != prefs.text('localAsr.modelId')) ...{
+                'localAsr.modelId': choice.$2,
+                'localAsr.language': 'auto',
+              },
+            }),
+    );
+  }
+}
+
+/// How AI edits the next dictation. The title bar has the switch for it.
+class _Cleanup extends StatelessWidget {
+  const _Cleanup();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:l, :t, :prefs, :styles, aiService: service) = desktop;
+    final on = prefs.flag('aiEnabled');
+    Widget fixed(String text, AppPage page, {bool problem = false}) =>
+        _Choice<void>(
+          glyph: AppGlyphs.sparkle,
+          title: l('titleBar.aiCleanup'),
+          text: text,
+          problem: problem,
+          onTap: () => desktop.open(page),
+        );
+    if (on && desktop.speechCleansUp) {
+      return fixed(t('By the speech service', '由语音服务完成'), AppPage.speech);
+    }
+    final problem = service == null
+        ? t('No AI service', '没有 AI 服务')
+        : desktop.missing(service);
+    if (on && problem.isNotEmpty) {
+      return fixed(problem, AppPage.ai, problem: true);
+    }
+    final saved = prefs.text('activePresetId');
+    final chosen =
+        styles.where((style) => style.id == saved).firstOrNull ??
+        styles.firstWhere((style) => style.id == defaultStyle);
+    return _Choice<String>(
+      glyph: AppGlyphs.sparkle,
+      title: l('titleBar.aiCleanup'),
+      text: on ? chosen.name : t('Off', '已关闭'),
+      options: [for (final style in styles) (style.id, style.name)],
+      // Off, no style is in use, and choosing one turns it on.
+      value: on ? chosen.id : null,
+      onChanged: (style) =>
+          desktop.save({'activePresetId': style, if (!on) 'aiEnabled': true}),
     );
   }
 }
@@ -271,23 +647,32 @@ class _RecentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final text = Entry(row).words;
-    final time = DateTime.fromMillisecondsSinceEpoch(
-      (row['timestamp']! as num).toInt(),
-    );
-    final colors = context.colorScheme;
+    final entry = Entry(row);
+    final time = entry.time;
+    String day(DateTime time) => DateFormat('yyyyMMdd').format(time);
+    final today = day(time) == day(DateTime.now());
     return DecorationListItem(
-      title: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        DateFormat.MMMd(desktop.locale).add_jm().format(time),
-        style: AppTextStyle.footnote
-            .of(context)
-            .copyWith(color: colors.onSurfaceVariant),
+      title: Text(entry.words, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          Text(
+            (today
+                    ? DateFormat.jm(desktop.locale)
+                    : DateFormat.MMMd(desktop.locale).add_jm())
+                .format(time),
+            style: context.listCaptionStyle,
+          ),
+          CopyButton(() => entry.words),
+        ],
       ),
-      trailing: IconButton(
-        tooltip: desktop.l('record.copy'),
-        onPressed: () => desktop.copy(text),
-        icon: const GlyphIcon(Glyphs.copy),
+      contentPadding: EdgeInsetsDirectional.only(
+        start: context.listInsets.leading,
+        end: math.max(
+          0,
+          context.listInsets.leading - blankAfterButton(context, Glyphs.copy),
+        ),
       ),
     );
   }

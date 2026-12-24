@@ -3,75 +3,66 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
+import '../editor.dart';
 import '../fields.dart';
 import '../glyphs.dart';
 import '../rows.dart';
-import 'editor.dart';
+import '../shell/page.dart';
 import 'lists.dart';
 import 'prompts.dart';
 import 'sortable.dart';
+import '../shell/panel.dart';
 
 List<String> _names(Json rule, String kind) =>
     ((rule['matcher'] as Json?)?[kind] as List?)?.cast<String>() ?? const [];
 
-/// How a rule recognizes its app, in words.
-String _matcher(Desktop desktop, Json rule) {
-  final apps = _names(rule, 'processNames');
-  final kinds = {
-    'matcherProcess${desktop.health.mac ? 'Mac' : ''}': apps,
-    if (apps.isEmpty) ...{
-      'matcherWindow': _names(rule, 'windowTitleIncludes'),
-      'matcherClass': _names(rule, 'windowClasses'),
-      'matcherControl': _names(rule, 'automationIds'),
-    },
-  };
-  return [
-    for (final MapEntry(:key, :value) in kinds.entries)
-      if (value.isNotEmpty)
-        desktop.l('appPrompt.$key', {'value': value.join(', ')}),
-  ].join(' | ');
-}
+/// Changes how AI edits in some apps.
+class RulesPage extends StatelessWidget {
+  const RulesPage({super.key});
 
-/// The rules that change how AI edits in some apps.
-SortableSection rulesSection(BuildContext context) {
-  final desktop = Desktop.of(context);
-  final Desktop(:l, :health, :appRules, :ruleName) = desktop;
-  final rules = {for (final rule in appRules) '${rule['id']}': rule};
-  return SortableSection(
-    title: l('appPrompt.title'),
-    footer:
-        '${l('appPrompt.desc${health.mac ? 'Mac' : ''}')}\n'
-        '${l('appPrompt.orderHint')}',
-    actions: [
-      IconButtonData(
-        glyph: AppGlyphs.add,
-        tooltip: l('appPrompt.newRule'),
-        onPressed: () => showEditor(context, const RuleEditor()),
-      ),
-    ],
-    ids: rules.keys.toList(),
-    row: (id) {
-      final rule = rules[id]!;
-      return SettingRow(
-        title: ruleName(rule),
-        subtitle: [
-          l('appPrompt.${rule['builtin'] == true ? 'builtin' : 'custom'}'),
-          if (_matcher(desktop, rule) case final text when text.isNotEmpty)
-            text,
-        ].join(' · '),
-        trailingInset: Switch.edgeInset,
-        trailing: Switch(
-          value: rule['enabled'] == true,
-          semanticLabel: ruleName(rule),
-          onChanged: (on) => desktop.enableRule(id, on),
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:l, :appRules, :ruleName, :styles) = desktop;
+    final rules = {for (final rule in appRules) '${rule['id']}': rule};
+    return AppPageView(
+      AppPage.rules,
+      sections: [
+        SortableSection(
+          title: l('appPrompt.orderHint'),
+          actions: [
+            IconButtonData(
+              glyph: AppGlyphs.add,
+              tooltip: l('appPrompt.newRule'),
+              onPressed: () => showPanel<void>(context, const RuleEditor()),
+            ),
+          ],
+          ids: rules.keys.toList(),
+          row: (id) {
+            final rule = rules[id]!;
+            final style = styles
+                .where((style) => style.id == rule['presetId'])
+                .firstOrNull;
+            return SettingRow(
+              title: ruleName(rule),
+              subtitle: style?.name,
+              trailingInset: Switch.edgeInset,
+              trailing: Switch(
+                value: rule['enabled'] == true,
+                semanticLabel: ruleName(rule),
+                onChanged: (on) => desktop.enableRule(id, on),
+              ),
+              onTap: () => showPanel<void>(context, RuleEditor(rule: rule)),
+            );
+          },
+          onSort: desktop.sortRules,
         ),
-        onTap: () => showEditor(context, RuleEditor(rule: rule)),
-      );
-    },
-    onSort: desktop.sortRules,
-  );
+      ],
+    );
+  }
 }
 
 /// Makes a rule for another app, or changes [rule].
@@ -85,6 +76,7 @@ class RuleEditor extends StatefulWidget {
 }
 
 class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
+  /// Seconds to switch to the other app.
   static const _wait = 5;
 
   final _name = TextEditingController();
@@ -152,19 +144,13 @@ class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
       final bundle = health.mac ? '${app?['bundleId'] ?? ''}' : '';
       final process = '${app?['processName'] ?? ''}';
       final id = (bundle.isEmpty ? process : bundle).trim();
-      final title = '${app?['windowTitle'] ?? ''}';
       if (id.isEmpty) {
         hint = l('appPrompt.detectMissing$mac');
       } else if (_ourselves.hasMatch(id)) {
         hint = l('appPrompt.detectSelf');
       } else {
         found = id;
-        hint = l('appPrompt.detectFound', {
-          'process': id,
-          'title': title.isEmpty
-              ? ''
-              : l('appPrompt.detectTitle', {'title': title}),
-        });
+        hint = '';
       }
     } catch (_) {
       hint = l('appPrompt.detectFailed$mac');
@@ -231,9 +217,13 @@ class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
     final byWindow =
         rule != null &&
         _names(rule, 'processNames').isEmpty &&
-        _matcher(desktop, rule).isNotEmpty;
+        const [
+          'windowTitleIncludes',
+          'windowClasses',
+          'automationIds',
+        ].any((kind) => _names(rule, kind).isNotEmpty);
     final valid = _name.text.trim().isNotEmpty && (apps.isNotEmpty || byWindow);
-    return EditorCard(
+    return EditorPanel(
       title: rule == null ? l('appPrompt.newRule') : desktop.ruleName(rule),
       busy: busy,
       dirty:
@@ -244,18 +234,17 @@ class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
       side: rule == null
           ? null
           : builtIn
-          ? TextButton(
+          ? RestoreButton(
               onPressed: () => setState(() {
                 _base = desktop.ourRule('${rule['id']}');
                 _fill();
               }),
-              child: Text(l('appPrompt.restoreDefault')),
             )
           : DeleteButton(
-              label: l('appPrompt.delete'),
+              label: l('common.delete'),
               onPressed: () => _delete(desktop, rule),
             ),
-      save: l(rule == null ? 'appPrompt.add' : 'appPrompt.saveRule'),
+      save: l('common.save'),
       onSave: valid && !_detecting ? () => _save(desktop, apps) : null,
       children: [
         if (!builtIn) ...[
@@ -272,15 +261,11 @@ class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
             enabled: !_detecting,
           ),
           SettingSection(
-            footer: _left > 0
-                ? l('appPrompt.switchHint')
-                : _hint.isNotEmpty
-                ? _hint
-                : l('appPrompt.detectHint$mac', {'seconds': _wait}),
             rows: [
               SettingRow(
-                glyph: AppGlyphs.target,
                 title: l('appPrompt.detectCurrent'),
+                subtitle: _left > 0 ? l('appPrompt.switchHint') : _hint,
+                problem: _left == 0,
                 trailing: _left > 0
                     ? Text(l('appPrompt.detectCountdown', {'seconds': _left}))
                     : null,
@@ -302,12 +287,7 @@ class _RuleEditorState extends State<RuleEditor> with SavesAndCloses {
             ),
           ],
         ),
-        NamedField(
-          name: l('appPrompt.appendPrompt'),
-          text: _extra,
-          hint: l('appPrompt.appendPlaceholder${rule == null ? 'New' : ''}'),
-          lines: 4,
-        ),
+        NamedField(name: l('appPrompt.appendPrompt'), text: _extra, lines: 4),
       ],
     );
   }

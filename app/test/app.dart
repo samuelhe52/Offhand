@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -6,8 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:offhand/app_page.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/main.dart';
+import 'package:offhand/scale.dart';
+import 'package:offhand/shell/panel.dart';
+import 'package:offhand/shell/sidebar.dart';
+import 'package:prism_ui/prism_ui.dart' show IconButton, SegmentedControl;
 
 import 'fake_core.dart';
 
@@ -18,7 +24,13 @@ void testApp(
   String name,
   WidgetTesterCallback body, {
   TargetPlatform platform = TargetPlatform.macOS,
-}) => testWidgets(name, body, variant: TargetPlatformVariant.only(platform));
+  bool skip = false,
+}) => testWidgets(
+  name,
+  body,
+  variant: TargetPlatformVariant.only(platform),
+  skip: skip,
+);
 
 /// Opens the app on [core] in a window of [size], and answers what the native
 /// window would.
@@ -28,13 +40,18 @@ Future<Desktop> openApp(
   Size size = const Size(1120, 768),
 }) async {
   tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1;
+  // As `ScaledBinding` does it.
+  tester.view.devicePixelRatio = interfaceScale;
   addTearDown(tester.view.reset);
   answer(tester, 'offhand/window', (_) => null);
   await initializeDateFormatting();
   final desktop = Desktop(core);
   addTearDown(desktop.dispose);
   await desktop.load();
+  followScale(desktop);
+  void rescale() => tester.view.devicePixelRatio = interfaceScale;
+  desktop.addListener(rescale);
+  rescale();
   await tester.pumpWidget(
     RepaintBoundary(
       key: _screen,
@@ -70,25 +87,105 @@ Future<void> fromWindow(WidgetTester tester, String method, Object? value) =>
 /// Lets what a click started finish. A menu acts only once it has closed.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
-  await tester.pump(const Duration(seconds: 1));
-  await tester.pump(const Duration(seconds: 1));
+  for (var i = 0; i < 3; i++) {
+    await tester.pump(const Duration(seconds: 1));
+  }
 }
 
 /// Clicks [finder], after scrolling to it if it is out of sight.
 Future<void> tap(WidgetTester tester, Finder finder) async {
   if (finder.hitTestable().evaluate().isEmpty) {
-    await tester.ensureVisible(finder);
+    // The middle, clear of the title bar.
+    await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
     await settle(tester);
   }
   await tester.tap(finder);
   await settle(tester);
 }
 
-/// Opens a page from the sidebar.
-Future<void> openPage(WidgetTester tester, String title) async {
-  await tester.tap(find.text(title).first);
-  await tester.pump();
-  await tester.pump(const Duration(seconds: 1));
+/// Opens [page] the way a person does: its place in the sidebar, and then the
+/// row that leads to it.
+Future<void> openPage(WidgetTester tester, AppPage page) async {
+  final desktop = Desktop.of(tester.element(find.byType(Sidebar)));
+  final place = placeButton(desktop, page.place);
+  if (desktop.page.value.place != page.place) {
+    await tester.tap(place);
+    await settle(tester);
+  }
+  if (desktop.page.value == page) return;
+  // The place that is in front goes back to its first page. Settings keeps its
+  // tab, which are all in sight.
+  if (desktop.page.value.isPanel) {
+    await tester.tap(place);
+    await settle(tester);
+  }
+  if (desktop.page.value == page) return;
+  await tap(tester, await reach(tester, wayTo(desktop, page)));
+  expect(desktop.page.value, page);
+}
+
+/// What leads to [place] in the sidebar, which can be folded into icons.
+Finder placeButton(Desktop desktop, AppPage place) => find.descendant(
+  of: find.byType(Sidebar),
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.label == desktop.l(place.title),
+  ),
+);
+
+/// What opens [page] from its place.
+Finder wayTo(Desktop desktop, AppPage page) => page.isTab
+    ? find.descendant(
+        of: find.byType(SegmentedControl<AppPage>),
+        matching: find.bySemanticsLabel(
+          page == AppPage.general
+              ? desktop.t('General', '通用')
+              : desktop.l(page.title),
+        ),
+      )
+    : find.text(
+        page == AppPage.usage
+            ? desktop.t('Last 7 days', '最近 7 天')
+            : desktop.l(page.title),
+      );
+
+/// What of [finder] is in the panel in front.
+Finder inPanel(Finder finder) =>
+    find.descendant(of: find.byType(Panel).last, matching: finder);
+
+/// Closes the panel in front with its own button.
+Future<void> closePanel(WidgetTester tester) =>
+    tap(tester, inPanel(find.byType(IconButton)).first);
+
+/// The list of the page or panel in front.
+Finder get list {
+  final lists = find.byElementPredicate(
+    (element) =>
+        element.widget is Scrollable &&
+        (element.widget as Scrollable).axisDirection == AxisDirection.down &&
+        // Not a list or a field inside it.
+        element.findAncestorWidgetOfExactType<Scrollable>() == null,
+  );
+  final panels = find.byType(Panel);
+  return panels.evaluate().isEmpty
+      ? lists.hitTestable().last
+      : find.descendant(of: panels.last, matching: lists).first;
+}
+
+/// Scrolls until [finder] is built and in sight, and answers it.
+Future<Finder> reach(WidgetTester tester, Finder finder) async {
+  if (finder.hitTestable().evaluate().isEmpty) {
+    // Not `scrollUntilVisible`, which may stop below the title of the page.
+    final position = tester.state<ScrollableState>(list).position;
+    for (var at = 0.0; ; at += 200) {
+      position.jumpTo(math.min(at, position.maxScrollExtent));
+      await settle(tester);
+      if (finder.hitTestable().evaluate().isNotEmpty) break;
+      if (at > position.maxScrollExtent) fail('Not on this page: $finder');
+    }
+  }
+  return finder.hitTestable().last;
 }
 
 /// Saves what is on screen to `$OFFHAND_SHOTS`, for looking at it.
@@ -98,7 +195,7 @@ Future<void> shoot(WidgetTester tester, String name) async {
   final boundary =
       _screen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   await tester.runAsync(() async {
-    final image = await boundary.toImage();
+    final image = await boundary.toImage(pixelRatio: 2 * interfaceScale);
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     File('$folder/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
   });

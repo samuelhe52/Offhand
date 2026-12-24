@@ -17,7 +17,7 @@ The interface is in English and Chinese.
 
 ## Install
 
-There is no download yet, so you build Offhand yourself. You need a Mac with Apple silicon and macOS 14 or later, [Xcode](https://developer.apple.com/xcode/), [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
+There is no download yet, so you build Offhand yourself. You need a Mac with Apple silicon and macOS 14 or later, [Xcode](https://developer.apple.com/xcode/) 26 or later, [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
 
 ```sh
 git clone https://github.com/samuelhe52/Offhand.git
@@ -30,8 +30,8 @@ make install
 
 ## Your first dictation
 
-1. Allow the microphone, and allow Offhand to control your Mac so that it can see your shortcut and type for you. **Settings → System permissions** shows what is missing. On macOS 27.3 and later, choose **Override System Protections** there, not **Choose Apps**.
-2. Under **Voice engine**, download a model.
+1. Allow the microphone, and allow Offhand to control your Mac so that it can see your shortcut and type for you. **Home** shows what is missing. On macOS 27.3 and later, choose **Override System Protections** there, not **Choose Apps**.
+2. Under **Speech**, download a model.
 3. Click into any text field, press the shortcut shown on Home, speak, and press it again.
 
 Press Esc to cancel. If an app refuses the text, it is still on your clipboard.
@@ -53,14 +53,14 @@ A model starts loading the moment you start talking. Under **Advanced** you can 
 
 ## AI cleanup and privacy
 
-Cleanup is optional and needs an AI service. DeepSeek is quick and cheap, and any OpenAI-compatible address works, including one on your own computer. Add it under **AI providers**, then choose a style under **AI cleanup**:
+Cleanup is optional and needs an AI service. DeepSeek is quick and cheap, and any OpenAI-compatible address works, including one on your own computer. Add it under **AI**, then choose a style there:
 
 | Style | What it does |
 | --- | --- |
 | Light | Fixes errors and punctuation, and leaves the rest as you said it |
 | Clean | Also removes fillers and things you took back, in your own words |
 | Organized | Turns separate points into a list or short paragraphs |
-| For coding agents | Gets file names, commands and limits exactly right |
+| For coding agents | Gets file names and commands exactly right, and otherwise keeps your wording |
 
 What leaves your computer depends on what you turn on:
 
@@ -71,7 +71,7 @@ What leaves your computer depends on what you turn on:
 | Cloud recognition | Goes to your speech service | Comes back from it, and goes to your AI service if cleanup is on |
 | Translating or asking a question | As above | Always goes to your AI service |
 
-With **Context awareness** on, a little text around your cursor goes to the AI service too. Offhand has no account, no telemetry and no server of its own.
+With **Use the text around the cursor** on, a little text around your cursor goes to the AI service too. Offhand has no account, no telemetry and no server of its own.
 
 Your settings, API keys, history and recordings are in `~/Library/Application Support/io.github.samuelhe52.offhand`. They are not encrypted, and neither are full backups, so treat both as private.
 

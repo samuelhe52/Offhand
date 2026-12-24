@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_page.dart';
+import 'scale.dart';
 
 /// The native window around the pages: `MainFlutterWindow.swift` and, on
 /// Windows, `window.cpp`.
@@ -21,6 +24,10 @@ abstract final class AppWindow {
 
   /// Whether keys go to this window. The app can be active without it.
   static Stream<bool> get focus => _focus.stream;
+
+  /// Whether the system asks for less motion. Flutter does not hear that on a
+  /// Mac.
+  static final still = ValueNotifier(false);
 
   static ValueChanged<String>? _onColor;
 
@@ -47,13 +54,37 @@ abstract final class AppWindow {
           _fn.add(call.arguments as bool);
         case 'focus':
           _focus.add(call.arguments as bool);
+        case 'still':
+          still.value = call.arguments as bool;
         case 'color':
           _onColor?.call(call.arguments as String);
       }
     });
+    if (Platform.isMacOS) {
+      still.value = await _channel.invokeMethod<bool>('still') ?? false;
+    }
     // A menu can open the window before anything here is listening.
     final page = await _channel.invokeMethod<String>('page');
     if (page != null) _pages.add(AppPage.values.byName(page));
+  }
+
+  static double _sidebar = 0;
+  static (double, double) _title = (0, 0);
+  static List<double> _free = const [];
+
+  /// The parts of the title bar that hold no control: all of it above the
+  /// [sidebar], which is that wide, and from the start to the end of a [title].
+  /// A double click there zooms the window. Only a Mac needs it.
+  static void setFreeSpace({double? sidebar, (double, double)? title}) {
+    _sidebar = sidebar ?? _sidebar;
+    _title = title ?? _title;
+    final points = [
+      for (final end in [0.0, _sidebar, _title.$1, _title.$2])
+        end * interfaceScale,
+    ];
+    if (listEquals(points, _free) || !Platform.isMacOS) return;
+    _free = points;
+    unawaited(_channel.invokeMethod('free', points));
   }
 
   /// Makes the title bar and the sidebar's material light, dark or, for

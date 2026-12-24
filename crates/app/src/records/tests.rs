@@ -79,26 +79,25 @@ fn literal_search_paginates_matches_and_editing_updates_statistics() {
     .unwrap();
     store.delete(&other.id).unwrap();
     let stats = totals(&db, None).unwrap();
-    assert_eq!((stats.count, stats.characters, stats.longest), (2, 2, 1.0));
-    assert_eq!(stats.seconds, 1.0);
-    assert_eq!((stats.transcripts, stats.active_days), (1, 1));
+    let [day] = stats.days.values().collect::<Vec<_>>()[..] else {
+        panic!("Both are from one day");
+    };
+    // The one that was edited to nothing counts, but not how long it was.
+    assert_eq!((day.count, day.words, day.talking), (2, 2, 1.0));
     assert_eq!(stats.hours.iter().sum::<u64>(), 2);
-    assert_eq!(
-        (
-            stats.apps["Notes"],
-            stats.modes["cloud_api"],
-            stats.presets["clean"]
-        ),
-        (2, 2, 2)
-    );
-    assert_eq!(totals(&db, Some(first.timestamp + 1)).unwrap().count, 0);
+    assert_eq!((stats.apps["Notes"], stats.presets["clean"]), (2, 2));
+    let later = totals(&db, Some(first.timestamp + 1)).unwrap();
+    assert!(later.days.is_empty());
     assert!(store.recording(&other.id).is_err());
 }
 
 #[test]
 fn usage_counts_failed_attempts_but_not_their_duration_as_dictation() {
     let (_dir, store) = profile();
-    let first = add(&store, "hello");
+    let mut first = add(&store, "hello");
+    first.meta.insert("asrMs".into(), json!(400));
+    first.meta.insert("llmMs".into(), json!(1100));
+    store.finish(&first).unwrap();
     let mut failed = Record {
         id: "failure".into(),
         timestamp: first.timestamp + 2 * 86_400_000,
@@ -113,34 +112,63 @@ fn usage_counts_failed_attempts_but_not_their_duration_as_dictation() {
         .begin(&Preferences::default(), &mut failed, &[1; 8000])
         .unwrap();
     let db = reader(&store).unwrap();
-    let all = totals(&db, None).unwrap();
-    assert_eq!(
-        (all.count, all.characters, all.seconds, all.longest),
-        (2, 5, 1.0, 1.0)
-    );
-    assert_eq!(all.first, first.timestamp);
-    assert_eq!((all.transcripts, all.active_days), (1, 2));
+    let shown = |since| {
+        let days = totals(&db, since).unwrap().days;
+        days.into_values()
+            .map(|day| (day.count, day.words, day.talking, day.waiting))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(None), [(1, 1, 1.0, 1.5), (1, 0, 0.0, 0.0)]);
+    assert_eq!(shown(Some(failed.timestamp)), [(1, 0, 0.0, 0.0)]);
     let recent = totals(&db, Some(failed.timestamp)).unwrap();
-    assert_eq!(
-        (
-            recent.count,
-            recent.characters,
-            recent.seconds,
-            recent.longest
-        ),
-        (1, 0, 0.0, 0.0)
-    );
-    assert_eq!(recent.hours.iter().sum::<u64>(), 1);
-    assert_eq!((recent.transcripts, recent.active_days), (0, 1));
-    assert_eq!(
-        (
-            recent.apps["Mail"],
-            recent.modes["local"],
-            recent.presets["Memo"]
-        ),
-        (1, 1, 1)
-    );
+    assert_eq!((recent.apps["Mail"], recent.presets["Memo"]), (1, 1));
     assert!(!recent.apps.contains_key("Notes"));
+}
+
+#[test]
+fn an_edit_of_selected_text_counts_only_what_was_said() {
+    let (_dir, store) = profile();
+    let mut edit = add(&store, "make this shorter");
+    edit.llm_text = "A long passage that the person had written before".into();
+    edit.meta.insert("action".into(), json!("selection"));
+    store.finish(&edit).unwrap();
+    let days = totals(&reader(&store).unwrap(), None).unwrap().days;
+    assert_eq!(days.values().map(|day| day.words).collect::<Vec<_>>(), [3]);
+}
+
+#[test]
+fn waiting_for_an_answer_is_not_dictating() {
+    let (_dir, store) = profile();
+    let mut question = add(&store, "why is the sky blue");
+    for (name, value) in [
+        ("asrMs", json!(500)),
+        ("llmMs", json!(60_000)),
+        ("action", json!("ask")),
+    ] {
+        question.meta.insert(name.into(), value);
+    }
+    store.finish(&question).unwrap();
+    let days = totals(&reader(&store).unwrap(), None).unwrap().days;
+    assert_eq!(
+        days.values().map(|day| day.waiting).collect::<Vec<_>>(),
+        [0.5]
+    );
+}
+
+#[test]
+fn words_are_counted_as_a_word_processor_does() {
+    for (text, words, typed) in [
+        ("", 0, 0.),
+        ("Don't move it to 3.14, please.", 6, 6.),
+        ("把会议改到三点。", 7, 7. * CHARACTER),
+        ("用 Flutter 写的app", 5, 2. + 3. * CHARACTER),
+        ("… — 。", 0, 0.),
+        ("cafe\u{301}s ouverts", 2, 2.),
+    ] {
+        let (counted, effort) = count_words(text);
+        assert_eq!(counted, words, "{text}");
+        assert!((effort - typed).abs() < 1e-9, "{text}");
+    }
 }
 
 #[test]

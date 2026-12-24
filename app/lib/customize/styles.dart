@@ -8,10 +8,11 @@ import '../glyphs.dart';
 import '../rows.dart';
 import '../shortcut_row.dart';
 import '../shortcuts.dart';
-import 'editor.dart';
+import '../editor.dart';
 import 'lists.dart';
 import 'prompts.dart';
 import 'sortable.dart';
+import '../shell/panel.dart';
 
 /// The cleanup styles, with the one in use marked.
 SortableSection stylesSection(BuildContext context) {
@@ -30,13 +31,12 @@ SortableSection stylesSection(BuildContext context) {
   };
   Widget row(Style style) => SettingRow(
     title: style.name,
+    leading: RowCheck(shown: style.id == active),
     subtitle: [
-      if (style.builtIn) l('promptPreset.builtin'),
+      if (style.builtIn) l('promptPreset.builtinDesc.${style.id}'),
       if (shortcuts[style.id] case final shortcut?)
         shortcutName(desktop, shortcut),
-      if (style.builtIn) l('promptPreset.builtinDesc.${style.id}'),
     ].join(' · '),
-    selected: style.id == active,
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
@@ -51,41 +51,28 @@ SortableSection stylesSection(BuildContext context) {
               foregroundColor: context.colorScheme.onWarningContainer,
             ),
           ),
-        if (style.id == active) const SelectionCheck(),
         IconButton(
-          tooltip: '${l('promptPreset.edit')} ${style.name}',
-          onPressed: () => showEditor(context, StyleEditor(style: style)),
+          tooltip: '${l('common.edit')} ${style.name}',
+          onPressed: () => showPanel<void>(context, StyleEditor(style: style)),
           icon: const GlyphIcon(AppGlyphs.edit),
         ),
       ],
     ),
-    trailingInset: IconButton.edgeInsetOf(context),
+    trailingInset: blankAfterButton(context, AppGlyphs.edit),
     onTap: style.id == active
         ? null
         : () => desktop.save({'activePresetId': style.id}),
   );
   return SortableSection(
     title: l('promptPreset.title'),
-    footer: l('promptPreset.desc'),
     actions: [
       IconButtonData(
         glyph: AppGlyphs.add,
         tooltip: l('promptPreset.createTitle'),
-        onPressed: () => showEditor(context, const StyleEditor()),
+        onPressed: () => showPanel<void>(context, const StyleEditor()),
       ),
     ],
     before: [
-      SegmentsRow(
-        title: l('promptPreset.promptLanguage'),
-        width: 200,
-        segments: [
-          ('zh-CN', l('promptPreset.languageZh')),
-          ('en', l('promptPreset.languageEn')),
-        ],
-        value: promptLanguage(prefs),
-        onChanged: (language) =>
-            desktop.save({'ai.builtinPromptLanguage': language}),
-      ),
       for (final style in styles)
         if (style.builtIn) row(style),
     ],
@@ -170,11 +157,11 @@ class _StyleEditorState extends State<StyleEditor> with SavesAndCloses {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([_name, _prompt]),
     builder: (context, _) {
-      final Desktop(:l, :health, :styles) = Desktop.of(context);
+      final Desktop(:l, :styles) = Desktop.of(context);
       final style = widget.style;
       final named = _name.text.trim().isNotEmpty;
       final written = _prompt.text.trim().isNotEmpty;
-      return EditorCard(
+      return EditorPanel(
         title: style == null
             ? l('promptPreset.createTitle')
             : l('promptPreset.editTitle', {'name': style.name}),
@@ -183,16 +170,6 @@ class _StyleEditorState extends State<StyleEditor> with SavesAndCloses {
             _prompt.text != _start ||
             _name.text != (style?.name ?? '') ||
             _shortcut != _savedShortcut,
-        note: named && written
-            ? ''
-            : l(
-                'promptPreset.missing'
-                '${named
-                    ? 'Prompt'
-                    : written
-                    ? 'Name'
-                    : 'Both'}',
-              ),
         side: style == null
             ? null
             : style.original == null
@@ -200,11 +177,12 @@ class _StyleEditorState extends State<StyleEditor> with SavesAndCloses {
                 label: l('common.delete'),
                 onPressed: () => _delete(style),
               )
-            : TextButton(
-                onPressed: () => _prompt.text = style.original!,
-                child: Text(l('promptPreset.restoreDefault')),
+            : RestoreButton(
+                onPressed: _prompt.text == style.original
+                    ? null
+                    : () => _prompt.text = style.original!,
               ),
-        save: l('promptPreset.save'),
+        save: l('common.save'),
         onSave: !named || !written
             ? null
             : () => saveAndClose(
@@ -229,7 +207,6 @@ class _StyleEditorState extends State<StyleEditor> with SavesAndCloses {
             ),
           if (style == null)
             SettingSection(
-              footer: l('promptPreset.templateHint'),
               rows: [
                 OptionsRow(
                   title: l('promptPreset.template'),
@@ -254,18 +231,14 @@ class _StyleEditorState extends State<StyleEditor> with SavesAndCloses {
             name: l('promptPreset.systemPrompt'),
             text: _prompt,
             hint: l('promptPreset.systemPromptPlaceholder'),
-            footer: l('promptPreset.systemPromptHint'),
             autofocus: style != null,
             lines: 8,
           ),
           SettingSection(
             rows: [
               ShortcutRow(
-                name: 'presetShortcuts',
+                name: 'presetShortcuts.${style?.id}',
                 title: l('promptPreset.shortcut'),
-                subtitle: l(
-                  'promptPreset.shortcutHint${health.mac ? 'Mac' : ''}',
-                ),
                 value: _shortcut,
                 onChanged: (shortcut) => setState(() => _shortcut = shortcut),
               ),

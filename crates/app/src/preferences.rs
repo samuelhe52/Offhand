@@ -4,7 +4,7 @@ use offhand_keys::Binding;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::{credentials, models::weight, store::message, styles, text::default_replacements};
+use crate::{credentials, models::weight, store::message, styles};
 
 /// Every setting that is not a field of `Preferences`, with its value until the
 /// person changes it. The interface gets these with the settings, so no other
@@ -13,6 +13,11 @@ pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
     let Value::Object(settings) = json!({
         "accentColor": "#0a84ff",
         "colorStyle": "vivid",
+        // How large the window draws everything, from 0.8 to 1.4.
+        "interfaceScale": 0.9,
+        "sidebarCollapsed": false,
+        // Words a minute, which Usage compares dictation with.
+        "typingSpeed": 50,
         "logRetentionDays": 30,
 
         "overlayWaveTheme": "black-rainbow",
@@ -57,7 +62,7 @@ pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
             "stripTrailingPunctuation": false,
             "punctuationToSpace": false,
         },
-        "textReplacements": default_replacements(),
+        "textReplacements": [],
         "customHotwordThemes": [],
         "customThemeActive": {},
         "builtinSetActive": {},
@@ -172,17 +177,6 @@ impl Default for Preferences {
 }
 
 #[test]
-fn effective_settings_expose_existing_replacements_but_respect_an_empty_list() {
-    let prefs: Preferences = serde_json::from_str("{}").unwrap();
-    assert_eq!(
-        prefs.visible().extra["textReplacements"],
-        default_replacements()
-    );
-    let opted_out: Preferences = serde_json::from_str(r#"{"textReplacements":[]}"#).unwrap();
-    assert_eq!(opted_out.visible().extra["textReplacements"], json!([]));
-}
-
-#[test]
 fn a_setting_has_its_default_until_it_is_saved() {
     let saved = |settings: Value| serde_json::from_value::<Preferences>(settings).unwrap();
     let shown = |settings: Value| serde_json::to_value(saved(settings).visible()).unwrap();
@@ -214,6 +208,11 @@ fn only_known_settings_can_be_saved() {
         ("dark", "long")
     );
     assert!(change(json!({"overlayWith":"long"})).is_err());
+    let sized = |scale: f64| change(json!({"interfaceScale":scale})).unwrap().check();
+    assert!(sized(0.8).is_ok() && sized(1.4).is_ok());
+    // Smaller or larger, the slider that puts it right could not be used.
+    assert!(sized(0.).is_err() && sized(9.).is_err());
+    assert!(change(json!({"typingSpeed":0})).unwrap().check().is_err());
 }
 
 impl Preferences {
@@ -328,6 +327,10 @@ impl Preferences {
             || !(-1..=36500).contains(&self.audio_retention_days)
         {
             return Err("Time interval out of range".into());
+        }
+        let scale = self.value("interfaceScale").as_f64().unwrap_or_default();
+        if !(0.8..=1.4).contains(&scale) || !(10..=300).contains(&self.number("typingSpeed")) {
+            return Err("Unsupported setting".into());
         }
         if !matches!(self.work_mode.as_str(), "local" | "cloud_api")
             || self.validated_paste_method().is_none()

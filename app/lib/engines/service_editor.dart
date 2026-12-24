@@ -7,27 +7,30 @@ import 'package:prism_ui/prism_ui.dart';
 import '../core.dart';
 import '../customize/lists.dart';
 import '../desktop.dart';
-import '../glyphs.dart';
+import '../editor.dart';
+import '../forms.dart';
 import '../rows.dart';
-import 'forms.dart';
 import 'services.dart';
+import '../shell/panel.dart';
 
-/// Saves the services, the first of which may replace a saved one, and tests
-/// them if asked to. Answers false when they were refused.
-typedef Submit = Future<bool> Function(List<Json> services, {bool test});
+/// Saves the service, which may replace a saved one. Answers false when it was
+/// refused.
+typedef Submit = Future<bool> Function(Json service);
 
 Future<void> editService(
   BuildContext context, {
   required ServiceKind kind,
   Json? initial,
   required Submit submit,
-}) => showFormSheet(
-  context: context,
-  builder: (context) => _ServiceEditor(
+  Future<bool> Function()? delete,
+}) => showPanel<void>(
+  context,
+  _ServiceEditor(
     desktop: Desktop.of(context),
     kind: kind,
     initial: initial,
     submit: submit,
+    delete: delete,
   ),
 );
 
@@ -52,6 +55,7 @@ class _ServiceEditor extends StatefulWidget {
     required this.kind,
     required this.initial,
     required this.submit,
+    required this.delete,
   });
 
   final Desktop desktop;
@@ -60,6 +64,9 @@ class _ServiceEditor extends StatefulWidget {
   /// Null for a new service.
   final Json? initial;
   final Submit submit;
+
+  /// Asks and then deletes it. Null for a new service.
+  final Future<bool> Function()? delete;
 
   @override
   State<_ServiceEditor> createState() => _ServiceEditorState();
@@ -81,24 +88,13 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       name: TextEditingController(),
   };
 
-  /// The models of an AI service, each of which becomes a service, and the one
-  /// being typed.
-  List<String> _models = [];
-  final _newModel = TextEditingController();
-
-  /// The key came from another service, which the person has not chosen.
-  bool _reused = false;
   bool _saving = false;
   String _error = '';
 
   /// All that can be changed here, when the form opened.
   late final String _before;
-  String get _state => jsonEncode([
-    _draft,
-    _models,
-    _newModel.text,
-    for (final field in _text.values) field.text,
-  ]);
+  String get _state =>
+      jsonEncode([_draft, for (final field in _text.values) field.text]);
 
   /// The address before the last change to it.
   String _lastAddress = '';
@@ -172,11 +168,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
   String? get _savedKey =>
       _sameDestination ? _draft['apiKeyRef'] as String? : null;
 
-  List<String> get _targets => {
-    ..._models,
-    if (_newModel.text.trim() case final typed when typed.isNotEmpty) typed,
-  }.toList();
-
   @override
   void initState() {
     super.initState();
@@ -190,7 +181,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
                 .where((row) => row['id'] == _desktop.prefs.text(_kind.active))
                 .firstOrNull?['provider'];
       _fill(_defaults(provider as String? ?? _providers.first, newId()));
-      _reused = _draft['apiKeyRef'] != null;
     } else if (_asr) {
       // Older settings name the provider and model by their route.
       final model = _desktop.recognitionModel(initial);
@@ -215,7 +205,6 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     for (final field in _text.values) {
       field.dispose();
     }
-    _newModel.dispose();
     super.dispose();
   }
 
@@ -282,16 +271,11 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       field.text = draft[key] as String? ?? '';
     }
     _lastAddress = _address;
-    final model = _text['model']!.text;
-    _models = [if (model.isNotEmpty) model];
-    _newModel.clear();
     _error = '';
   }
 
-  void _changeProvider(String provider) => setState(() {
-    _fill(_defaults(provider, _draft['id']! as String));
-    _reused = _draft['apiKeyRef'] != null;
-  });
+  void _changeProvider(String provider) =>
+      setState(() => _fill(_defaults(provider, _draft['id']! as String)));
 
   /// A key typed for one address must not go to another.
   void _changedAddress() => setState(() {
@@ -322,14 +306,8 @@ class _ServiceEditorState extends State<_ServiceEditor> {
         'apiKeyRef': _draft['otherKeyRef'],
         'otherKeyRef': _draft['apiKeyRef'],
       };
-      _reused = false;
     });
   }
-
-  void _addModel() => setState(() {
-    _models = _targets;
-    _newModel.clear();
-  });
 
   String get _keyWarning {
     final Desktop(:l) = _desktop;
@@ -373,51 +351,46 @@ class _ServiceEditorState extends State<_ServiceEditor> {
 
   /// What to save. A hidden key goes along as a reference, and never together
   /// with a typed one.
-  List<Json> get _rows {
+  Json get _row {
     final key = _value('apiKey');
     final keyRef = key.isEmpty ? _savedKey : null;
     if (!_asr) {
-      final targets = _targets;
-      return [
-        for (final (index, model) in (targets.isEmpty ? [''] : targets).indexed)
-          {
-            'id': index == 0 ? _draft['id'] : newId(),
-            'model': model,
-            'provider': _provider,
-            'apiUrl': _address,
-            'apiKey': _keyless ? '' : key,
-            if (!_keyless) 'apiKeyRef': ?keyRef,
-          },
-      ];
+      return {
+        'id': _draft['id'],
+        'model': _value('model'),
+        'provider': _provider,
+        'apiUrl': _address,
+        'apiKey': _keyless ? '' : key,
+        if (!_keyless) 'apiKeyRef': ?keyRef,
+      };
     }
     final otherKey = (_draft['otherKey'] as String? ?? '').trim();
-    return [
-      {
-        for (final MapEntry(:key, :value) in _draft.entries)
-          if (!key.endsWith('Ref')) key: value,
-        'name': _value('name'),
-        'model': _value('model', or: _model['id'] as String? ?? ''),
-        'apiUrl': _model['customUrl'] == true ? _address : '',
-        'appId': _value('appId'),
-        'workspaceId': _value('workspaceId'),
-        'omniPrompt': _text['omniPrompt']!.text,
-        'apiKey': key,
-        'apiKeyRef': ?keyRef,
-        'otherKey': otherKey,
-        if (otherKey.isEmpty && _sameDestination)
-          'otherKeyRef': ?_draft['otherKeyRef'],
-      },
-    ];
+    return {
+      for (final MapEntry(:key, :value) in _draft.entries)
+        if (!key.endsWith('Ref')) key: value,
+      'name': _value('name'),
+      'model': _value('model', or: _model['id'] as String? ?? ''),
+      'apiUrl': _model['customUrl'] == true ? _address : '',
+      'appId': _value('appId'),
+      'workspaceId': _value('workspaceId'),
+      'omniPrompt': _text['omniPrompt']!.text,
+      'apiKey': key,
+      'apiKeyRef': ?keyRef,
+      'otherKey': otherKey,
+      if (otherKey.isEmpty && _sameDestination)
+        'otherKeyRef': ?_draft['otherKeyRef'],
+    };
   }
 
-  Future<void> _save({bool test = false}) async {
+  Future<void> _save() async {
+    if (_saving) return;
     final problem = _addressProblem;
     if (problem.isNotEmpty) return setState(() => _error = problem);
     setState(() {
       _error = '';
       _saving = true;
     });
-    final saved = await widget.submit(_rows, test: test);
+    final saved = await widget.submit(_row);
     if (!mounted) return;
     if (saved) return Navigator.of(context).pop();
     setState(() => _saving = false);
@@ -426,40 +399,28 @@ class _ServiceEditorState extends State<_ServiceEditor> {
   @override
   Widget build(BuildContext context) {
     final Desktop(:l) = Desktop.of(context);
-    final targets = _targets;
-    final canTest =
-        targets.isNotEmpty &&
-        (_keyless || _savedKey != null || _value('apiKey').isNotEmpty);
-    return FormFrame(
+    return EditorPanel(
       title: l(
-        '${_kind.name}.${widget.initial == null ? 'editorNew' : 'editorEdit'}',
+        '${_kind.name}.${widget.initial == null ? 'add' : 'editorEdit'}',
       ),
       busy: _saving,
-      isDirty: () => _state != _before,
-      error: _error,
-      actions: [
-        if (!_asr)
-          TextButton(
-            onPressed: _saving ? null : _save,
-            child: Text(l(_saving ? 'common.saving' : 'common.save')),
-          ),
-        if (!_asr)
-          FilledButton(
-            onPressed: _saving || !canTest ? null : () => _save(test: true),
-            child: Text(
-              targets.length > 1
-                  ? l('ai.saveAndTestCount', {'count': targets.length})
-                  : l('ai.saveAndTest'),
+      dirty: _state != _before,
+      status: _error,
+      failed: true,
+      side: widget.delete == null
+          ? null
+          : DeleteButton(
+              label: l('common.delete'),
+              onPressed: () async {
+                if (await widget.delete!() && context.mounted) {
+                  Navigator.of(context).pop();
+                }
+              },
             ),
-          ),
-        if (_asr)
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(l(_saving ? 'common.saving' : 'common.save')),
-          ),
-      ],
+      save: l('common.save'),
+      onSave: _save,
       children: [
-        SettingSection(rows: [..._serviceRows(), if (!_asr) _aiModels()]),
+        SettingSection(rows: _serviceRows()),
         SettingSection(rows: _accessRows()),
         if (_asr && _model['integrated'] == true)
           SettingSection(rows: _promptRows()),
@@ -467,49 +428,47 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     );
   }
 
+  /// Rows that come and go have a key, so that they do it with motion.
   List<Widget> _serviceRows() {
     final Desktop(:l) = _desktop;
     final choices = _choices;
     return [
       ChoiceRow(
         label: l('${_kind.name}.provider'),
-        hint: _asr ? _desktop.providerHint(_provider) : '',
         options: [
           for (final id in {..._providers, _provider}) (id, _menuLabel(id)),
         ],
         value: _provider,
         onChanged: _changeProvider,
       ),
-      if (_compatible)
+      if (!_asr || _compatible)
         FieldRow(
+          key: const ValueKey('model name'),
           label: l('asr.model'),
-          hint: l('asr.modelFreeTextHint'),
-          field: _field('model', hint: _model['id'] as String? ?? ''),
+          field: _field(
+            'model',
+            hint: _compatible ? _model['id'] as String? ?? '' : '',
+            offered: (_offer['models'] as List? ?? const []).cast<String>(),
+          ),
         )
       else if (choices.length > 1)
         ChoiceRow(
+          key: const ValueKey('model'),
           label: l('asr.model'),
-          hint: switch (_provider) {
-            'openrouter' => l('asr.modelHintRouted'),
-            'groq' => l('asr.modelHint'),
-            _ => _desktop.blurb(_model),
-          },
+          note: const {'openrouter', 'groq'}.contains(_provider)
+              ? ''
+              : _desktop.blurb(_model),
           options: [
-            for (final (index, row) in choices.indexed)
-              (
-                row['id']! as String,
-                index == 0
-                    ? l('asr.modelDefaultOption', {'model': row['id']!})
-                    : row['id']! as String,
-              ),
+            for (final row in choices)
+              (row['id']! as String, row['id']! as String),
           ],
           value: _model['id']! as String,
           onChanged: _changeModel,
         ),
       if (_asr)
         FieldRow(
+          key: const ValueKey('name'),
           label: l('asr.cardName'),
-          hint: l('asr.cardNameHint'),
           field: _field('name', hint: _desktop.providerName(_kind, _provider)),
         ),
     ];
@@ -526,32 +485,22 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     return [
       if (!_asr || _model['customUrl'] == true)
         FieldRow(
-          label: l(
-            _optionalAddress
-                ? '${_kind.name}.apiUrlOptional'
-                : _keyless
-                ? 'ai.ollamaUrl'
-                : '${_kind.name}.apiUrl',
-          ),
-          hint: _optionalAddress
-              ? l('${_kind.name}.apiUrlOptionalHint')
-              : _asr
-              ? l('asr.apiUrlHint')
-              : '',
+          key: const ValueKey('address'),
+          label: l('ai.apiUrl'),
           field: _field(
             'apiUrl',
-            hint: _compatible
+            hint: _optionalAddress
+                ? t('Leave empty for the usual one', '留空使用默认地址')
+                : _compatible
                 ? 'http://127.0.0.1:8000/v1'
-                : _asr
-                ? 'https://'
                 : _offer['url'] as String? ?? '',
             onChanged: _changedAddress,
           ),
         ),
       if (_compatible)
         ChoiceRow(
+          key: const ValueKey('protocol'),
           label: l('asr.protocol'),
-          hint: l('asr.protocolHint'),
           options: [
             for (final id in const [
               'auto',
@@ -566,8 +515,8 @@ class _ServiceEditorState extends State<_ServiceEditor> {
         ),
       if (_asr && _provider == 'doubao')
         ChoiceRow(
+          key: const ValueKey('console'),
           label: l('asr.consoleVersion'),
-          hint: l(_legacy ? 'asr.consoleLegacyHint' : 'asr.consoleNewHint'),
           options: [
             for (final id in const ['new', 'legacy'])
               (id, l('asr.console.$id')),
@@ -577,70 +526,49 @@ class _ServiceEditorState extends State<_ServiceEditor> {
         ),
       if (_legacy)
         FieldRow(
+          key: const ValueKey('app'),
           label: 'App ID',
           warnings: [if (appId.contains(RegExp(r'\D'))) l('asr.hint.appId')],
-          field: _field('appId', hint: l('asr.appIdPlaceholder')),
+          field: _field('appId'),
         ),
       if (!_keyless)
         FieldRow(
+          key: const ValueKey('key'),
           label: keyLabel,
           warnings: [
             if (_draft['apiKeyRef'] != null && _savedKey == null && !typed)
-              t(
-                'The destination changed. Enter a key for this address.',
-                '服务地址已更改，请输入此地址的密钥。',
-              ),
+              t('Enter the key for this address.', '请输入此地址的密钥。'),
             _keyWarning,
           ],
-          hint: _reused && _savedKey != null && !typed
-              ? l('${_kind.name}.keyReused', {'provider': provider})
-              : '',
           links: [
             if (consoleUrl(_kind, _provider) case final url?)
-              LinkButton(
-                l('${_kind.name}.openConsole', {
-                  'provider': provider,
-                  'platform': platform,
-                }),
-                url,
-              ),
-            if (_asr && _provider == 'doubao' && _desktop.chinese)
-              LinkButton(
-                l('asr.howToGetKey'),
-                'https://my.feishu.cn/wiki/V4vLw2UfDiWcATkK2dyckhvynzc',
-              ),
+              if (_savedKey == null && !typed)
+                LinkButton(t('Get one from $platform', '在$platform获取'), url),
           ],
           field: SecretField(
             // Another key starts hidden.
             key: ValueKey((_provider, _legacy)),
             controller: _text['apiKey']!,
-            hint: _asr
-                ? l('asr.keyPlaceholder', {
-                    'platform': platform,
-                    'keyLabel': keyLabel,
-                  })
-                : l('ai.keyPlaceholder'),
             onClear: _savedKey == null
                 ? null
                 : () => setState(() {
                     _draft['apiKeyRef'] = null;
-                    _reused = false;
                   }),
             onChanged: (_) => setState(() {}),
           ),
         ),
       if (_asr && _model['workspace'] == true)
         FieldRow(
+          key: const ValueKey('workspace'),
           label: l('asr.workspaceId'),
-          hint: _model['route'] == 'qwen_realtime'
+          note: _model['route'] == 'qwen_realtime'
               ? l('asr.workspaceHint')
-              : t(
-                  'Optional. Leave blank to use the shared endpoint.',
-                  '选填。留空则使用通用服务地址。',
-                ),
+              : '',
           field: SecretField(
             controller: _text['workspaceId']!,
-            hint: l('asr.workspacePlaceholder'),
+            hint: _model['route'] == 'qwen_realtime'
+                ? 'ws-…'
+                : t('Optional', '选填'),
             onChanged: (_) => setState(() {}),
           ),
         ),
@@ -651,23 +579,22 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     final Desktop(:l) = _desktop;
     final prompt = _text['omniPrompt']!;
     return [
-      SettingRow(
-        title: l('asr.systemPromptPreset'),
-        subtitle: l('asr.omniNote'),
+      ChoiceRow(
+        label: l('asr.systemPromptPreset'),
+        options: [
+          (_faithful, l('asr.omniPreset.faithful')),
+          (_polish, l('asr.omniPreset.polish')),
+          if (!const {_faithful, _polish}.contains(prompt.text))
+            (prompt.text, l('asr.omniPreset.own')),
+        ],
+        value: prompt.text,
+        onChanged: (text) => setState(() => prompt.text = text),
       ),
-      for (final (id, text) in const [
-        ('faithful', _faithful),
-        ('polish', _polish),
-      ])
-        SettingRow(
-          leading: SelectionCheck(visible: prompt.text == text),
-          title: l('asr.omniPreset.$id'),
-          onTap: () => setState(() => prompt.text = text),
-        ),
       FieldRow(
-        label: 'System Prompt',
+        label: l('voiceActions.prompt.label'),
         field: TextField(
           controller: prompt,
+          decoration: inRow(),
           minLines: 3,
           maxLines: 10,
           onChanged: (_) => setState(() {}),
@@ -676,90 +603,37 @@ class _ServiceEditorState extends State<_ServiceEditor> {
     ];
   }
 
-  Widget _aiModels() {
-    final Desktop(:l) = _desktop;
-    final offered = [
-      for (final model in _offer['models'] as List? ?? const [])
-        if (!_models.contains(model)) model as String,
-    ];
-    return FieldRow(
-      label: l('ai.model'),
-      hint: l('ai.multiModelHint'),
-      links: [
-        TextButton.icon(
-          // A new button when it turns off, as in `FormFrame`.
-          key: ValueKey(_newModel.text.trim().isEmpty),
-          onPressed: _newModel.text.trim().isEmpty ? null : _addModel,
-          icon: const GlyphIcon(AppGlyphs.add),
-          label: Text(l('ai.addAnother')),
-        ),
-      ],
-      field: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
-        children: [
-          if (_models.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final model in _models)
-                  Semantics(
-                    label: l('ai.removeModel', {'model': model}),
-                    child: Chip(
-                      label: model,
-                      onDeleted: () => setState(
-                        () => _models = [
-                          for (final each in _models)
-                            if (each != model) each,
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          TextField(
-            controller: _newModel,
-            autocorrect: false,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _addModel(),
-            // Keeps the focus, for the next model.
-            onEditingComplete: () {},
-            decoration: InputDecoration(
-              hintText: l('ai.modelPlaceholder'),
-              suffixIcon: offered.isEmpty
-                  ? null
-                  : PopupAnchor(
-                      targetBuilder: (open) => IconButton(
-                        tooltip: l('ai.model'),
-                        onPressed: open,
-                        icon: const GlyphIcon(Glyphs.picker),
-                      ),
-                      popupBuilder: (_) => PopupMenu(
-                        items: [
-                          for (final model in offered)
-                            PopupMenuItem(
-                              label: model,
-                              onPressed: () =>
-                                  setState(() => _models = [..._models, model]),
-                            ),
-                        ],
-                      ),
-                    ),
-            ),
-          ),
-        ],
+  /// With models [offered], a menu fills one of them in.
+  Widget _field(
+    String name, {
+    String hint = '',
+    List<String> offered = const [],
+    VoidCallback? onChanged,
+  }) {
+    final text = _text[name]!;
+    return TextField(
+      controller: text,
+      autocorrect: false,
+      onChanged: (_) => onChanged == null ? setState(() {}) : onChanged(),
+      decoration: inRow(
+        hint: hint,
+        suffix: offered.isEmpty
+            ? null
+            : PopupAnchor(
+                targetBuilder: (open) => IconButton(
+                  tooltip: _desktop.t('Suggested models', '推荐的模型'),
+                  onPressed: open,
+                  icon: const GlyphIcon(Glyphs.picker),
+                ),
+                popupBuilder: (_) => optionsMenu(
+                  [for (final model in offered) (model, model)],
+                  text.text.trim(),
+                  (model) => setState(() => text.text = model),
+                ),
+              ),
       ),
     );
   }
-
-  Widget _field(String name, {String hint = '', VoidCallback? onChanged}) =>
-      TextField(
-        controller: _text[name],
-        autocorrect: false,
-        onChanged: (_) => onChanged == null ? setState(() {}) : onChanged(),
-        decoration: InputDecoration(hintText: hint),
-      );
 
   /// A provider with a single model is named together with it.
   String _menuLabel(String id) {

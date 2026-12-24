@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 #[test]
 fn explicit_numbers_and_colloquial_quantities() {
@@ -32,6 +33,10 @@ fn formatting_only_applies_to_raw_recognition() {
     p.extra.insert(
         "textPostProcess".into(),
         json!({"stripTrailingPunctuation":true}),
+    );
+    p.extra.insert(
+        "textReplacements".into(),
+        json!([{"from":"Cloud Code", "to":"Claude Code", "enabled":true}]),
     );
     let input = "  注意:三点一四!  \n\nCloud Code, 3,000, v1.2.\n";
     assert_eq!(
@@ -76,6 +81,10 @@ fn reject_excessive_growth_without_dropping_surrounding_text() {
 #[test]
 fn addresses_survive_punctuation_removal_and_number_formatting() {
     let mut p = Preferences::default();
+    p.extra.insert(
+        "textReplacements".into(),
+        json!([{"from":"我的邮箱", "to":"test@example.com", "enabled":true}]),
+    );
     p.extra
         .insert("textPostProcess".into(), json!({"punctuationToSpace":true}));
     assert_eq!(

@@ -39,59 +39,74 @@ class _PermissionSectionState extends State<PermissionSection> {
     return SettingSection(
       title: widget.title,
       rows: [
-        for (final (kind, glyph, name, granted) in [
-          (
-            'accessibility',
-            AppGlyphs.account,
-            health.controlSettings,
-            health.accessibility,
-          ),
-          ('microphone', AppGlyphs.mic, 'microphone', health.microphone),
+        for (final (kind, name, granted) in [
+          ('accessibility', health.controlSettings, health.accessibility),
+          ('microphone', 'microphone', health.microphone),
         ])
           SettingRow(
-            glyph: glyph,
             title: l('permissions.$name.title'),
-            subtitle: l('permissions.$name.desc'),
-            trailing: granted
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [
-                      GlyphIcon(
-                        AppGlyphs.checkCircle,
-                        size: 18,
-                        color: context.colorScheme.onSuccessContainer,
-                      ),
-                      Text(
-                        l('permissions.granted'),
-                        style: AppTextStyle.footnote
-                            .of(context)
-                            .copyWith(
-                              color: context.colorScheme.onSuccessContainer,
-                            ),
-                      ),
-                    ],
-                  )
-                : FilledButton(
-                    onPressed: _pending.isEmpty
-                        ? () => _grant(desktop, kind)
-                        : null,
-                    child: Text(
-                      l(
-                        _pending == kind
-                            ? 'common.checking'
-                            : kind == 'microphone' && !health.askedForMicrophone
-                            ? 'permissions.allowMicrophone'
-                            : 'permissions.openSettings',
+            subtitle: granted ? null : l('permissions.$name.desc'),
+            trailing: AnimatedSwitcher(
+              duration: context.motionDuration(
+                const Duration(milliseconds: 200),
+              ),
+              layoutBuilder: swapsAt(Alignment.center),
+              child: granted
+                  ? const _Granted()
+                  : FilledButton(
+                      // A new button, because a press may not turn off its own.
+                      key: ValueKey(_pending == kind),
+                      onPressed: _pending.isEmpty
+                          ? () => _grant(desktop, kind)
+                          : null,
+                      child: Text(
+                        l(
+                          _pending == kind
+                              ? 'common.checking'
+                              : kind == 'microphone' &&
+                                    !health.askedForMicrophone
+                              ? 'permissions.allowMicrophone'
+                              : 'permissions.openSettings',
+                        ),
                       ),
                     ),
-                  ),
+            ),
           ),
-        if (health.translocated) WarningRow(l('permissions.translocated')),
+        if (health.translocated)
+          WarningRow(
+            key: const ValueKey('translocated'),
+            l('permissions.translocated'),
+          ),
         if (health.secureInput)
-          WarningRow(l('permissions.secureInput'))
+          WarningRow(
+            key: const ValueKey('secureInput'),
+            l('permissions.secureInput'),
+          )
         else if (health.accessibility && !health.keys)
-          WarningRow(l('permissions.restartHint')),
+          WarningRow(
+            key: const ValueKey('restart'),
+            l('permissions.restartHint'),
+          ),
+      ],
+    );
+  }
+}
+
+class _Granted extends StatelessWidget {
+  const _Granted();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.colorScheme.onSuccessContainer;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        GlyphIcon(AppGlyphs.checkCircle, size: 18, color: color),
+        Text(
+          Desktop.of(context).l('permissions.granted'),
+          style: AppTextStyle.footnote.of(context).copyWith(color: color),
+        ),
       ],
     );
   }

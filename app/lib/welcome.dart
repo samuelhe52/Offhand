@@ -7,7 +7,8 @@ import 'package:prism_ui/prism_ui.dart';
 import 'core.dart';
 import 'desktop.dart';
 import 'engines/local_models.dart';
-import 'glyphs.dart';
+import 'engines/service_section.dart';
+import 'engines/services.dart';
 import 'permission_rows.dart';
 import 'rows.dart';
 import 'shortcut_capture.dart';
@@ -24,7 +25,15 @@ class Welcome extends StatefulWidget {
 
 class _WelcomeState extends State<Welcome> {
   int _index = 0;
+
+  /// The next step comes from the right, and the one before from the left.
+  bool _forward = true;
   bool _saving = false;
+
+  void _go(int steps) => setState(() {
+    _index += steps;
+    _forward = steps > 0;
+  });
 
   Future<void> _finish(Desktop desktop) async {
     setState(() => _saving = true);
@@ -38,11 +47,9 @@ class _WelcomeState extends State<Welcome> {
     final Desktop(:l) = desktop;
     final steps = [
       const _Intro(),
-      const _Features(),
       if (desktop.health.mac) const _Permissions(),
       const _ConfirmKey(),
       const _Try(),
-      const _Done(),
     ];
     final last = _index == steps.length - 1;
     final idle = !_saving && !desktop.busy;
@@ -54,10 +61,28 @@ class _WelcomeState extends State<Welcome> {
           child: Column(
             children: [
               Expanded(
-                child: Center(
-                  child: SingleChildScrollView(
+                child: AnimatedSwitcher(
+                  duration: context.motionDuration(
+                    const Duration(milliseconds: 260),
+                  ),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) {
+                    final arriving = child.key == ValueKey(_index);
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: Offset(arriving == _forward ? 0.08 : -0.08, 0),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: Center(
                     key: ValueKey(_index),
-                    child: steps[_index],
+                    child: SingleChildScrollView(child: steps[_index]),
                   ),
                 ),
               ),
@@ -71,7 +96,7 @@ class _WelcomeState extends State<Welcome> {
                   const Spacer(),
                   if (_index > 0)
                     TextButton(
-                      onPressed: idle ? () => setState(() => _index--) : null,
+                      onPressed: idle ? () => _go(-1) : null,
                       child: Text(l('common.back')),
                     )
                   else
@@ -84,7 +109,7 @@ class _WelcomeState extends State<Welcome> {
                         ? null
                         : last
                         ? () => _finish(desktop)
-                        : () => setState(() => _index++),
+                        : () => _go(1),
                     child: Text(l(last ? 'welcome.start' : 'common.next')),
                   ),
                 ],
@@ -111,7 +136,7 @@ class _Dots extends StatelessWidget {
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: context.motionDuration(const Duration(milliseconds: 200)),
             width: i == current ? 24 : 6,
             height: 6,
             decoration: BoxDecoration(
@@ -166,42 +191,7 @@ class _Intro extends StatelessWidget {
       children: [
         Image.asset('assets/icon.png', width: 96, height: 96),
         const SizedBox(height: 24),
-        _Heading(l('welcome.title'), text: l('welcome.tagline')),
-        Text(
-          l('welcome.subtitle'),
-          textAlign: TextAlign.center,
-          style: AppTextStyle.subheadline
-              .of(context)
-              .copyWith(color: context.colorScheme.onSurfaceVariant),
-        ),
-      ],
-    );
-  }
-}
-
-class _Features extends StatelessWidget {
-  const _Features();
-
-  @override
-  Widget build(BuildContext context) {
-    final l = Desktop.of(context).l;
-    return Column(
-      children: [
-        _Heading(l('welcome.featuresTitle')),
-        SettingSection(
-          rows: [
-            for (final (id, glyph) in [
-              ('handsFree', AppGlyphs.mic),
-              ('ai', AppGlyphs.sparkle),
-              ('deploy', AppGlyphs.language),
-            ])
-              SettingRow(
-                glyph: glyph,
-                title: l('welcome.feature.$id.title'),
-                subtitle: l('welcome.feature.$id.desc'),
-              ),
-          ],
-        ),
+        _Heading(l('welcome.title'), text: l('welcome.subtitle')),
       ],
     );
   }
@@ -215,10 +205,7 @@ class _Permissions extends StatelessWidget {
     final l = Desktop.of(context).l;
     return Column(
       children: [
-        _Heading(
-          l('welcome.permissionsTitle'),
-          text: l('welcome.permissionsDesc'),
-        ),
+        _Heading(l('welcome.permissionsTitle')),
         const PermissionSection(),
       ],
     );
@@ -294,7 +281,7 @@ class _ConfirmKeyState extends State<_ConfirmKey> with ShortcutCapture {
         Semantics(
           liveRegion: true,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: context.motionDuration(const Duration(milliseconds: 150)),
             padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
             decoration: BoxDecoration(
               color: held ? accent : accent.withValues(alpha: 0.1),
@@ -337,17 +324,6 @@ class _ConfirmKeyState extends State<_ConfirmKey> with ShortcutCapture {
                 .of(context)
                 .copyWith(color: colors.error),
           ),
-        Text(
-          l(
-            _confirmed
-                ? 'welcome.changeHint'
-                : 'welcome.supportedKeys${health.mac ? 'Mac' : ''}',
-          ),
-          textAlign: TextAlign.center,
-          style: AppTextStyle.footnote
-              .of(context)
-              .copyWith(color: colors.onSurfaceVariant),
-        ),
       ],
     );
   }
@@ -407,12 +383,6 @@ class _Keyboard extends StatelessWidget {
         child: Column(
           spacing: 5,
           children: [
-            Text(
-              desktop.l('welcome.keyPosition'),
-              style: AppTextStyle.footnote
-                  .of(context)
-                  .copyWith(color: colors.onSurfaceVariant),
-            ),
             for (final row in rows)
               Row(
                 spacing: 4,
@@ -455,6 +425,7 @@ class _Keyboard extends StatelessWidget {
   }
 }
 
+/// Sets up what recognizes speech, and lets the person try it.
 class _Try extends StatelessWidget {
   const _Try();
 
@@ -464,63 +435,66 @@ class _Try extends StatelessWidget {
     final Desktop(:l, :prefs, :health, :localModel) = desktop;
     final local = prefs.text('workMode') == 'local';
     final saved = prefs.text('shortcutHandsFree');
-    final installed = localModel?['installed'] == true;
+    final installed = localModel != null && localModel['installed'] == true;
+    final service = desktop.speechService;
     final ready =
         saved.isNotEmpty &&
         health.keys &&
         (!health.mac || health.microphone) &&
-        (local ? installed : prefs.text('cloudAsr.activeProfileId').isNotEmpty);
-    final key = {'key': shortcutName(desktop, saved)};
+        (local
+            ? installed
+            : service != null && desktop.missing(service).isEmpty);
     return Column(
       children: [
         _Heading(l('welcome.tryTitle')),
-        SettingSection(
-          rows: [
-            ShortcutRow(
-              name: 'shortcutHandsFree',
-              glyph: AppGlyphs.keyboard,
-              title: l('welcome.handsFreeShortcut'),
-              subtitle: l('welcome.clickToChange'),
-              clearable: false,
+        AnimatedSections(
+          children: [
+            SettingSection(
+              rows: [
+                SegmentsRow(
+                  title: l('workMode.title'),
+                  width: 280,
+                  segments: [
+                    ('local', l('mode.local${health.mac ? 'Mac' : ''}')),
+                    ('cloud_api', l('mode.cloudApi')),
+                  ],
+                  value: local ? 'local' : 'cloud_api',
+                  onChanged: (mode) => desktop.save({'workMode': mode}),
+                ),
+                if (local && localModel != null && !installed)
+                  _Download(key: const ValueKey('download'), model: localModel),
+              ],
             ),
-            SettingRow(
-              glyph: AppGlyphs.mic,
-              title: l('welcome.currentMode'),
-              subtitle: l(local ? 'mode.local' : 'mode.cloudApi'),
-              trailing: Text(
-                l(ready ? 'workMode.badge.ready' : 'welcome.needsSetup'),
+            if (!local)
+              const ServiceSection(ServiceKind.asr, key: ValueKey('services')),
+            if (health.mac && !(health.keys && health.microphone))
+              const PermissionSection(key: ValueKey('permissions')),
+            if (saved.isEmpty)
+              SettingSection(
+                key: const ValueKey('shortcut'),
+                rows: [
+                  ShortcutRow(
+                    name: 'shortcutHandsFree',
+                    title: l('settings.shortcuts.handsFree'),
+                  ),
+                ],
               ),
-            ),
-            if (local && localModel != null && !installed)
-              _Download(model: localModel),
-          ],
-        ),
-        SettingSection(
-          title: l(ready ? 'welcome.voiceTestReady' : 'welcome.voiceTest'),
-          footer: l(
-            ready ? 'welcome.testHint' : 'welcome.testUnavailableHint',
-            key,
-          ),
-          rows: [
-            DecorationListItem(
-              title: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+            if (ready)
+              Padding(
+                key: const ValueKey('try'),
+                padding: const EdgeInsets.only(top: 20),
                 child: TextField(
-                  enabled: ready,
+                  autofocus: true,
                   minLines: 3,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    hintText: l(
-                      ready
-                          ? 'welcome.testPlaceholder'
-                          : 'welcome.testUnavailable',
-                      key,
-                    ),
+                    hintText: l('welcome.testPlaceholder', {
+                      'key': shortcutName(desktop, saved),
+                    }),
                     hintMaxLines: 3,
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ],
@@ -529,7 +503,7 @@ class _Try extends StatelessWidget {
 }
 
 class _Download extends StatelessWidget {
-  const _Download({required this.model});
+  const _Download({super.key, required this.model});
 
   final Json model;
 
@@ -544,15 +518,14 @@ class _Download extends StatelessWidget {
         final total = download?['total'] as num? ?? 1;
         final running = download?['id'] == id;
         return SettingRow(
-          glyph: AppGlyphs.sync,
-          title: '${model['name']}',
+          title: modelName(desktop, model),
           subtitle: running
               ? '${(100 * bytes / (total < 1 ? 1 : total)).floor()}%'
               : modelSize(model['bytes']),
           trailing: running
               ? TextButton(
                   onPressed: () => desktop.model('pause', id),
-                  child: Text(desktop.t('Pause download', '暂停下载')),
+                  child: Text(desktop.t('Pause', '暂停')),
                 )
               : FilledButton(
                   onPressed: download != null
@@ -566,32 +539,6 @@ class _Download extends StatelessWidget {
                 ),
         );
       },
-    );
-  }
-}
-
-class _Done extends StatelessWidget {
-  const _Done();
-
-  @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final key = shortcutName(desktop, desktop.prefs.text('shortcutHandsFree'));
-    return Column(
-      spacing: 16,
-      children: [
-        GlyphIcon(
-          AppGlyphs.checkCircle,
-          size: 64,
-          color: context.colorScheme.onSuccessContainer,
-        ),
-        _Heading(
-          desktop.l('welcome.readyTitle'),
-          text:
-              '${desktop.l('welcome.readyHint', {'key': key})}\n'
-              '${desktop.l('welcome.readySubHint')}',
-        ),
-      ],
     );
   }
 }

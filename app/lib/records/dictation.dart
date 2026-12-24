@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
+import '../engines/services.dart';
 
 /// One dictation in History and what its row is doing. It outlives the row,
 /// which exists only while it is in view.
@@ -145,37 +146,31 @@ extension type const Entry(Json json) {
     return code == 'failed' ? l('record.providerFailed') : '';
   }
 
-  /// Where and how it was recognized, how long it is and how long that took.
+  /// How long it is, and which models worked on it for how long.
   String details(Desktop desktop) {
-    final Desktop(:l, :t) = desktop;
-    final mode = text('workMode');
-    final provider = text('asrProvider');
-    final model = text('asrModel').isNotEmpty ? text('asrModel') : provider;
-    final heard = number('asrMs');
-    final cleaned = number('llmMs');
-    final ai = text('aiProvider');
+    String step(String key, num? ms) => [
+      text('${key}Model').isEmpty
+          ? text('${key}Provider')
+          : text('${key}Model'),
+      if (ms != null) latency(ms.round()),
+    ].join(' ').trim();
+    final heard = step('asr', number('asrMs'));
+    final cleaned = number('llmMs') ?? 0;
+    final length = seconds.toStringAsFixed(1);
     return [
-      if (mode.isNotEmpty) ...[
-        l(switch (mode) {
-          'server' => 'record.modeServer',
-          'cloud_api' => 'record.modeCloudApi',
-          _ => 'record.modeLocal',
-        }),
-        if (model.isNotEmpty)
-          'ASR: $model'
-              '${mode == 'cloud_api' && provider.isNotEmpty && provider != model ? ' ($provider)' : ''}',
-        if (ai.isNotEmpty && ai != 'server' && (cleaned ?? 0) > 0)
-          'AI: $ai${text('aiModel').isEmpty ? '' : ' (${text('aiModel')})'}',
-      ],
-      l('record.voiceLength', {'sec': seconds.toStringAsFixed(1)}),
-      if (number('speechMs') case final speech?)
-        '${t('Speech', '说话时长')} ${(speech / 1000).toStringAsFixed(1)}s',
-      if (heard != null || cleaned != null)
-        l('record.recognizeTime', {
-          'total': (((heard ?? 0) + (cleaned ?? 0)) / 1000).toStringAsFixed(1),
-          'asr': heard ?? 0,
-          'llm': cleaned ?? 0,
-        }),
+      desktop.t('$length s of speech', '语音 $length 秒'),
+      if (heard.isNotEmpty) heard,
+      if (cleaned > 0) step('ai', cleaned),
+      if (text('aiStatus') != 'applied')
+        ...switch (text('aiReason')) {
+          'failed' => [desktop.t('cleanup failed', '整理失败')],
+          'speech_below_min' => [desktop.t('too short for cleanup', '太短，未整理')],
+          'not_configured' => [
+            desktop.t('no AI service for cleanup', '没有 AI 服务，未整理'),
+          ],
+          'detector_unavailable' => [desktop.t('not cleaned up', '未整理')],
+          _ => const <String>[],
+        },
     ].join(' · ');
   }
 }

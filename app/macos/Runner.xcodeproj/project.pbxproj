@@ -33,7 +33,7 @@
 		0FF4A0D00000000000000022 /* OverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000012 /* OverlayView.swift */; };
 		0FF4A0D00000000000000023 /* Pill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000013 /* Pill.swift */; };
 		0FF4A0D00000000000000024 /* ResultCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000014 /* ResultCard.swift */; };
-		0FF4A0D00000000000000040 /* icon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000030 /* icon.icns */; };
+		0FF4A0D00000000000000040 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000030 /* AppIcon.icon */; };
 		0FF4A0D00000000000000041 /* tray-template.png in Resources */ = {isa = PBXBuildFile; fileRef = 0FF4A0D00000000000000031 /* tray-template.png */; };
 /* End PBXBuildFile section */
 
@@ -84,7 +84,7 @@
 		0FF4A0D00000000000000012 /* OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OverlayView.swift; path = Panel/OverlayView.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000013 /* Pill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Pill.swift; path = Panel/Pill.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000014 /* ResultCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ResultCard.swift; path = Panel/ResultCard.swift; sourceTree = "<group>"; };
-		0FF4A0D00000000000000030 /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = icon.icns; path = "../../icons/icon.icns"; sourceTree = "<group>"; };
+		0FF4A0D00000000000000030 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = "../../icons/AppIcon.icon"; sourceTree = "<group>"; };
 		0FF4A0D00000000000000031 /* tray-template.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "tray-template.png"; path = "../../icons/tray-template.png"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -162,7 +162,7 @@
 				0FF4A0D00000000000000012 /* OverlayView.swift */,
 				0FF4A0D00000000000000013 /* Pill.swift */,
 				0FF4A0D00000000000000014 /* ResultCard.swift */,
-				0FF4A0D00000000000000030 /* icon.icns */,
+				0FF4A0D00000000000000030 /* AppIcon.icon */,
 				0FF4A0D00000000000000031 /* tray-template.png */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
@@ -261,7 +261,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */,
-				0FF4A0D00000000000000040 /* icon.icns in Resources */,
+				0FF4A0D00000000000000040 /* AppIcon.icon in Resources */,
 				0FF4A0D00000000000000041 /* tray-template.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

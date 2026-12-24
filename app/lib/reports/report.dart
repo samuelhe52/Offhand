@@ -6,10 +6,12 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
 import '../desktop.dart';
+import '../editor.dart';
 import '../files.dart';
 import '../glyphs.dart';
 import '../rows.dart';
 import 'pictures.dart';
+import '../shell/panel.dart';
 
 const _issues = {
   'insert_failed': 'insertFailed',
@@ -22,18 +24,20 @@ const _issues = {
   'other': 'other',
 };
 
-/// A form that saves a file for a bug report. Nothing is sent anywhere.
-class ReportSection extends StatefulWidget {
-  const ReportSection({super.key, required this.visit});
+/// Opens a form that saves a file for a bug report. Nothing is sent anywhere.
+Future<void> showReport(BuildContext context) =>
+    showPanel<void>(context, ReportCard(desktop: Desktop.of(context)));
 
-  /// Changes when the summary of the log may be out of date.
-  final int visit;
+class ReportCard extends StatefulWidget {
+  const ReportCard({super.key, required this.desktop});
+
+  final Desktop desktop;
 
   @override
-  State<ReportSection> createState() => _ReportSectionState();
+  State<ReportCard> createState() => _ReportCardState();
 }
 
-class _ReportSectionState extends State<ReportSection> {
+class _ReportCardState extends State<ReportCard> {
   final _description = TextEditingController();
   String _issue = '';
   String _occurrence = 'today';
@@ -46,7 +50,9 @@ class _ReportSectionState extends State<ReportSection> {
   /// `pictures` or `save` while that runs.
   String _task = '';
   String _problem = '';
-  bool _saved = false;
+
+  /// Where the report was saved.
+  String? _saved;
 
   Json? _summary;
   int _asked = 0;
@@ -54,17 +60,9 @@ class _ReportSectionState extends State<ReportSection> {
   bool _open = false;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_asked == 0) unawaited(_summarize(Desktop.of(context)));
-  }
-
-  @override
-  void didUpdateWidget(ReportSection old) {
-    super.didUpdateWidget(old);
-    if (old.visit != widget.visit) {
-      unawaited(_summarize(Desktop.of(context)));
-    }
+  void initState() {
+    super.initState();
+    unawaited(_summarize(widget.desktop));
   }
 
   @override
@@ -76,10 +74,7 @@ class _ReportSectionState extends State<ReportSection> {
 
   Future<void> _summarize(Desktop desktop) async {
     final asked = ++_asked;
-    setState(() {
-      _summary = null;
-      _summarizing = true;
-    });
+    _summarizing = true;
     Json? summary;
     try {
       summary = await desktop.core.call('diagnostic_preview', {
@@ -98,16 +93,7 @@ class _ReportSectionState extends State<ReportSection> {
 
   void _edit(VoidCallback change) => setState(() {
     _problem = '';
-    _saved = false;
     change();
-  });
-
-  void _clear() => _edit(() {
-    _issue = '';
-    _description.clear();
-    dropPictures(_pictures);
-    _pictures = const [];
-    _pictureProblem = '';
   });
 
   Future<void> _add(Desktop desktop) async {
@@ -140,16 +126,14 @@ class _ReportSectionState extends State<ReportSection> {
     _pictureProblem = '';
   });
 
-  /// What is still missing, or nothing.
-  String _missing(Desktop desktop) => _issue.isEmpty
-      ? desktop.l('diagnosticsReport.issueTypeRequired')
-      : _issue == 'other' && _description.text.trim().isEmpty
-      ? desktop.l('diagnosticsReport.descriptionRequired')
-      : '';
+  /// "Something else" says nothing by itself.
+  bool get _complete =>
+      _issue.isNotEmpty &&
+      (_issue != 'other' || _description.text.trim().isNotEmpty);
 
   Future<void> _save(Desktop desktop) async {
     final Desktop(:core, :l, :t) = desktop;
-    if (_task.isNotEmpty || _missing(desktop).isNotEmpty) return;
+    if (_task.isNotEmpty) return;
     _edit(() => _task = 'save');
     try {
       final path = await Files.save(
@@ -166,18 +150,13 @@ class _ReportSectionState extends State<ReportSection> {
           }, _pictures),
           path,
         );
-        if (!mounted) return;
-        _clear();
-        _saved = true;
+        _saved = path;
       }
     } catch (failure) {
       _problem = switch ('$failure') {
         'invalid_screenshot' => l('diagnosticsReport.imageValidationFailed'),
         'zip_required' => t('Choose a file ending in .zip.', '请使用 .zip 文件扩展名。'),
-        _ => t(
-          'Could not save diagnostics. Check the destination and try again.',
-          '保存诊断包失败，请检查目标位置后重试。',
-        ),
+        _ => t('The report could not be saved there.', '无法保存到这个位置。'),
       };
     }
     if (mounted) setState(() => _task = '');
@@ -186,74 +165,105 @@ class _ReportSectionState extends State<ReportSection> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:l, :t) = desktop;
     String text(String key, [Map<String, Object> values = const {}]) =>
-        l('diagnosticsReport.$key', values);
-    final small = context.listCaptionStyle;
+        desktop.l('diagnosticsReport.$key', values);
+    if (_saved case final path?) {
+      return EditorPanel(
+        title: text('saved'),
+        description: text('sendToSupport'),
+        phase: 'saved',
+        actions: [
+          TextButton(
+            onPressed: () => desktop.reveal(path),
+            child: Text(desktop.l('history.show')),
+          ),
+        ],
+        save: text('openIssue'),
+        onSave: () {
+          desktop.openLink('https://github.com/samuelhe52/Offhand/issues/new');
+          Navigator.of(context).pop();
+        },
+        children: const [],
+      );
+    }
     final free = _task.isEmpty;
-    final missing = _missing(desktop);
-    return SettingSection(
+    return EditorPanel(
       title: text('title'),
-      footer: text('desc'),
-      rows: [
-        _Labelled(
-          label: text('issueType'),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final MapEntry(key: issue, value: name) in _issues.entries)
-                Chip(
-                  label: text('issue.$name'),
-                  selected: _issue == issue,
-                  onPressed: free
-                      ? () => _edit(() => _issue = _issue == issue ? '' : issue)
-                      : null,
+      busy: !free,
+      phase: (_task, _complete, _pictureProblem),
+      dirty:
+          _issue.isNotEmpty ||
+          _description.text.trim().isNotEmpty ||
+          _pictures.isNotEmpty,
+      status: _problem.isNotEmpty || _complete
+          ? _problem
+          : _issue.isEmpty
+          ? desktop.t('Choose what went wrong.', '请选择问题类型。')
+          : desktop.t('Describe what happened.', '请描述发生了什么。'),
+      failed: _problem.isNotEmpty,
+      save: text(_task == 'save' ? 'packing' : 'download'),
+      onSave: free && _complete && _pictureProblem.isEmpty
+          ? () => _save(desktop)
+          : null,
+      children: [
+        SettingSection(
+          rows: [
+            DecorationListItem(
+              title: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final MapEntry(key: issue, value: name)
+                        in _issues.entries)
+                      Chip(
+                        label: text('issue.$name'),
+                        selected: _issue == issue,
+                        onPressed: () =>
+                            _edit(() => _issue = _issue == issue ? '' : issue),
+                      ),
+                  ],
                 ),
-            ],
-          ),
-        ),
-        OptionsRow(
-          title: text('when'),
-          options: [
-            ('within_1h', text('withinHour')),
-            ('today', text('today')),
-            ('older', text('older')),
-          ],
-          value: _occurrence,
-          onChanged: free
-              ? (String occurrence) {
-                  _edit(() => _occurrence = occurrence);
-                  unawaited(_summarize(desktop));
-                }
-              : null,
-        ),
-        _Labelled(
-          label:
-              '${text('description')} '
-              '${text(_issue == 'other' ? 'required' : 'optional')}',
-          child: TextField(
-            controller: _description,
-            enabled: free,
-            minLines: 2,
-            maxLines: 8,
-            maxLength: 8000,
-            buildCounter: (
-              _, {
-              required currentLength,
-              required maxLength,
-              required isFocused,
-            }) => null,
-            onChanged: (_) => _edit(() {}),
-            decoration: InputDecoration(
-              hintText: text('descriptionPlaceholder'),
-              hintMaxLines: 2,
+              ),
             ),
-          ),
+            OptionsRow(
+              title: text('when'),
+              options: [
+                ('within_1h', text('withinHour')),
+                ('today', text('today')),
+                ('older', text('older')),
+              ],
+              value: _occurrence,
+              onChanged: (String occurrence) {
+                _edit(() => _occurrence = occurrence);
+                unawaited(_summarize(desktop));
+              },
+            ),
+          ],
         ),
-        if (_pictures.isNotEmpty)
-          _Labelled(
-            label: text('screenshots'),
+        NamedField(
+          name: text('description'),
+          text: _description,
+          hint: text('descriptionPlaceholder'),
+          lines: 3,
+          maxLength: 8000,
+          onChanged: () => _edit(() {}),
+        ),
+        SettingSection(rows: _attachments(context, desktop)),
+      ],
+    );
+  }
+
+  List<Widget> _attachments(BuildContext context, Desktop desktop) {
+    String text(String key) => desktop.l('diagnosticsReport.$key');
+    final small = context.listCaptionStyle;
+    return [
+      if (_pictures.isNotEmpty)
+        DecorationListItem(
+          key: const ValueKey('pictures'),
+          title: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -261,102 +271,64 @@ class _ReportSectionState extends State<ReportSection> {
                 for (final picture in _pictures)
                   _Thumbnail(
                     picture: picture,
-                    label: '${text('delete')} ${picture.name}',
-                    onRemove: free ? () => _remove(picture) : null,
+                    label: '${desktop.l('common.delete')} ${picture.name}',
+                    onRemove: () => _remove(picture),
                   ),
               ],
             ),
           ),
-        if (_pictures.length < pictureLimit)
-          SettingRow(
-            glyph: AppGlyphs.photos,
-            title: _task == 'pictures' ? l('common.checking') : text('upload'),
-            subtitle: text('imageLimits', {'count': pictureLimit}),
-            onTap: free ? () => _add(desktop) : null,
-          ),
-        if (_pictureProblem.isNotEmpty)
-          SettingRow(
-            glyph: AppGlyphs.error,
-            title: _pictureProblem,
-            trailing: TextButton(
-              onPressed: () => setState(() => _pictureProblem = ''),
-              child: Text(l('common.close')),
-            ),
-          ),
-        SettingRow(
-          glyph: AppGlyphs.logs,
-          title: text('contents'),
-          subtitle: _summaryText(desktop),
-          onTap: () => setState(() => _open = !_open),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                tooltip: text('refresh'),
-                onPressed: _summarizing || !free
-                    ? null
-                    : () => _summarize(desktop),
-                icon: const GlyphIcon(AppGlyphs.sync),
-              ),
-              GlyphIcon(_open ? Glyphs.chevronDown : Glyphs.chevronForward),
-            ],
-          ),
         ),
-        if (_summary case final summary? when _open)
-          DecorationListItem(
-            title: Column(
-              spacing: 6,
-              children: [
-                for (final (name, value) in _contents(desktop, summary))
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 16,
+      if (_pictures.length < pictureLimit)
+        SettingRow(
+          key: const ValueKey('add'),
+          title: text('upload'),
+          end: AppGlyphs.add,
+          onTap: () => _add(desktop),
+        ),
+      if (_pictureProblem.isNotEmpty)
+        WarningRow(
+          key: const ValueKey('picture problem'),
+          _pictureProblem,
+          onDismiss: () => setState(() => _pictureProblem = ''),
+        ),
+      SettingRow(
+        title: text('contents'),
+        onTap: () => setState(() => _open = !_open),
+        end: Glyphs.chevronDown,
+        turned: _open,
+      ),
+      if (_open)
+        DecorationListItem(
+          key: const ValueKey('contents'),
+          title: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: _summary == null
+                ? Text(_summaryText(desktop), style: small)
+                : Column(
+                    spacing: 6,
                     children: [
-                      Text(name, style: small),
-                      Expanded(
-                        child: Text(
-                          value,
-                          textAlign: TextAlign.end,
-                          style: small.copyWith(
-                            color: context.colorScheme.onSurface,
-                          ),
+                      for (final (name, value) in _contents(desktop, _summary!))
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 16,
+                          children: [
+                            Text(name, style: small),
+                            Expanded(
+                              child: Text(
+                                value,
+                                textAlign: TextAlign.end,
+                                style: small.copyWith(
+                                  color: context.colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
                     ],
                   ),
-              ],
-            ),
-          ),
-        if (_problem.isNotEmpty) WarningRow(_problem),
-        if (_saved)
-          SettingRow(
-            leading: GlyphIcon(
-              AppGlyphs.checkCircle,
-              color: context.colorScheme.onSuccessContainer,
-            ),
-            title: text('saved'),
-            subtitle: text('sendToSupport'),
-          ),
-        DecorationListItem(
-          title: Row(
-            spacing: 8,
-            children: [
-              Expanded(child: Text(missing, style: small)),
-              TextButton(
-                onPressed: free ? _clear : null,
-                child: Text(text('clear')),
-              ),
-              FilledButton(
-                onPressed: free && missing.isEmpty && _pictureProblem.isEmpty
-                    ? () => _save(desktop)
-                    : null,
-                child: Text(text(_task == 'save' ? 'packing' : 'download')),
-              ),
-            ],
           ),
         ),
-      ],
-    );
+    ];
   }
 
   String _summaryText(Desktop desktop) {
@@ -407,13 +379,16 @@ class _ReportSectionState extends State<ReportSection> {
       (text('imageCount'), text('images', {'count': _pictures.length})),
       (text('summary'), _summaryText(desktop)),
       (
-        l('diagnostics.health.workMode'),
+        l('workMode.title'),
         l(
-          'diagnostics.mode.'
-          '${settings['workMode'] == 'cloud_api' ? 'cloud' : 'local'}',
+          settings['workMode'] == 'cloud_api'
+              ? 'mode.cloudApi'
+              : desktop.health.mac
+              ? 'mode.localMac'
+              : 'mode.local',
         ),
       ),
-      (l('diagnostics.health.ai'), flag('aiEnabled')),
+      (l('titleBar.aiCleanup'), flag('aiEnabled')),
       (t('Minimum speech', '最短说话时长'), '$seconds s'),
       (t('Noise suppression', '降噪'), flag('micNoiseSuppression')),
       (
@@ -427,22 +402,6 @@ class _ReportSectionState extends State<ReportSection> {
       ),
     ];
   }
-}
-
-class _Labelled extends StatelessWidget {
-  const _Labelled({required this.label, required this.child});
-
-  final String label;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => DecorationListItem(
-    title: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
-      children: [Text(label), child],
-    ),
-  );
 }
 
 class _Thumbnail extends StatelessWidget {

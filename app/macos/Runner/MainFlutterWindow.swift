@@ -55,13 +55,28 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
             case "color":
                 self?.pickColor(call.arguments as? String)
                 result(nil)
+            case "free":
+                let ends = call.arguments as? [Double] ?? []
+                self?.freeSpace = stride(from: 0, to: ends.count - 1, by: 2).compactMap {
+                    ends[$0] <= ends[$0 + 1] ? ends[$0]...ends[$0 + 1] : nil
+                }
+                result(nil)
+            case "still":
+                result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
             case "page":
                 result(self?.requestedPage)
                 self?.requestedPage = nil
             default: result(FlutterMethodNotImplemented)
             }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         super.awakeFromNib()
+    }
+
+    @objc private func displayOptionsChanged() {
+        channel?.invokeMethod("still", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     /// Flutter starts the first time the window shows, so an app that stays in
@@ -162,10 +177,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         }
     }
 
+    /// The parts of the title bar without a control of the page, whose buttons
+    /// and fields reach into it.
+    private var freeSpace: [ClosedRange<Double>] = []
+
     private func inTitleBar(_ point: NSPoint) -> Bool {
         guard !styleMask.contains(.fullScreen), point.y >= contentLayoutRect.maxY,
               let button = standardWindowButton(.zoomButton) else { return false }
-        // The switch at the end of the page's own bar reaches into the title bar.
-        return point.x > button.convert(button.bounds, to: nil).maxX && point.x < frame.width - 200
+        return point.x > button.convert(button.bounds, to: nil).maxX && freeSpace.contains { $0.contains(point.x) }
     }
 }

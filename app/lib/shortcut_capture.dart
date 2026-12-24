@@ -19,6 +19,13 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   bool listening = false;
   bool _starting = false;
 
+  /// What began last. One that goes away late must not turn the app's shortcuts
+  /// on again under the next.
+  static ShortcutCapture? _last;
+
+  /// Whether the next keys and mouse buttons are for a shortcut.
+  static bool get active => _last?.listening ?? false;
+
   /// The keys held down now, in the order they were pressed.
   final codes = <String>[];
 
@@ -66,6 +73,7 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   Future<void> beginCapture() async {
     if (listening || _starting) return;
     _starting = true;
+    _last = this;
     try {
       await desktop.core.call('shortcut_edit', {'paused': true});
     } catch (failure) {
@@ -96,6 +104,7 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   }
 
   Future<void> _resume() async {
+    if (_last != this) return;
     try {
       await desktop.core.call('shortcut_edit', {'paused': false});
     } catch (failure) {

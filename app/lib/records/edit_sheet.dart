@@ -1,29 +1,25 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
-import '../fields.dart';
+import '../editor.dart';
 import 'dictation.dart';
+import '../shell/panel.dart';
 
 Future<void> editDictation(BuildContext context, Dictation dictation) =>
-    showFormSheet<void>(
-      context: context,
-      builder: (_) => _EditSheet(dictation: dictation),
-    );
+    showPanel<void>(context, _EditCard(dictation: dictation));
 
 /// The text of one dictation. It stays open when saving fails, so that nothing
 /// typed is lost.
-class _EditSheet extends StatefulWidget {
-  const _EditSheet({required this.dictation});
+class _EditCard extends StatefulWidget {
+  const _EditCard({required this.dictation});
 
   final Dictation dictation;
 
   @override
-  State<_EditSheet> createState() => _EditSheetState();
+  State<_EditCard> createState() => _EditCardState();
 }
 
-class _EditSheetState extends State<_EditSheet> {
+class _EditCardState extends State<_EditCard> {
   late final _before = widget.dictation.entry.words;
   late final _text = TextEditingController(text: _before);
   bool _saving = false;
@@ -35,22 +31,15 @@ class _EditSheetState extends State<_EditSheet> {
     super.dispose();
   }
 
-  void _close() => Navigator.of(context).pop();
-
-  Future<void> _cancel() async {
-    if (_saving) return;
-    if (_text.text != _before && !await confirmDiscard(context)) return;
-    if (mounted) _close();
-  }
-
   Future<void> _save(Desktop desktop) async {
     if (_saving) return;
-    if (_text.text == _before) return _close();
+    if (_text.text == _before) return Navigator.of(context).pop();
     if (widget.dictation.entry.words != _before) {
       setState(
         () => _problem = desktop.t(
-          'This record changed. Copy your edits before canceling.',
-          '这条记录已发生变化。取消前请先复制修改的内容。',
+          'This dictation has changed in the meantime. Copy your text before '
+              'you close this.',
+          '这条记录已发生变化。关闭前请先复制你修改的内容。',
         ),
       );
       return;
@@ -64,7 +53,7 @@ class _EditSheetState extends State<_EditSheet> {
         'id': widget.dictation.entry.id,
         'patch': {'llmText': _text.text},
       });
-      if (mounted) _close();
+      if (mounted) Navigator.of(context).pop();
     } catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -74,75 +63,21 @@ class _EditSheetState extends State<_EditSheet> {
     }
   }
 
-  /// Keys that belong to an input method while it is composing.
-  VoidCallback _typed(VoidCallback action) => () {
-    if (_text.value.composing.isCollapsed) action();
-  };
-
   @override
-  Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
-    final l = desktop.l;
-    return PopScope(
-      // Only the buttons close it, not a click beside it.
-      canPop: false,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): _typed(_cancel),
-          for (final meta in [true, false])
-            SingleActivator(
-              LogicalKeyboardKey.enter,
-              meta: meta,
-              control: !meta,
-            ): _typed(
-              () => _save(desktop),
-            ),
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 16,
-            children: [
-              Text(
-                l('record.editText'),
-                style: AppTextStyle.headline.of(context),
-              ),
-              Flexible(
-                child: TextField(
-                  controller: _text,
-                  autofocus: true,
-                  readOnly: _saving,
-                  minLines: 4,
-                  maxLines: 16,
-                ),
-              ),
-              if (_problem.isNotEmpty)
-                SelectableText(
-                  _problem,
-                  style: AppTextStyle.footnote
-                      .of(context)
-                      .copyWith(color: context.colorScheme.error),
-                ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: _cancel,
-                    child: Text(l('common.cancel')),
-                  ),
-                  FilledButton(
-                    onPressed: () => _save(desktop),
-                    child: Text(l(_saving ? 'common.saving' : 'common.save')),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _text,
+    builder: (context, _) {
+      final desktop = Desktop.of(context);
+      return EditorPanel(
+        title: desktop.l('record.editText'),
+        dirty: _text.text != _before,
+        busy: _saving,
+        status: _problem,
+        failed: true,
+        save: desktop.l('common.save'),
+        onSave: () => _save(desktop),
+        children: [NamedField(text: _text, autofocus: true, lines: 8)],
+      );
+    },
+  );
 }

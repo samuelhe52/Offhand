@@ -4,28 +4,6 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
 
-/// Puts [SettingSection]s and [SortableSection]s on one page.
-class SliverPage extends StatelessWidget {
-  const SliverPage({super.key, required this.sections});
-
-  final List<Widget> sections;
-
-  @override
-  Widget build(BuildContext context) => CustomScrollView(
-    slivers: [
-      SliverSections(
-        bottom: 16,
-        slivers: [
-          for (final section in sections)
-            section is SortableSection
-                ? section
-                : SliverToBoxAdapter(child: section),
-        ],
-      ),
-    ],
-  );
-}
-
 /// A titled group of rows. A button in its header lets the person drag the
 /// rows with [ids] into another order; those [before] and [after] them stay.
 class SortableSection extends StatefulWidget {

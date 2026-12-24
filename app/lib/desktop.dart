@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app_page.dart';
 import 'core.dart';
+import 'records/statistics.dart';
 
 /// The app's state: settings, permissions, devices and recent dictations.
 /// Pages read it with [Desktop.of] and rebuild when it changes.
@@ -27,7 +28,7 @@ class Desktop extends ChangeNotifier {
   String problem = '';
   Prefs prefs = const Prefs({});
   Health health = const Health({});
-  Json totals = const {};
+  Statistics totals = const Statistics({});
   List<Json> recent = const [];
   List<Json> mics = const [];
 
@@ -43,8 +44,24 @@ class Desktop extends ChangeNotifier {
   /// The model being downloaded: `id`, `bytes` and `total`.
   final download = ValueNotifier<Json?>(null);
 
+  /// The model whose download failed last, and why, until the next one starts.
+  ({String id, String problem})? failedDownload;
+
+  /// The backup file being written: its `kind`, and how far it is. It goes on
+  /// when the person closes the page.
+  final export = ValueNotifier<({String kind, Json? progress})?>(null);
+
   /// The page on screen.
   final page = ValueNotifier(AppPage.home);
+
+  /// Goes to another page. The window decides how, because a panel there can
+  /// hold text that is not saved.
+  late void Function(AppPage page) open = _show;
+
+  void _show(AppPage page) => this.page.value = page;
+
+  /// The window with the pages is gone.
+  void closed() => open = _show;
 
   /// Grows whenever History changed, and [historyReplaced] when a restore
   /// replaced it.
@@ -57,6 +74,9 @@ class Desktop extends ChangeNotifier {
 
   /// A dictation is running.
   bool busy = false;
+
+  /// It is listening to the person, or about to.
+  bool listening = false;
 
   final _notices = StreamController<Notice>.broadcast();
   Stream<Notice> get notices => _notices.stream;
@@ -85,6 +105,19 @@ class Desktop extends ChangeNotifier {
 
   void error(Object error) => _notices.add(Notice('$error', failed: true));
   void inform(String text) => _notices.add(Notice(text));
+
+  /// Tells that a file was saved, with a button that shows it.
+  void saved(String path) => _notices.add(
+    Notice(
+      l('history.saved', {'name': path.split(RegExp(r'[\\/]')).last}),
+      action: l('history.show'),
+      onAction: () => reveal(path),
+    ),
+  );
+
+  void reveal(String path) => unawaited(
+    core.call('reveal_file_in_folder', {'filePath': path}).catchError(error),
+  );
 
   bool _broke = false;
 
@@ -120,6 +153,11 @@ class Desktop extends ChangeNotifier {
       if (!health.keys || health.previousApp.isNotEmpty) {
         unawaited(refreshHealth().catchError(error));
       }
+      // The figures of today and of the last days. A timer until midnight
+      // would stand still while the computer sleeps.
+      if (_day != DateTime.now().day) {
+        unawaited(refreshHistory().catchError(error));
+      }
     });
   }
 
@@ -141,15 +179,18 @@ class Desktop extends ChangeNotifier {
         download.value = event.payload! as Json;
       case 'storage-error':
         unsaved = '${event.payload}';
-        error(unsaved);
+        // Home shows it by itself.
+        if (page.value != AppPage.home) error(unsaved);
         notifyListeners();
     }
   }
 
   void _session(Json view) {
     final next = view['busy'] == true;
-    if (next != busy) {
+    final listens = const {'preparing', 'recording'}.contains(view['phase']);
+    if (next != busy || listens != listening) {
       busy = next;
+      listening = listens;
       notifyListeners();
     }
   }
@@ -172,12 +213,18 @@ class Desktop extends ChangeNotifier {
   /// Saves the changed settings. False when they were refused, which the
   /// person has then been told.
   Future<bool> save(Json patch) async {
+    final refused = await attempt(patch);
+    if (refused.isNotEmpty) error(refused);
+    return refused.isEmpty;
+  }
+
+  /// Saves the changed settings, or answers why they were refused.
+  Future<String> attempt(Json patch) async {
     try {
       _adopt(await core.call('configure', {'patch': patch}) as Json);
-      return true;
+      return '';
     } catch (failure) {
-      error(failure);
-      return false;
+      return '$failure';
     }
   }
 
@@ -199,19 +246,24 @@ class Desktop extends ChangeNotifier {
   }
 
   /// The window is in front again. Permissions and the login item may have
-  /// changed in System Settings.
+  /// changed in System Settings, and a microphone may have been plugged in.
   Future<void> returned() => Future.wait([
     refreshHealth().catchError(error),
     readPrefs().catchError(error),
+    devices().catchError(error),
   ]);
 
+  /// The day of the month when History was last read.
+  int _day = 0;
+
   Future<void> refreshHistory() async {
+    _day = DateTime.now().day;
     final [rows, sums] = await Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
     ]);
     recent = (rows! as List).cast<Json>();
-    totals = sums! as Json;
+    totals = Statistics(sums! as Json);
     historyVersion++;
     notifyListeners();
   }
@@ -222,19 +274,25 @@ class Desktop extends ChangeNotifier {
   }
 
   /// `download`, `pause`, `delete` or another action of
-  /// `crates/app/src/models.rs`, on one local model. Answers with what went
-  /// wrong, which the person has then been told, or nothing.
-  Future<String> model(String action, String id) async {
-    var problem = '';
+  /// `crates/app/src/models.rs`, on one local model. The row of a model says by
+  /// itself that its download failed. Everything else that goes wrong is told
+  /// here.
+  Future<void> model(String action, String id) async {
     final loading = action == 'download';
     if (loading) {
+      failedDownload = null;
       final size = models.where((row) => row['id'] == id).firstOrNull?['bytes'];
       download.value = {'id': id, 'bytes': 0, 'total': size ?? 1};
     }
     try {
       await core.call('model', {'action': action, 'id': id});
     } catch (failure) {
-      if ('$failure' != 'download_paused') error(problem = '$failure');
+      if ('$failure' != 'download_paused') {
+        if (loading) failedDownload = (id: id, problem: '$failure');
+        final inRow =
+            page.value == AppPage.speech && prefs.text('workMode') == 'local';
+        if (!loading || !inRow) error(failure);
+      }
     } finally {
       if (loading) download.value = null;
       try {
@@ -243,7 +301,6 @@ class Desktop extends ChangeNotifier {
         error(failure);
       }
     }
-    return problem;
   }
 
   /// The local model in use.
@@ -276,12 +333,14 @@ class Desktop extends ChangeNotifier {
     }
   }
 
-  Future<void> copy(String text) async {
+  /// Whether [text] was copied. The person has been told if not.
+  Future<bool> copy(String text) async {
     try {
       await core.call('copy_text', {'text': text});
-      inform(t('Copied', '已复制'));
+      return true;
     } catch (failure) {
       error(failure);
+      return false;
     }
   }
 
@@ -299,6 +358,7 @@ class Desktop extends ChangeNotifier {
     unawaited(_events.cancel());
     unawaited(_notices.close());
     download.dispose();
+    export.dispose();
     page.dispose();
     super.dispose();
   }
@@ -313,10 +373,14 @@ class DesktopScope extends InheritedNotifier<Desktop> {
 }
 
 class Notice {
-  const Notice(this.text, {this.failed = false});
+  const Notice(this.text, {this.failed = false, this.action, this.onAction});
 
   final String text;
   final bool failed;
+
+  /// The label of a button beside the text.
+  final String? action;
+  final VoidCallback? onAction;
 }
 
 /// The saved settings, by the names in `crates/app/src/preferences.rs`.

@@ -152,7 +152,7 @@ class AppDelegate: FlutterAppDelegate {
     }
 
     @objc private func showWindow() { window.reveal() }
-    @objc private func showAbout() { window.reveal(page: "about") }
+    @objc private func showAbout() { window.reveal(page: "help") }
     @objc private func showSettings() { window.reveal(page: "general") }
     @objc private func toggleDictation() { oh_command("toggle") }
     @objc private func toggleCleanup() { oh_command("toggle-default-ai") }
