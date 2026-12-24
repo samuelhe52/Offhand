@@ -64,6 +64,18 @@ void main() {
       expect(find.byType(Panel), findsNothing);
     });
 
+    testApp('Escape closes a panel that was left open', (tester) async {
+      final desktop = await openApp(tester, filled());
+      await openPage(tester, AppPage.appearance);
+      await tap(tester, placeButton(desktop, AppPage.words));
+      await tap(tester, placeButton(desktop, AppPage.general));
+      expect(desktop.page.value, AppPage.appearance);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(desktop.page.value, AppPage.general);
+      expect(find.byType(Panel), findsNothing);
+    });
+
     testApp('a page chosen in the menu never drops what was typed', (
       tester,
     ) async {

@@ -257,56 +257,61 @@ class _WindowState extends State<_Window> {
               () => _back(current),
             ),
           },
-          child: Listener(
-            onPointerDown: (event) {
-              if (event.buttons == kBackMouseButton) _back(current);
-            },
-            child: Row(
-              children: [
-                // Half-transparent on a Mac, where the system's blurred
-                // material shows through.
-                Surface(
-                  color: windows
-                      ? colors.chromeSurface
-                      : colors.chromeSurface.withValues(alpha: 0.5),
-                  shape: BorderDirectional(
-                    end: Divider.createBorderSide(context),
-                  ),
-                  child: Sidebar(
-                    current: current,
-                    // Below the buttons that macOS puts over it.
-                    top: windows ? 12 : 48 / interfaceScale,
-                    windowButtons: windows ? 0 : 78 / interfaceScale,
-                    collapsed: collapsed || !roomy,
-                    onToggle: roomy
-                        ? () => desktop.save({'sidebarCollapsed': !collapsed})
-                        : null,
-                    onSelected: _choose,
-                  ),
-                ),
-                Expanded(
-                  child: ColoredBox(
-                    color: SurfaceLevel.page.colorOf(colors),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        for (final place in AppPage.places)
-                          if (_open[place] case final page?)
-                            _Place(
-                              key: ValueKey(place),
-                              shown: place == current,
-                              child: _Pages(
-                                navigator: _navigators[place]!,
-                                place: place,
-                                page: page,
-                                desktop: desktop,
-                              ),
-                            ),
-                      ],
+          // Has the keyboard when nothing in the window does, as after a place
+          // with a text field is left. The keys above would be lost otherwise.
+          child: FocusScope(
+            autofocus: true,
+            child: Listener(
+              onPointerDown: (event) {
+                if (event.buttons == kBackMouseButton) _back(current);
+              },
+              child: Row(
+                children: [
+                  // Half-transparent on a Mac, where the system's blurred
+                  // material shows through.
+                  Surface(
+                    color: windows
+                        ? colors.chromeSurface
+                        : colors.chromeSurface.withValues(alpha: 0.5),
+                    shape: BorderDirectional(
+                      end: Divider.createBorderSide(context),
+                    ),
+                    child: Sidebar(
+                      current: current,
+                      // Below the buttons that macOS puts over it.
+                      top: windows ? 12 : 48 / interfaceScale,
+                      windowButtons: windows ? 0 : 78 / interfaceScale,
+                      collapsed: collapsed || !roomy,
+                      onToggle: roomy
+                          ? () => desktop.save({'sidebarCollapsed': !collapsed})
+                          : null,
+                      onSelected: _choose,
                     ),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: ColoredBox(
+                      color: SurfaceLevel.page.colorOf(colors),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          for (final place in AppPage.places)
+                            if (_open[place] case final page?)
+                              _Place(
+                                key: ValueKey(place),
+                                shown: place == current,
+                                child: _Pages(
+                                  navigator: _navigators[place]!,
+                                  place: place,
+                                  page: page,
+                                  desktop: desktop,
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
