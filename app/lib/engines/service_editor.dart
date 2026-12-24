@@ -457,7 +457,8 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       children: [
         SettingSection(rows: [..._serviceRows(), if (!_asr) _aiModels()]),
         SettingSection(rows: _accessRows()),
-        if (_model['integrated'] == true) SettingSection(rows: _promptRows()),
+        if (_asr && _model['integrated'] == true)
+          SettingSection(rows: _promptRows()),
       ],
     );
   }
@@ -624,7 +625,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
             onChanged: (_) => setState(() {}),
           ),
         ),
-      if (_model['workspace'] == true)
+      if (_asr && _model['workspace'] == true)
         FieldRow(
           label: l('asr.workspaceId'),
           hint: _model['route'] == 'qwen_realtime'

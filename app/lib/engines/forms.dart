@@ -203,7 +203,11 @@ class ChoiceRow<T> extends StatelessWidget {
                   PopupMenuItem(
                     label: label,
                     checked: option == value,
-                    onPressed: () => onChanged(option),
+                    // A click on the ticked one only closes the menu. Taken
+                    // as a change, it could reset the form around it.
+                    onPressed: () {
+                      if (option != value) onChanged(option);
+                    },
                   ),
               ],
             ),

@@ -78,6 +78,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
       await tester.pump();
       expect(core.argsOf('configure'), isEmpty);
+      expect(find.textContaining('are needed for typing'), findsOneWidget);
       // Space would press a focused button if the check did not take it first.
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();

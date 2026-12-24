@@ -343,6 +343,63 @@ void main() {
     expect(core.saved('cloudAi.profiles').last['key'], 'sk-c');
   });
 
+  testApp('choosing what is already chosen changes nothing', (tester) async {
+    final relay = _ai(
+      'a',
+      more: {'model': 'my-model', 'apiUrl': 'https://relay.example.com'},
+    );
+    final core = _Core(
+      prefs: {
+        ..._aiPrefs(),
+        ..._speechPrefs(),
+        'cloudAi.profiles': [relay, _ai('b')],
+      },
+    );
+    await openApp(tester, core);
+    await openPage(tester, 'AI providers');
+    await _menu(tester, 'my-model', 'Edit');
+    await _click(tester, find.text('Provider'));
+    await _pick(tester, 'DeepSeek');
+    await _click(tester, find.text('Save'));
+    final ai = core.saved('cloudAi.profiles').first;
+    expect(ai['apiUrl'], 'https://relay.example.com');
+    expect(ai['model'], 'my-model');
+    expect(ai['key'], 'sk-a');
+
+    await openPage(tester, 'Voice engine');
+    await _menu(
+      tester,
+      'The account that the whole team shares for meetings',
+      'Edit',
+    );
+    await _click(tester, find.text('Provider'));
+    await _pick(tester, 'Qwen');
+    await _click(tester, find.text('Save'));
+    final speech = core.saved('cloudAsr.profiles')[1];
+    expect(
+      speech['name'],
+      'The account that the whole team shares for meetings',
+    );
+    expect(speech['model'], 'qwen-audio-3.1-asr-flash-streaming');
+    expect(speech['key'], 'secret-b');
+  });
+
+  testApp('only speech services ask for a Qwen workspace', (tester) async {
+    final core = _Core(
+      prefs: {
+        ..._aiPrefs(),
+        'cloudAi.profiles': [
+          _ai('a', more: {'provider': 'qwen', 'model': 'qwen-flash'}),
+        ],
+      },
+    );
+    await openApp(tester, core);
+    await openPage(tester, 'AI providers');
+    await _menu(tester, 'qwen-flash', 'Edit');
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Workspace ID', skipOffstage: false), findsNothing);
+  });
+
   testApp('a key never follows a service to another address', (tester) async {
     final core = _Core(prefs: _aiPrefs());
     await openApp(tester, core);

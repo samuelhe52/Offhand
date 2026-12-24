@@ -25,3 +25,5 @@ Where the new app deliberately behaves differently:
 - `PopupAnchor` opens when the mouse goes down and never calls the button's own `onPressed`.
 - Flutter offers a key to the focused button before a page sees it, so Space or Return pressed a button instead of being recorded as a shortcut. `ShortcutCapture` uses `addEarlyKeyEventHandler`.
 - Every page stays alive behind the one on screen. One that listens to the keyboard has to stop when it is hidden: `TickerMode` tells it.
+- A menu in `prism_ui` also reports a click on the choice that is already ticked, which a web `<select>` does not. The service form reset itself on that and lost the saved key. `ChoiceRow` now ignores it.
+- A sheet closes when someone clicks beside it, also with the click that brings the app back to the front. Forms with typed text set `SheetDismissScope` to do nothing.
