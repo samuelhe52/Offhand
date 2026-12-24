@@ -9,13 +9,7 @@ namespace {
 
 HWND main_window = nullptr;
 std::function<void(const JsonObject&)> on_view;
-JsonObject strings{nullptr};
-
-JsonObject Take(char* json) {
-  const auto object = JsonObject::Parse(Utf16(json));
-  oh_free(json);
-  return object;
-}
+std::function<void(const std::wstring&)> on_refusal;
 
 // The shell needs COM on the calling thread, which can be any of the core's.
 struct Com {
@@ -131,7 +125,7 @@ const OhShell kShell{
         },
     .localize =
         [](bool chinese) {
-          OnMainThread([chinese] { strings = Take(oh_strings(chinese)); });
+          OnMainThread([chinese] { UseLanguage(chinese); });
         },
     .copy = Copy,
     .open_url = Open,
@@ -143,25 +137,6 @@ const OhShell kShell{
 };
 
 }  // namespace
-
-std::string Utf8(std::wstring_view text) {
-  const int length = static_cast<int>(text.size());
-  std::string bytes(WideCharToMultiByte(CP_UTF8, 0, text.data(), length,
-                                        nullptr, 0, nullptr, nullptr),
-                    '\0');
-  WideCharToMultiByte(CP_UTF8, 0, text.data(), length, bytes.data(),
-                      static_cast<int>(bytes.size()), nullptr, nullptr);
-  return bytes;
-}
-
-std::wstring Utf16(std::string_view text) {
-  const int length = static_cast<int>(text.size());
-  std::wstring units(
-      MultiByteToWideChar(CP_UTF8, 0, text.data(), length, nullptr, 0), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, text.data(), length, units.data(),
-                      static_cast<int>(units.size()));
-  return units;
-}
 
 void Fail(const std::wstring& reason) {
   MessageBoxW(nullptr, reason.c_str(), L"Offhand could not open",
@@ -195,16 +170,24 @@ JsonObject OpenCore(HWND window, const std::wstring& folder,
                     std::function<void(const JsonObject&)> present) {
   main_window = window;
   on_view = std::move(present);
-  const auto start = Take(oh_open(Utf8(folder).c_str(), kShell));
+  const auto start = TakeJson(oh_open(Utf8(folder).c_str(), kShell));
   if (start.HasKey(L"error")) {
     Fail(std::wstring(start.GetNamedString(L"error")));
   }
-  strings = Take(oh_strings(start.GetNamedBoolean(L"chinese")));
+  UseLanguage(start.GetNamedBoolean(L"chinese"));
   // The app is a folder that people can move, so the entry follows it.
   if (OpensAtLogin()) SetOpensAtLogin(true);
   return start;
 }
 
-std::wstring Text(const wchar_t* key) {
-  return std::wstring(strings.GetNamedString(key, key));
+void SendFromPill(const char* action, uint64_t turn,
+                  std::function<void(const std::wstring&)> refused) {
+  on_refusal = std::move(refused);
+  const std::string arguments = "{\"action\":\"" + std::string(action) +
+                                "\",\"turn\":" + std::to_string(turn) + "}";
+  oh_panel("command", arguments.c_str(), [](char* error) {
+    const std::wstring reason = Utf16(error);
+    oh_free(error);
+    OnMainThread([reason] { on_refusal(reason); });
+  });
 }

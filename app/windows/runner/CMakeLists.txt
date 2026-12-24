@@ -10,7 +10,11 @@ add_executable(${BINARY_NAME} WIN32
   "core.cpp"
   "files.cpp"
   "main.cpp"
+  "pill_drawing.cpp"
+  "pill_state.cpp"
+  "pill_window.cpp"
   "player.cpp"
+  "texts.cpp"
   "tray.cpp"
   "window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -37,9 +41,27 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "${CORE_DIR}/offhand_bridge.dll.lib")
-target_link_libraries(${BINARY_NAME} PRIVATE dwmapi windowsapp)
+target_link_libraries(${BINARY_NAME} PRIVATE d2d1 dwmapi dwrite icu shcore windowsapp)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 target_include_directories(${BINARY_NAME} PRIVATE "${REPOSITORY}/crates/bridge/include")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Shows the pill in every state and clicks on it. Only CI builds this.
+add_executable(pill_test EXCLUDE_FROM_ALL
+  "../test/pill_test.cpp"
+  "pill_drawing.cpp"
+  "pill_state.cpp"
+  "pill_window.cpp"
+  "texts.cpp"
+  "runner.exe.manifest"
+)
+apply_standard_settings(pill_test)
+target_compile_features(pill_test PRIVATE cxx_std_20)
+target_compile_definitions(pill_test PRIVATE NOMINMAX)
+target_include_directories(pill_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${REPOSITORY}/crates/bridge/include")
+target_link_libraries(pill_test PRIVATE
+  "${CORE_DIR}/offhand_bridge.dll.lib"
+  d2d1 dwrite gdiplus icu shcore windowsapp)

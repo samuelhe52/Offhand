@@ -4,17 +4,11 @@
 #include <windows.h>
 
 #include <offhand.h>
-#include <winrt/Windows.Data.Json.h>
-#include <winrt/Windows.Foundation.Collections.h>
 
 #include <functional>
 #include <string>
-#include <string_view>
 
-using winrt::Windows::Data::Json::JsonObject;
-
-std::string Utf8(std::wstring_view text);
-std::wstring Utf16(std::string_view text);
+#include "texts.h"
 
 // Messages to the main window.
 constexpr UINT kRunMessage = WM_APP + 1;
@@ -35,5 +29,8 @@ std::wstring ProfileFolder();
 JsonObject OpenCore(HWND window, const std::wstring& folder,
                     std::function<void(const JsonObject&)> present);
 
-// A text of the interface, shared with the Flutter pages.
-std::wstring Text(const wchar_t* key);
+// Sends what a button of the pill asks for. The core checks that it is about
+// the dictation on screen. `refused` hears why nothing happened, on the main
+// thread.
+void SendFromPill(const char* action, uint64_t turn,
+                  std::function<void(const std::wstring&)> refused);

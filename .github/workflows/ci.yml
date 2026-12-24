@@ -63,6 +63,12 @@ jobs:
       - name: Start the app
         if: runner.os == 'Windows'
         run: python app/windows/smoke.py app/build/windows/x64/runner/Debug screenshots
+      - name: Try the recording pill
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cmake --build app/build/windows/x64 --config Debug --target pill_test
+          app/build/windows/x64/runner/Debug/pill_test.exe screenshots/pill
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && runner.os == 'Windows'
         with:

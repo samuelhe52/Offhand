@@ -42,7 +42,7 @@ class _AppearancePageState extends State<AppearancePage> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :health, :l, :t, :core) = desktop;
+    final Desktop(:prefs, :l, :t, :core) = desktop;
     final look = Look.of(prefs);
     final wave = prefs.text('overlayWaveTheme', 'black-rainbow');
     final width = prefs.text('overlayWidth', 'short');
@@ -119,9 +119,7 @@ class _AppearancePageState extends State<AppearancePage> {
         ),
         if (wave == 'custom') _customColors(desktop, custom),
         SettingSection(
-          title: health.mac
-              ? t('Recording panel', '录音浮窗')
-              : t('Recording bar', '录音栏'),
+          title: t('Recording panel', '录音浮窗'),
           footer: _help
               ? '${l('appearance.streamingHelp')}\n'
                     '${l('appearance.streamingSetupNote')}'
@@ -129,7 +127,7 @@ class _AppearancePageState extends State<AppearancePage> {
           rows: [
             SegmentsRow(
               glyph: AppGlyphs.panel,
-              title: l('appearance.overlayWidth${health.mac ? 'Mac' : ''}'),
+              title: l('appearance.overlayWidth'),
               width: 260,
               segments: [
                 for (final size in ['short', 'medium', 'long'])

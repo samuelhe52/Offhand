@@ -23,7 +23,7 @@ import 'pages/hotwords.dart';
 import 'pages/providers.dart';
 import 'pages/speech.dart';
 import 'pages/usage.dart';
-import 'session_frame.dart';
+import 'result_card.dart';
 import 'ui_strings.dart';
 import 'welcome.dart';
 import 'window.dart';
@@ -129,18 +129,14 @@ class OffhandApp extends StatelessWidget {
             UiStringsDelegate(chinese: desktop.chinese),
             GlobalWidgetsLocalizations.delegate,
           ],
-          builder: (_, child) => SessionFrame(
-            child: Builder(
-              builder: (context) {
-                final size = MediaQuery.sizeOf(context);
-                return ViewScope(
-                  size: size,
-                  isMobile: size.width < 600,
-                  child: child!,
-                );
-              },
-            ),
-          ),
+          builder: (context, child) {
+            final size = MediaQuery.sizeOf(context);
+            return ViewScope(
+              size: size,
+              isMobile: size.width < 600,
+              child: ResultCard(child: child!),
+            );
+          },
           home: const Shell(),
         );
       },

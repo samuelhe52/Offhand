@@ -1,5 +1,4 @@
-// The main window with its Flutter view, and what the notification area icon
-// does.
+// The main window with its Flutter view, and what goes on while it is hidden.
 #pragma once
 
 #include <flutter/encodable_value.h>
@@ -11,6 +10,7 @@
 #include <string>
 
 #include "core.h"
+#include "pill_window.h"
 #include "player.h"
 #include "tray.h"
 
@@ -36,6 +36,7 @@ class MainWindow {
   HWND window_ = nullptr;
   const UINT taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
   std::unique_ptr<Tray> tray_;
+  std::unique_ptr<PillWindow> pill_;
   std::unique_ptr<flutter::FlutterViewController> flutter_;
   std::unique_ptr<flutter::MethodChannel<>> channel_;
   std::unique_ptr<Player> player_;

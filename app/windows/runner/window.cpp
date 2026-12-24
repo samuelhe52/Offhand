@@ -63,6 +63,11 @@ MainWindow::MainWindow(const std::wstring& folder, bool background) {
   const auto start = OpenCore(
       window_, folder, [this](const JsonObject& view) { Present(view); });
   tray_ = std::make_unique<Tray>(window_);
+  pill_ = std::make_unique<PillWindow>([this](const char* action, uint64_t turn) {
+    SendFromPill(action, turn, [this](const std::wstring& reason) {
+      pill_->ShowIssue(reason);
+    });
+  });
   if (!start.GetNamedBoolean(L"mayHide") ||
       !(background || start.GetNamedBoolean(L"startHidden"))) {
     Reveal();
@@ -214,10 +219,10 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   return DefWindowProcW(window_, message, wparam, lparam);
 }
 
-// Windows has no recording panel, so the tooltip and the bar in the page show
-// what is going on. A result opens the window, and takes it away again if the
-// person did not touch it.
+// The pill and the tooltip show what is going on. A result opens the window,
+// and takes it away again if the person did not touch it.
 void MainWindow::Present(const JsonObject& view) {
+  pill_->Present(PillState(view));
   const std::wstring phase(view.GetNamedString(L"phase"));
   const auto is = [&phase](std::initializer_list<const wchar_t*> names) {
     return std::find(names.begin(), names.end(), phase) != names.end();
@@ -230,9 +235,8 @@ void MainWindow::Present(const JsonObject& view) {
   }
   tray_->SetTooltip(tooltip);
 
-  // The same ones as in app/lib/session_bar.dart.
-  const bool card =
-      is({L"paste", L"answer", L"translation_error", L"error", L"timeout"});
+  // The same ones as in app/lib/result_card.dart.
+  const bool card = is({L"paste", L"answer", L"translation_error"});
   if (card == card_) return;
   card_ = card;
   if (card && GetForegroundWindow() != window_) {

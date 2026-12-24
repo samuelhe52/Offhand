@@ -1,5 +1,5 @@
 """Starts the built app on an empty profile and tries what only the running app
-can show: its window, its lock, its result card and its way out.
+can show: its window, its lock, its recording pill and its way out.
 
     python smoke.py <folder of Offhand.exe> <folder for screenshots>
 
@@ -31,6 +31,7 @@ EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 WM_CLOSE, WM_QUERYENDSESSION, WM_ENDSESSION, WM_COMMAND = 0x10, 0x11, 0x16, 0x111
 # The menu of the notification area icon, in runner/tray.h.
 MENU_TOGGLE, MENU_QUIT = 2, 4
+MAIN, PILL = "OffhandWindow", "OffhandPill"
 
 FOLDER = Path(sys.argv[1]).resolve()
 SHOTS = Path(sys.argv[2]).resolve()
@@ -79,12 +80,12 @@ def windows_of(app):
     return [window for window in children() if owner(window) == app.pid]
 
 
-def main_window(app):
-    return next((w for w in windows_of(app) if class_of(w) == "OffhandWindow"), None)
+def window_of(app, kind=MAIN):
+    return next((w for w in windows_of(app) if class_of(w) == kind), None)
 
 
-def shown(app):
-    window = main_window(app)
+def shown(app, kind=MAIN):
+    window = window_of(app, kind)
     return bool(window and user32.IsWindowVisible(window))
 
 
@@ -159,28 +160,22 @@ def run():
     until("the window opens", lambda: shown(app), app)
     shoot("1-first-start")
 
-    user32.PostMessageW(main_window(app), WM_CLOSE, 0, 0)
+    user32.PostMessageW(window_of(app), WM_CLOSE, 0, 0)
     until("closing the window hides it", lambda: not shown(app), app)
     time.sleep(2)
     check("the app goes on without it", app.poll() is None)
     ended("starting it again ends by itself", start())
     until("and shows the window", lambda: shown(app), app)
     check("one copy runs", [a for a in started if a.poll() is None] == [app])
-    user32.PostMessageW(main_window(app), WM_COMMAND, MENU_QUIT, 0)
+    user32.PostMessageW(window_of(app), WM_COMMAND, MENU_QUIT, 0)
     ended("Quit ends the app", app)
 
     finish_welcome()
     app = start("--background")
-    until("it starts in the background", lambda: main_window(app), app)
+    until("it starts in the background", lambda: window_of(app), app)
     ended("a second background start changes nothing", start("--background"))
     time.sleep(5)
     check("the window stays hidden", app.poll() is None and not shown(app))
-    ended("a normal start ends by itself", start())
-    until("and shows the window", lambda: shown(app), app)
-    shoot("2-home")
-
-    user32.PostMessageW(main_window(app), WM_CLOSE, 0, 0)
-    until("the window is hidden again", lambda: not shown(app), app)
     other = subprocess.Popen(["charmap.exe"])
     started.append(other)
     until("another app is open", lambda: windows_of(other), other)
@@ -189,15 +184,19 @@ def run():
     time.sleep(1)
     before = user32.GetForegroundWindow()
     print("  in front:", text_of(before), flush=True)
-    # There is no speech service yet, so this fails and shows a card.
-    user32.PostMessageW(main_window(app), WM_COMMAND, MENU_TOGGLE, 0)
-    until("a failed dictation shows a card", lambda: shown(app), app)
+    # There is no microphone, so this ends with a message.
+    user32.PostMessageW(window_of(app), WM_COMMAND, MENU_TOGGLE, 0)
+    until("dictating shows the pill", lambda: shown(app, PILL), app)
+    shoot("2-pill")
+    check("without the main window", not shown(app))
     check("the keyboard stays with the other app",
           user32.GetForegroundWindow() == before)
-    shoot("3-card")
-    until("the window leaves with the card", lambda: not shown(app), app)
+    until("the pill leaves", lambda: not shown(app, PILL), app)
+    ended("a normal start ends by itself", start())
+    until("and shows the window", lambda: shown(app), app)
+    shoot("3-home")
 
-    window, answer = main_window(app), ctypes.c_size_t()
+    window, answer = window_of(app), ctypes.c_size_t()
     user32.SendMessageTimeoutW(
         window, WM_QUERYENDSESSION, 0, 0, 2, 10000, ctypes.byref(answer))
     check("it lets Windows sign out", answer.value == 1)
