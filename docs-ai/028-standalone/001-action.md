@@ -4,9 +4,10 @@
 
 | Date | Change | Ref |
 | --- | --- | --- |
-| 2026-12-24 | Private server, updater, website and original-app support removed | [PR 1](https://github.com/samuelhe52/SayIt/pull/1) |
-| 2026-12-24 | Model loading at recording start, Windows behavior matched to v0.2.7 | [PR 2](https://github.com/samuelhe52/SayIt/pull/2), [017.002](../017-model-lifetime/002-load-at-recording.md), [027.002](../027-cursor-paste/002-windows-editors.md) |
-| 2026-12-24 | Offhand name, icon, styles, interface text and README | [PR 3](https://github.com/samuelhe52/SayIt/pull/3) |
+| 2026-12-24 | Private server, updater, website and original-app support removed | [PR 1](https://github.com/samuelhe52/Offhand/pull/1) |
+| 2026-12-24 | Model loading at recording start, Windows behavior matched to v0.2.7 | [PR 2](https://github.com/samuelhe52/Offhand/pull/2), [017.002](../017-model-lifetime/002-load-at-recording.md), [027.002](../027-cursor-paste/002-windows-editors.md) |
+| 2026-12-24 | Offhand name, icon, styles, interface text and README | [PR 3](https://github.com/samuelhe52/Offhand/pull/3) |
+| 2026-12-24 | GitHub repository renamed; the original's tags v0.0.3–v0.2.7 removed from it | |
 
 ## Cleanup prompts
 

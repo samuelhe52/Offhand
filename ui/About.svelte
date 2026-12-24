@@ -4,7 +4,7 @@
   import {openLink} from './engines/services'
   import logo from './brand/app-icon-28@2x.png'
   const l=$derived(app.l), t=$derived(app.t)
-  const repo='https://github.com/samuelhe52/SayIt'
+  const repo='https://github.com/samuelhe52/Offhand'
 </script>
 <div class="stack">
   <div class="brand"><img src={logo} width="56" height="56" alt=""/><div><h1>Offhand <small>v{app.health?.version}</small></h1><p>{l('about.tagline')}</p></div></div>
