@@ -6,10 +6,9 @@ project(runner LANGUAGES CXX)
 # work.
 #
 # Any new source files that you add to the application should be added here.
-add_executable(${BINARY_NAME} WIN32
+set(RUNNER_SOURCES
   "core.cpp"
   "files.cpp"
-  "main.cpp"
   "pill_drawing.cpp"
   "pill_state.cpp"
   "pill_window.cpp"
@@ -21,6 +20,7 @@ add_executable(${BINARY_NAME} WIN32
   "Runner.rc"
   "runner.exe.manifest"
 )
+add_executable(${BINARY_NAME} WIN32 "main.cpp" ${RUNNER_SOURCES})
 
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
@@ -48,20 +48,16 @@ target_include_directories(${BINARY_NAME} PRIVATE "${REPOSITORY}/crates/bridge/i
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
 
-# Shows the pill in every state and clicks on it. Only CI builds this.
-add_executable(pill_test EXCLUDE_FROM_ALL
-  "../test/pill_test.cpp"
-  "pill_drawing.cpp"
-  "pill_state.cpp"
-  "pill_window.cpp"
-  "texts.cpp"
-  "runner.exe.manifest"
-)
-apply_standard_settings(pill_test)
-target_compile_features(pill_test PRIVATE cxx_std_20)
-target_compile_definitions(pill_test PRIVATE NOMINMAX)
-target_include_directories(pill_test PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${REPOSITORY}/crates/bridge/include")
-target_link_libraries(pill_test PRIVATE
-  "${CORE_DIR}/offhand_bridge.dll.lib"
-  d2d1 dwrite gdiplus icu shcore windowsapp)
+# Tries the pill and the window without a dictation. Only CI builds this.
+add_executable(runner_test EXCLUDE_FROM_ALL
+  "../test/runner_test.cpp" ${RUNNER_SOURCES})
+get_target_property(DEFINITIONS ${BINARY_NAME} COMPILE_DEFINITIONS)
+get_target_property(FOLDERS ${BINARY_NAME} INCLUDE_DIRECTORIES)
+get_target_property(LIBRARIES ${BINARY_NAME} LINK_LIBRARIES)
+apply_standard_settings(runner_test)
+target_compile_features(runner_test PRIVATE cxx_std_20)
+target_compile_definitions(runner_test PRIVATE ${DEFINITIONS})
+target_include_directories(runner_test PRIVATE
+  ${FOLDERS} "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(runner_test PRIVATE ${LIBRARIES} gdiplus)
+add_dependencies(runner_test flutter_assemble)

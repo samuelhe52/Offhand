@@ -1,8 +1,11 @@
 // Shows the real recording pill in every state, in both languages, over a
 // colorful window of another process. Saves a picture of each, and tries what a
-// picture cannot show: who has the keyboard, and where clicks go.
+// picture cannot show: who has the keyboard, and where clicks go. Then it tries
+// the main window, which opens for a result.
 //
-//   pill_test <folder for the pictures>
+//   runner_test <folder for the pictures> <profile, with the welcome done>
+//
+// It has to lie next to Offhand.exe, because the window needs Flutter's files.
 
 #include <windows.h>
 
@@ -29,6 +32,7 @@ using std::min;
 #pragma warning(pop)
 
 #include "pill_window.h"
+#include "window.h"
 
 namespace {
 
@@ -220,21 +224,15 @@ PillState StateOf(const Scene& scene, uint64_t turn, float level) {
   return PillState(frame);
 }
 
-void SavePicture(const std::wstring& path) {
-  const HMONITOR display = MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY);
-  MONITORINFO info{sizeof(info)};
-  GetMonitorInfoW(display, &info);
-  UINT dpi = 96, same = 96;
-  GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &dpi, &same);
-  const RECT& area = info.rcWork;
-  const int width = std::min<int>(MulDiv(520, dpi, 96), area.right);
-  const int height = std::min<int>(MulDiv(270, dpi, 96), area.bottom);
+void SaveArea(const RECT& area, const std::wstring& path) {
+  const int width = area.right - area.left;
+  const int height = area.bottom - area.top;
   const HDC screen = GetDC(nullptr);
   const HDC copy = CreateCompatibleDC(screen);
   const HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
   const HGDIOBJ old = SelectObject(copy, bitmap);
-  BitBlt(copy, 0, 0, width, height, screen, (area.right - width) / 2,
-         area.bottom - height, SRCCOPY | CAPTUREBLT);
+  BitBlt(copy, 0, 0, width, height, screen, area.left, area.top,
+         SRCCOPY | CAPTUREBLT);
   SelectObject(copy, old);
   const CLSID png{0x557cf406,
                   0x1a04,
@@ -244,6 +242,19 @@ void SavePicture(const std::wstring& path) {
   DeleteObject(bitmap);
   DeleteDC(copy);
   ReleaseDC(nullptr, screen);
+}
+
+void SavePicture(const std::wstring& path) {
+  const HMONITOR display = MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO info{sizeof(info)};
+  GetMonitorInfoW(display, &info);
+  UINT dpi = 96, same = 96;
+  GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &dpi, &same);
+  const RECT& area = info.rcWork;
+  const int width = std::min<int>(MulDiv(520, dpi, 96), area.right);
+  const int height = std::min<int>(MulDiv(270, dpi, 96), area.bottom);
+  const int left = (area.right - width) / 2;
+  SaveArea({left, area.bottom - height, left + width, area.bottom}, path);
 }
 
 void MovePointer(POINT to) {
@@ -392,6 +403,67 @@ class Test {
   int frames_ = 0;
 };
 
+// ---- The main window ----
+
+// The core has no result here, so Flutter shows no card in the pictures.
+void Results(const std::wstring& folder, const std::wstring& profile,
+             HWND below) {
+  // It stays until the process ends, like the app's own.
+  const auto main = new MainWindow(profile, true);
+  const HWND window = FindWindowW(L"OffhandWindow", nullptr);
+  const auto until = [&](bool shown) {
+    for (int tries = 0; tries < 300; ++tries) {
+      if (static_cast<bool>(IsWindowVisible(window)) == shown) return true;
+      Pump(100);
+    }
+    return false;
+  };
+  const auto keyboard_below = [&] {
+    Pump(1000);
+    return GetForegroundWindow() == below;
+  };
+  const auto on_top = [&] {
+    RECT area;
+    GetWindowRect(window, &area);
+    const POINT middle{(area.left + area.right) / 2,
+                       (area.top + area.bottom) / 2};
+    return GetAncestor(WindowFromPoint(middle), GA_ROOT) == window;
+  };
+  const Scene paste{L"", "black-rainbow", "short",
+                    R"({"kind":"result","phase":"paste"})"};
+  const PillState result = StateOf(paste, 1, 0);
+  const PillState idle = StateOf(Scene{}, 1, 0);
+
+  Check(keyboard_below() && !IsWindowVisible(window),
+        "the main window starts hidden");
+  main->Present(result);
+  Check(until(true), "a result opens it");
+  Check(keyboard_below(), "the keyboard stays where it was");
+  Check(on_top(), "the window is in front");
+  SaveArea({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)},
+           folder + L"\\window-for-a-result.png");
+  main->Present(idle);
+  Check(until(false), "the window leaves with the result");
+  Check(keyboard_below(), "the keyboard still stays where it was");
+
+  main->Reveal();
+  Check(until(true), "the menu opens it");
+  Pump(500);
+  Check(GetForegroundWindow() == window, "with the keyboard");
+  SetForegroundWindow(below);
+  Check(keyboard_below() && !on_top(), "another window covers it");
+  main->Present(result);
+  Check(keyboard_below(), "a result does not take the keyboard");
+  Check(on_top(), "but brings the window to the front");
+  main->Present(idle);
+  Pump(500);
+  Check(IsWindowVisible(window), "a window that was open stays open");
+  SendMessageW(window, WM_CLOSE, 0, 0);
+  Check(!IsWindowVisible(window), "closing hides it");
+  SetForegroundWindow(below);
+  Pump(500);
+}
+
 // ---- Scaling ----
 
 // Windows has no public call for this. The Settings app uses the same one.
@@ -445,7 +517,7 @@ int wmain(int count, wchar_t** arguments) {
   if (count == 2 && arguments[1] == std::wstring(L"--below")) {
     return RunWindowBelow();
   }
-  if (count != 2) return 2;
+  if (count != 3) return 2;
   const std::wstring folder = arguments[1];
   CreateDirectoryW(folder.c_str(), nullptr);
   winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -487,6 +559,7 @@ int wmain(int count, wchar_t** arguments) {
       }
     }
     test.Clicks();
+    Results(folder, arguments[2], below);
 
     UseLanguage(false);
     const auto scenes = Scenes(false);
@@ -518,5 +591,7 @@ int wmain(int count, wchar_t** arguments) {
   TerminateProcess(process.hProcess, 0);
   std::cout << (failures ? "Something failed" : "All as it should be")
             << std::endl;
-  return failures ? 1 : 0;
+  // The app ends the same way.
+  oh_stop();
+  ExitProcess(failures ? 1 : 0);
 }

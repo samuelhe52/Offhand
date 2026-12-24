@@ -24,11 +24,13 @@ class MainWindow {
   // the front and the keyboard stays with the app that has it.
   void Reveal(bool activate = true);
 
+  // Shows a frame of the current dictation.
+  void Present(const PillState& state);
+
  private:
   LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
   void StartFlutter();
   void Show(bool activate);
-  void Present(const PillState& state);
   void Run(UINT command);
   void ApplyTheme();
   [[noreturn]] void Quit();
