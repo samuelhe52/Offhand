@@ -158,7 +158,7 @@ class _Status extends StatelessWidget {
                     title,
                     style: AppTextStyle.title1.of(context, emphasized: true),
                   ),
-                  if (!blocked && !unready) _HowTo(busy: busy),
+                  if (busy || !blocked && !unready) _HowTo(busy: busy),
                 ],
               ),
             ),
@@ -166,12 +166,14 @@ class _Status extends StatelessWidget {
               label: busy ? t('Stop', '停止') : t('Start a dictation', '开始听写'),
               lively: listening,
               // Writing cannot be hurried.
-              onTap: blocked || busy && !listening
+              onTap: listening
+                  // Unlike `toggle`, also ends one that a held key began.
+                  ? () => desktop.command('stop')
+                  : blocked || busy
                   ? null
                   : unready
                   ? () => desktop.open(AppPage.speech)
-                  // Stopping also ends one that a held key began.
-                  : () => desktop.command(listening ? 'stop' : 'toggle'),
+                  : () => desktop.command('toggle'),
             ),
           ],
         ),
@@ -552,19 +554,29 @@ class _Speech extends StatelessWidget {
       );
     }
     final local = prefs.text('workMode') == 'local';
+    final titles = [
+      for (final row in desktop.services(ServiceKind.asr))
+        desktop.titleOf(ServiceKind.asr, row),
+    ];
+    // Several of one provider are told apart by their models.
+    String name(Json row) {
+      final title = desktop.titleOf(ServiceKind.asr, row);
+      return titles.where((other) => other == title).length > 1
+          ? desktop.nameOf(ServiceKind.asr, row)
+          : title;
+    }
+
     return _Choice<(String, Object?)>(
       glyph: AppGlyphs.volume,
       title: l('nav.speech'),
-      text: local
-          ? modelName(desktop, localModel!)
-          : desktop.titleOf(ServiceKind.asr, service!),
+      text: local ? modelName(desktop, localModel!) : name(service!),
       options: [
         for (final model in desktop.models)
           if (model['installed'] == true)
             (('local', model['id']), modelName(desktop, model)),
         for (final row in desktop.services(ServiceKind.asr))
           if (desktop.missing(row).isEmpty)
-            (('cloud_api', row['id']), desktop.titleOf(ServiceKind.asr, row)),
+            (('cloud_api', row['id']), name(row)),
       ],
       value: local
           ? ('local', localModel!['id'])

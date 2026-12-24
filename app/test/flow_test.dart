@@ -202,27 +202,39 @@ void main() {
     final core = FakeCore(
       prefs: {
         'customHotwordThemes': [
-          for (final name in ['Work', 'Chem', 'Friends', 'Law', 'Music'])
+          {
+            'id': 'n',
+            'name': 'Neighbors',
+            'words': ['Jun', 'Marta'],
+          },
+          for (final name in ['Work', 'Chem', 'Friends', 'Law'])
             {
               'id': name,
               'name': name,
-              'words': [for (var i = 0; i < 20; i++) '$name-$i'],
+              'words': [for (var i = 0; i < 15; i++) '$name-$i'],
             },
         ],
       },
     );
     await openApp(tester, core);
     await openPage(tester, AppPage.words);
+    // A group is also found by its name, with all of its words.
+    await tester.enterText(find.byType(SearchField), 'neigh');
+    await settle(tester);
+    expect(find.text('Marta'), findsOneWidget);
+    await tester.enterText(find.byType(SearchField), 'jun');
+    await settle(tester);
+    expect(find.text('Marta'), findsNothing);
     await tester.enterText(find.byType(SearchField), 'Chem');
     await settle(tester);
     expect(find.text('Work'), findsNothing);
-    expect(find.text('Chem-19'), findsOneWidget);
+    expect(find.text('Chem-14'), findsOneWidget);
     await tap(tester, find.byTooltip('Delete'));
     await tap(tester, find.text('Delete').hitTestable().last);
     // Even if there are fewer words than need a search by now.
     await tester.enterText(find.byType(SearchField), '');
     await settle(tester);
-    expect(_texts(), containsAll(['Work', 'Friends', 'Law', 'Music']));
+    expect(_texts(), containsAll(['Work', 'Friends', 'Law']));
   });
 
   testApp('a download that fails out of sight is told', (tester) async {

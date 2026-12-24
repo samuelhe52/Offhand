@@ -137,6 +137,25 @@ fn an_edit_of_selected_text_counts_only_what_was_said() {
 }
 
 #[test]
+fn waiting_for_an_answer_is_not_dictating() {
+    let (_dir, store) = profile();
+    let mut question = add(&store, "why is the sky blue");
+    for (name, value) in [
+        ("asrMs", json!(500)),
+        ("llmMs", json!(60_000)),
+        ("action", json!("ask")),
+    ] {
+        question.meta.insert(name.into(), value);
+    }
+    store.finish(&question).unwrap();
+    let days = totals(&reader(&store).unwrap(), None).unwrap().days;
+    assert_eq!(
+        days.values().map(|day| day.waiting).collect::<Vec<_>>(),
+        [0.5]
+    );
+}
+
+#[test]
 fn words_are_counted_as_a_word_processor_does() {
     for (text, words, typed) in [
         ("", 0, 0.),
@@ -144,6 +163,7 @@ fn words_are_counted_as_a_word_processor_does() {
         ("把会议改到三点。", 7, 7. * CHARACTER),
         ("用 Flutter 写的app", 5, 2. + 3. * CHARACTER),
         ("… — 。", 0, 0.),
+        ("cafe\u{301}s ouverts", 2, 2.),
     ] {
         let (counted, effort) = count_words(text);
         assert_eq!(counted, words, "{text}");

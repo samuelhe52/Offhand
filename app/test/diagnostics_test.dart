@@ -218,10 +218,15 @@ void main() {
     final desktop = await openApp(tester, core);
     await openPage(tester, AppPage.help);
     expect(core.argsOf('diagnostic_log'), hasLength(1));
+    // Settings keeps its tab while another place is in front.
+    await openPage(tester, AppPage.home);
+    await tap(tester, placeButton(desktop, AppPage.general));
+    expect(desktop.page.value, AppPage.help);
+    expect(core.argsOf('diagnostic_log'), hasLength(2));
     await openPage(tester, AppPage.general);
     core.failures['diagnostic_log'] = 'disk';
     await openPage(tester, AppPage.help);
-    expect(core.argsOf('diagnostic_log'), hasLength(2));
+    expect(core.argsOf('diagnostic_log'), hasLength(3));
     expect(find.textContaining('disk'), findsOneWidget);
     await tap(tester, find.byTooltip(desktop.l('diagnostics.refreshLog')));
     expect(find.textContaining('disk'), findsNothing);

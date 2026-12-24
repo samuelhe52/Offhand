@@ -116,6 +116,47 @@ void main() {
     expect(desktop.page.value, AppPage.speech);
   });
 
+  testApp('a dictation can be stopped whatever is set up meanwhile', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: {'workMode': 'cloud_api'});
+    final desktop = await openApp(tester, core);
+    core.send('session', {'phase': 'recording', 'turn': 1, 'busy': true});
+    await settle(tester);
+    await tap(tester, find.bySemanticsLabel('Stop'));
+    expect(core.argsOf('command').single['action'], 'stop');
+    expect(desktop.page.value, AppPage.home);
+  });
+
+  testApp('services of one provider have different names on Home', (
+    tester,
+  ) async {
+    Map<String, Object?> service(String id, String model) => {
+      'id': id,
+      'name': '',
+      'provider': 'qwen',
+      'model': model,
+      'apiUrl': '',
+      'apiKey': '',
+      'apiKeyRef': 'saved',
+    };
+    await openApp(
+      tester,
+      filled(
+        prefs: {
+          'workMode': 'cloud_api',
+          'cloudAsr.activeProfileId': 'a',
+          'cloudAsr.profiles': [
+            service('a', 'qwen3-asr-flash'),
+            service('b', 'qwen3.8-omni-flash'),
+          ],
+        },
+      ),
+    );
+    await tap(tester, find.textContaining('qwen3-asr-flash'));
+    expect(find.textContaining('qwen3.8-omni-flash'), findsOneWidget);
+  });
+
   testApp('a style chosen on Home also turns cleanup on', (tester) async {
     final desktop = await openApp(tester, filled(prefs: {'aiEnabled': false}));
     await tap(tester, find.text('Off'));

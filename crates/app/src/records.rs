@@ -196,8 +196,9 @@ fn count_words(text: &str) -> (u64, f64) {
         } else if c.is_alphanumeric() {
             words += u64::from(!inside);
             inside = true;
-        } else if !matches!(c, '\'' | '’' | '-' | '_' | '.') {
-            // Those stand inside of words, as in "don't" and "3.14".
+        } else if !matches!(c, '\'' | '’' | '-' | '_' | '.' | '\u{300}'..='\u{36f}') {
+            // Those stand inside of words, as in "don't" and "3.14", or are
+            // accents.
             inside = false;
         }
     }
@@ -211,7 +212,8 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
     let mut result = Statistics::default();
     // Every attempt counts as one. Only those with a text say how long the
     // person talked and waited. An edit of selected text counts by what was
-    // said, because the person had written the rest before.
+    // said, because the person had written the rest before. An
+    // answer takes its time however the question is asked.
     let mut statement = db.prepare("SELECT timestamp,
         CASE WHEN NOT coalesce(json_extract(data,'$.isEmpty'),0)
              AND coalesce(json_extract(data,'$.status'),'')!='processing'
@@ -219,7 +221,8 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
                            ELSE nullif(json_extract(data,'$.llmText'),'') END,
                            json_extract(data,'$.asrText'),'') ELSE '' END,
         coalesce(nullif(json_extract(data,'$.durationSec'),0),nullif(json_extract(data,'$.asrDurationSec'),0),json_extract(data,'$.audioDurationSec'),0),
-        coalesce(json_extract(data,'$.asrMs'),0)+coalesce(json_extract(data,'$.llmMs'),0),
+        coalesce(json_extract(data,'$.asrMs'),0)
+            +CASE WHEN json_extract(data,'$.action')='ask' THEN 0 ELSE coalesce(json_extract(data,'$.llmMs'),0) END,
         coalesce(nullif(json_extract(data,'$.appName'),''),json_extract(data,'$.appId')),
         coalesce(nullif(json_extract(data,'$.presetName'),''),nullif(json_extract(data,'$.promptPresetName'),''),
                  nullif(json_extract(data,'$.presetId'),''),json_extract(data,'$.promptPresetId'))

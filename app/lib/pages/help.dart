@@ -34,7 +34,20 @@ class _HelpPageState extends State<HelpPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_desktop != null) return;
-    _desktop = Desktop.of(context);
+    _desktop = Desktop.of(context)..page.addListener(_visit);
+    _visit();
+  }
+
+  @override
+  void dispose() {
+    _desktop?.page.removeListener(_visit);
+    super.dispose();
+  }
+
+  /// Looks at everything again, also when the person comes back from another
+  /// place.
+  void _visit() {
+    if (_desktop!.page.value != AppPage.help) return;
     unawaited(
       Future.wait([_desktop!.refreshHealth(), _desktop!.weights()])
           .then<void>((_) {})

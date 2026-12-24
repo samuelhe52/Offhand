@@ -42,13 +42,17 @@ class _WordsPageState extends State<WordsPage> {
     final many =
         _query.isNotEmpty ||
         groups.fold(0, (sum, group) => sum + group.words.length) > 60;
+    bool named(WordGroup group) => group.name.toLowerCase().contains(query);
     bool shown(WordGroup group) =>
-        query.isEmpty ||
+        named(group) ||
         group.words.any((word) => word.toLowerCase().contains(query));
     final own = {for (final group in ownGroups.where(shown)) group.id: group};
     final ours = builtInGroups.where(shown);
-    Widget row(WordGroup group) =>
-        WordGroupRow(group, key: ValueKey(group.key), query: query);
+    Widget row(WordGroup group) => WordGroupRow(
+      group,
+      key: ValueKey(group.key),
+      query: named(group) ? '' : query,
+    );
 
     return SortableSection(
       title: l('dict.title'),
