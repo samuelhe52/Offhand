@@ -16,4 +16,6 @@ On Windows, answers and text that could not be typed opened as cards in the main
 
 The caret still counts in other apps, also in those made with Flutter. There a dictation can still go nowhere.
 
+The edit control breaks Chinese lines before a comma, which looks a little wrong. A rich edit control would not, but nobody has asked for it.
+
 `runner_test.cpp` shows every card in both languages and at 150% scaling, and clicks, selects and scrolls for real, also with the main window in use.

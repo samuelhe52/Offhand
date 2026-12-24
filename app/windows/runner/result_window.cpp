@@ -165,11 +165,12 @@ LRESULT ResultWindow::HandleText(UINT message, WPARAM wparam, LPARAM lparam) {
   // Its menu would stay open, because this window is never the one in use. The
   // button copies the selected text.
   if (message == WM_CONTEXTMENU) return 0;
-  const LRESULT result = CallWindowProcW(edit_, text_, message, wparam, lparam);
   // Every click on the text asks for the keyboard, and gets it while another
-  // window of this app is in use. So it goes back after the click.
+  // window of this app is in use. So it goes back after the click. WM_SETFOCUS
+  // comes too late to ask who had it: the card itself gets it in between.
+  if (message == WM_LBUTTONDOWN && GetFocus() != text_) typing_ = GetFocus();
+  const LRESULT result = CallWindowProcW(edit_, text_, message, wparam, lparam);
   if (message == WM_SETFOCUS) {
-    typing_ = reinterpret_cast<HWND>(wparam);
     HideCaret(text_);
   } else if (message == WM_LBUTTONUP && GetFocus() == text_) {
     SetFocus(typing_);
