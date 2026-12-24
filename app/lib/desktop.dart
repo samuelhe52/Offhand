@@ -220,8 +220,10 @@ class Desktop extends ChangeNotifier {
   }
 
   /// `download`, `pause`, `delete` or another action of
-  /// `crates/app/src/models.rs`, on one local model.
-  Future<void> model(String action, String id) async {
+  /// `crates/app/src/models.rs`, on one local model. Answers with what went
+  /// wrong, which the person has then been told, or nothing.
+  Future<String> model(String action, String id) async {
+    var problem = '';
     final loading = action == 'download';
     if (loading) {
       final size = models.where((row) => row['id'] == id).firstOrNull?['bytes'];
@@ -230,7 +232,7 @@ class Desktop extends ChangeNotifier {
     try {
       await core.call('model', {'action': action, 'id': id});
     } catch (failure) {
-      if ('$failure' != 'Download paused') error(failure);
+      if ('$failure' != 'Download paused') error(problem = '$failure');
     } finally {
       if (loading) download.value = null;
       try {
@@ -239,6 +241,7 @@ class Desktop extends ChangeNotifier {
         error(failure);
       }
     }
+    return problem;
   }
 
   /// The local model in use.

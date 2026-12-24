@@ -234,7 +234,7 @@ class _Time extends StatelessWidget {
             Tooltip(
               message: desktop.l('record.edited'),
               child: GlyphIcon(
-                AppGlyphs.pencil,
+                AppGlyphs.edit,
                 size: footnoteGlyphSize,
                 color: context.colorScheme.onSurfaceVariant,
               ),
@@ -442,7 +442,7 @@ class _Details extends StatelessWidget {
                         ),
                       if (entry.words.isNotEmpty)
                         _Action(
-                          glyph: AppGlyphs.pencil,
+                          glyph: AppGlyphs.edit,
                           label: l('record.editText'),
                           onPressed: dictation.busy.isEmpty && !entry.pending
                               ? () => editDictation(context, dictation)
@@ -469,7 +469,7 @@ class _Details extends StatelessWidget {
                         ),
                       ],
                       _Action(
-                        glyph: AppGlyphs.trash,
+                        glyph: AppGlyphs.delete,
                         label: l('record.deleteRecord'),
                         color: context.colorScheme.error,
                         onPressed: dictation.may('remove')

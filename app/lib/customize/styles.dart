@@ -55,7 +55,7 @@ SortableSection stylesSection(BuildContext context) {
         IconButton(
           tooltip: '${l('promptPreset.edit')} ${style.name}',
           onPressed: () => showEditor(context, StyleEditor(style: style)),
-          icon: const GlyphIcon(AppGlyphs.pencil),
+          icon: const GlyphIcon(AppGlyphs.edit),
         ),
       ],
     ),
