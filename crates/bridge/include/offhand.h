@@ -6,6 +6,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     void (*present)(const char *view);
     void (*localize)(bool chinese);
@@ -17,7 +21,7 @@ typedef struct {
     bool (*set_open_at_login)(bool on);
 } OhShell;
 
-// Swift, once, before any other function. Returns {"chinese","mayHide",
+// The native half, once, before any other function. Returns {"chinese","mayHide",
 // "startHidden"} or {"error"}.
 char *oh_open(const char *folder, OhShell shell);
 // Every text of the interface in one language, as {"key":"text"}.
@@ -44,4 +48,12 @@ void oh_place(uintptr_t window, double width, double height);
 void oh_command(const char *action);
 void oh_pause_shortcuts(bool paused);
 
+// Ends the current dictation and unloads the speech engine. On Windows the
+// process must not exit before this returns; macOS tells the core by itself.
+void oh_stop(void);
+
 void oh_free(char *text);
+
+#ifdef __cplusplus
+}
+#endif

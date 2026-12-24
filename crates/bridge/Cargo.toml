@@ -13,3 +13,7 @@ offhand-app = { path = "../app" }
 offhand-platform = { path = "../platform" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Only a direct dependent hears where the DLLs of the speech runtime are.
+[target.'cfg(windows)'.dependencies]
+offhand-speech = { path = "../speech" }
