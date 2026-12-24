@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Planned |
+| **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-24 |
 | **Related** | [029-flutter](../029-flutter/000-plan.md), [019-desktop](../019-desktop/000-plan.md) |
 

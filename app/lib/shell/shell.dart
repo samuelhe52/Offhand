@@ -360,6 +360,12 @@ class _Route extends Page<void> {
   final AppPage page;
 
   @override
-  Route<void> createRoute(BuildContext context) =>
-      CardPageRoute(settings: this, builder: (_) => _contents(page));
+  Route<void> createRoute(BuildContext context) => context.disableAnimations
+      ? PageRouteBuilder(
+          settings: this,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) => _contents(page),
+        )
+      : CardPageRoute(settings: this, builder: (_) => _contents(page));
 }

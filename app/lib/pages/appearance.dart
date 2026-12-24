@@ -288,11 +288,11 @@ class _ColorRow extends StatelessWidget {
             width: 110,
             child: SavedField(
               value: value,
-              dense: true,
               onSave: (text) async {
                 final hex = text.trim().replaceFirst('#', '').toLowerCase();
-                return RegExp(r'^[a-f0-9]{6}$').hasMatch(hex) &&
-                    await onChanged('#$hex');
+                if (RegExp(r'^[a-f0-9]{6}$').hasMatch(hex)) {
+                  await onChanged('#$hex');
+                }
               },
             ),
           ),

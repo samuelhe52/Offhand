@@ -79,7 +79,7 @@ class FieldRow extends StatelessWidget {
                 children: [
                   ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: _line),
-                    child: _InsetFields(child: field),
+                    child: InsetFields(child: field),
                   ),
                   for (final warning in warnings)
                     if (warning.isNotEmpty)
@@ -110,7 +110,7 @@ class FieldRow extends StatelessWidget {
   }
 }
 
-/// How a field in a [FieldRow] is drawn: as high as the shortcut in one.
+/// How a field in [InsetFields] is drawn: as high as a shortcut.
 InputDecoration inRow({String? hint, Widget? suffix}) => InputDecoration(
   isCollapsed: true,
   hintText: hint,
@@ -122,8 +122,8 @@ InputDecoration inRow({String? hint, Widget? suffix}) => InputDecoration(
 );
 
 /// Fields that stand in a row look like the shortcut in one: a quiet box.
-class _InsetFields extends StatelessWidget {
-  const _InsetFields({required this.child});
+class InsetFields extends StatelessWidget {
+  const InsetFields({super.key, required this.child});
 
   final Widget child;
 

@@ -34,8 +34,8 @@ class AppPageView extends StatelessWidget {
   /// What can be done with the whole page, at the end of its title.
   final List<Widget> actions;
 
-  /// [SortableSection]s, maybe in a [SliverReveal], or plain widgets. The first is
-  /// always there; the ones that come and go have a key.
+  /// [SortableSection]s, maybe in a [SliverReveal], or plain widgets. The
+  /// first is always there; the ones that come and go have a key.
   final List<Widget> sections;
 
   @override

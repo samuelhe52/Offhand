@@ -8,6 +8,8 @@
 | 2026-12-24 | Mac app with the native panel | [PR 11](https://github.com/samuelhe52/Offhand/pull/11), [003](003-mac-app.md) |
 | 2026-12-24 | Remaining pages and first launch | [PR 12](https://github.com/samuelhe52/Offhand/pull/12), [004](004-pages.md) |
 | 2026-12-24 | The Flutter app becomes Offhand; Tauri, Svelte and npm removed; Windows app | [PR 13](https://github.com/samuelhe52/Offhand/pull/13), [005](005-switch.md), [006](006-windows.md) |
+| 2026-12-24 | One place for the defaults of all settings | [PR 14](https://github.com/samuelhe52/Offhand/pull/14), [007](007-setting-defaults.md) |
+| 2026-12-24 | A window of their own for results on Windows | [PR 15](https://github.com/samuelhe52/Offhand/pull/15), [008](008-windows-results.md) |
 
 ## Outcome & current state (as of 2026-12-24)
 
@@ -28,6 +30,6 @@ The maintainer used the Mac app of stage 3 with a copy of their own profile and 
 ## Open issues
 
 - Replacing the installed app, and opening at login with the new login item, were not tried before the merge.
-- Many places are hard to read or badly laid out, and text cannot be scaled. The maintainer wants these fixed in pull requests of their own, with one dialog design in place of the present four.
+- Resolved in [030](../030-interface/000-plan.md): many places were hard to read or badly laid out, and there were four dialog designs.
 - Resolved in [007](007-setting-defaults.md): about 34 settings had their default only in the Dart code.
 - What [006](006-windows.md) lists for Windows.

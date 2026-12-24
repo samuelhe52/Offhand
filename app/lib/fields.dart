@@ -2,31 +2,17 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'desktop.dart';
+import 'forms.dart';
 
 /// Text that saves when the person leaves the field or presses Return. When it
 /// is refused, the saved text comes back.
 class SavedField extends StatefulWidget {
-  const SavedField({
-    super.key,
-    required this.value,
-    required this.onSave,
-    this.enabled = true,
-    this.lines = 1,
-    this.dense = false,
-  });
+  const SavedField({super.key, required this.value, required this.onSave});
 
   final String value;
 
-  /// Answers false to refuse the text.
-  final Future<bool> Function(String text) onSave;
-  final bool enabled;
-
-  /// More than one makes a box that grows to this many lines. Return then
-  /// starts a new line.
-  final int lines;
-
-  /// For a field at the end of a settings row.
-  final bool dense;
+  /// Leaves the setting as it is to refuse the text.
+  final Future<void> Function(String text) onSave;
 
   @override
   State<SavedField> createState() => _SavedFieldState();
@@ -64,31 +50,23 @@ class _SavedFieldState extends State<SavedField> {
   Future<void> _save() async {
     final text = _text.text;
     if (text == widget.value) return;
-    final saved = await widget.onSave(text);
-    // A long text is too much to lose to a refusal. Anything else goes back to
-    // what is saved, which can also be a shorter form of what was typed. A value
-    // that did change arrives with the next build.
-    if (!saved && widget.lines > 1) return;
+    await widget.onSave(text);
+    // A refused one goes back to what is saved, which can also be a shorter
+    // form of what was typed. A value that did change arrives with the next
+    // build.
     if (mounted && !_focus.hasFocus) _text.text = widget.value;
   }
 
   @override
-  Widget build(BuildContext context) {
-    return TextField(
+  Widget build(BuildContext context) => InsetFields(
+    child: TextField(
       controller: _text,
       focusNode: _focus,
-      enabled: widget.enabled,
       autocorrect: false,
-      minLines: widget.lines > 1 ? 3 : null,
-      maxLines: widget.lines,
-      onSubmitted: widget.lines > 1 ? null : (_) => _focus.unfocus(),
-      decoration: InputDecoration(
-        contentPadding: widget.dense
-            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
-            : null,
-      ),
-    );
-  }
+      onSubmitted: (_) => _focus.unfocus(),
+      decoration: inRow(),
+    ),
+  );
 }
 
 /// Opens [card] over the whole window, and not only over the page. A click
