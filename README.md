@@ -17,7 +17,7 @@ The interface is in English and Chinese.
 
 ## Install
 
-There is no download yet, so you build Offhand yourself. You need a Mac with Apple silicon and macOS 14 or later, [Xcode](https://developer.apple.com/xcode/), [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
+There is no download yet, so you build Offhand yourself. You need a Mac with Apple silicon and macOS 14 or later, [Xcode](https://developer.apple.com/xcode/) 26 or later, [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
 
 ```sh
 git clone https://github.com/samuelhe52/Offhand.git

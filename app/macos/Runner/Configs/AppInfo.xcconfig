@@ -6,3 +6,6 @@ PRODUCT_COPYRIGHT = Copyright © 2026 Samuel He
 // under Offhand's own identifier could cost the installed app its permissions.
 PRODUCT_NAME[config=Debug] = Offhand Dev
 PRODUCT_BUNDLE_IDENTIFIER[config=Debug] = io.github.samuelhe52.offhand.dev
+
+// app/icons/AppIcon.icon, with its dark, tinted and clear versions
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
