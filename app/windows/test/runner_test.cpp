@@ -488,8 +488,7 @@ void Results(const std::wstring& folder, const std::wstring& profile,
   main->Present(idle);
   Pump(500);
   Check(IsWindowVisible(window), "a window that was open stays open");
-  SetForegroundWindow(below);
-  Check(keyboard_below() && !on_top(), "another window can cover it again");
+  Check(keyboard_below() && !on_top(), "behind the window in use again");
 
   ShowWindow(window, SW_MINIMIZE);
   main->Present(result);

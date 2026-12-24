@@ -255,8 +255,18 @@ void MainWindow::Present(const PillState& state) {
     return Reveal(false);
   }
   if (put_away_) ShowWindow(window_, *std::exchange(put_away_, std::nullopt));
-  SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  const auto place = [this](HWND after) {
+    SetWindowPos(window_, after, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  };
+  place(HWND_NOTOPMOST);
+  // That is still above the window in use. Behind a topmost window it would
+  // become one itself.
+  const HWND used = GetForegroundWindow();
+  if (used && used != window_ &&
+      !(GetWindowLongPtrW(used, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+    place(used);
+  }
 }
 
 void MainWindow::Run(UINT command) {
