@@ -17,7 +17,6 @@ use std::{
 use crate::{preferences::Preferences, store::message};
 
 #[derive(Serialize, Clone, Copy)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Weight {
     pub id: &'static str,
@@ -25,7 +24,6 @@ pub struct Weight {
     repo: &'static str,
     revision: &'static str,
     file: &'static str,
-    #[cfg_attr(test, ts(type = "number"))]
     bytes: u64,
     hash: &'static str,
     /// A file with the same tensors and an older header, accepted if already installed.
@@ -157,12 +155,10 @@ pub fn weight(id: &str) -> Result<Weight, String> {
 }
 
 #[derive(Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Model"))]
 pub struct Installed {
     #[serde(flatten)]
     pub weight: Weight,
     pub installed: bool,
-    #[cfg_attr(test, ts(type = "number"))]
     pub partial: u64,
 }
 
@@ -481,7 +477,7 @@ impl Models {
             .await
             .map_err(message)??;
         if cancel.load(Ordering::Acquire) {
-            return Err("Download paused".into());
+            return Err("download_paused".into());
         }
         if !valid {
             fs::remove_file(part).map_err(message)?;
@@ -552,7 +548,7 @@ impl Models {
         let mut last = std::time::Instant::now();
         while let Some(bytes) = stream.next().await {
             if cancel.load(Ordering::Acquire) {
-                return Err("Download paused".into());
+                return Err("download_paused".into());
             }
             let bytes = bytes.map_err(|e| message(e.without_url()))?;
             offset += bytes.len() as u64;

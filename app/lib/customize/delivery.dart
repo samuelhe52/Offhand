@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
 import '../desktop.dart';
+import '../engines/services.dart';
 import '../rows.dart';
 import 'editor.dart';
 import 'parts.dart';
@@ -100,7 +101,8 @@ class _Table extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Desktop(:catalog, :l) = Desktop.of(context);
+    final desktop = Desktop.of(context);
+    final Desktop(:catalog, :l) = desktop;
     final models = (catalog['asr'] as List?)?.cast<Json>() ?? const [];
     final providers = <Object?, List<Json>>{};
     for (final model in models) {
@@ -137,7 +139,7 @@ class _Table extends StatelessWidget {
         ),
         for (final MapEntry(:key, :value) in providers.entries)
           SettingSection(
-            title: _platform(l, '$key'),
+            title: desktop.platformName('$key'),
             rows: [
               for (final model in value)
                 SettingRow(
@@ -162,14 +164,3 @@ class _Table extends StatelessWidget {
     );
   }
 }
-
-String _platform(String Function(String key) l, String provider) =>
-    switch (provider) {
-      'doubao' || 'qwen' || 'mimo' => l('asrPlatform.$provider'),
-      'openai_compat' => l('asrPlatform.openaiCompat'),
-      'openai' => 'OpenAI',
-      'google' => 'Google Gemini',
-      'xai' => 'xAI',
-      'deepseek' => 'DeepSeek',
-      _ => l('asrProvider.$provider'),
-    };

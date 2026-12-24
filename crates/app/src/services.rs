@@ -22,21 +22,20 @@ pub fn active_model(app: &App) -> Result<Option<Model>, String> {
         ..c.model
     }))
 }
-pub async fn test_search(
-    app: &App,
-    key: String,
-    profile_id: String,
-    preview: bool,
-) -> Result<Value, String> {
-    let key = if preview || key.trim().is_empty() {
+/// How the service for Ask anything can search the web, or null without one.
+pub fn search_options(app: &App, profile_id: String) -> Result<Value, String> {
+    let profile = policy::ask_profile(&app.core.store.prefs()?, &profile_id);
+    Ok(profile.map_or(Value::Null, |profile| {
+        let search = policy::search_support(&profile);
+        json!({"model":profile.model,"builtin":search.builtin,"reuseKey":search.reuse_key})
+    }))
+}
+
+/// Answers how many milliseconds a search took.
+pub async fn test_search(app: &App, key: String, profile_id: String) -> Result<u64, String> {
+    let key = if key.trim().is_empty() {
         let p = app.core.store.prefs()?;
         let profile = policy::ask_profile(&p, &profile_id);
-        if preview {
-            return Ok(profile.map_or(Value::Null, |profile| {
-                let search = policy::search_support(&profile);
-                json!({"model":profile.model,"builtin":search.builtin,"reuseKey":search.reuse_key})
-            }));
-        }
         let saved = p.text("ask.searchApiKey", "").trim();
         if !saved.is_empty() {
             saved.to_owned()
@@ -70,7 +69,7 @@ pub async fn test_search(
     {
         return Err("Search test failed. Check your key.".into());
     }
-    Ok(json!(start.elapsed().as_millis() as u64))
+    Ok(start.elapsed().as_millis() as u64)
 }
 
 async fn recognize_sample(

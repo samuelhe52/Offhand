@@ -146,6 +146,6 @@ class _BrowseSheetState extends State<BrowseSheet> {
     final date = DateTime.tryParse('${stamp?[1]}Z')?.toLocal();
     return date == null
         ? name
-        : DateFormat.yMMMd(desktop.t('en', 'zh_CN')).add_jms().format(date);
+        : DateFormat.yMMMd(desktop.locale).add_jms().format(date);
   }
 }

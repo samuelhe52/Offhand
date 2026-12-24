@@ -14,4 +14,4 @@ Why the app works the way it does. Each entry has a plan, written before the cha
 | 026 · Startup | Implemented | [Plan](026-startup/000-plan.md) | [Action](026-startup/001-action.md) |
 | 027 · Paste at the cursor | Implemented | [Plan](027-cursor-paste/000-plan.md) | [Action](027-cursor-paste/001-action.md) |
 | 028 · Standalone app | Implemented | [Plan](028-standalone/000-plan.md) | [Action](028-standalone/001-action.md) |
-| 029 · Flutter app | In progress | [Plan](029-flutter/000-plan.md) | |
+| 029 · Flutter app | Implemented | [Plan](029-flutter/000-plan.md) | [Action](029-flutter/001-action.md) |

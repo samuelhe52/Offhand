@@ -1,11 +1,11 @@
 #!/bin/sh
-# Rebuild every icon from desktop/icons/source. Needs macOS, librsvg and ImageMagick.
+# Rebuild every icon from app/icons/source. Needs macOS, librsvg and ImageMagick.
 #   app.svg    the Dock icon, with the margin macOS expects
 #   small.svg  the same picture without the margin, for small sizes and Windows
 #   tray.svg   one color, for the menu bar
 set -eu
 cd "$(dirname "$0")/.."
-src=desktop/icons/source out=desktop/icons brand=ui/brand
+src=app/icons/source out=app/icons
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 png() { rsvg-convert -w "$2" -h "$2" "$src/$1.svg" -o "$3"; }
 
@@ -23,11 +23,5 @@ for size in 16 20 24 32 40 48 64 256; do
 done
 magick "$@" "$out/icon.ico"
 
-png small 32 "$out/32x32.png"
-png small 128 "$out/128x128.png"
-png small 256 "$out/128x128@2x.png"
-for size in 16 20 24 32; do png small $size "$out/tray-$size.png"; done
 png tray 64 "$out/tray-template.png"
-png small 28 "$brand/app-icon-28.png"
-png small 56 "$brand/app-icon-28@2x.png"
-png small 160 "$brand/icon-160.png"
+png small 160 app/assets/icon.png

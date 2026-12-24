@@ -45,9 +45,17 @@ enum Core {
     // What the core asks of the Mac. These can be called from any thread.
     private static let shell = OhShell(
         present: { json in
-            guard let json, let state = try? JSONDecoder().decode(
-                PanelState.self, from: Data(bytes: json, count: strlen(json))) else { return }
-            DispatchQueue.main.async { PanelController.shared.present(state) }
+            guard let json else { return }
+            do {
+                let state = try JSONDecoder().decode(
+                    PanelState.self, from: Data(bytes: json, count: strlen(json)))
+                DispatchQueue.main.async { PanelController.shared.present(state) }
+            } catch let error as DecodingError {
+                // The panel would silently stop. The names of the fields say
+                // enough, and the values can be dictated words.
+                NSLog("The recording panel got a state it cannot read: %@", error.fields)
+                assertionFailure(error.fields)
+            } catch {}
         },
         localize: { chinese in
             DispatchQueue.main.async {
@@ -73,14 +81,46 @@ enum Core {
             NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: String(cString: path))])
             return true
         },
-        opens_at_login: { SMAppService.mainApp.status == .enabled },
+        opens_at_login: { LoginItem.isOn },
         set_open_at_login: { on in
-            let login = SMAppService.mainApp
-            if on { try? login.register() } else { try? login.unregister() }
+            LoginItem.set(on)
             // Once turned off in System Settings, it can only be allowed there.
-            if on, login.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-            return (login.status == .enabled) == on
+            if on, SMAppService.mainApp.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+            return LoginItem.isOn == on
         })
+}
+
+/// Offhand used to open at login through a launch agent. It goes as soon as
+/// macOS accepts the login item, and until then it keeps working.
+enum LoginItem {
+    private static let agent = URL.libraryDirectory.appending(path: "LaunchAgents/Offhand.plist")
+
+    static var isOn: Bool { SMAppService.mainApp.status == .enabled || hasAgent }
+
+    static func set(_ on: Bool) {
+        if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+        if hasAgent, !on || SMAppService.mainApp.status == .enabled {
+            try? FileManager.default.removeItem(at: agent)
+        }
+    }
+
+    static func replaceAgent() {
+        guard hasAgent else { return }
+        // Turned off in System Settings, the agent is still there but does nothing.
+        set(SMAppService.statusForLegacyPlist(at: agent) != .requiresApproval)
+    }
+
+    /// Whether the agent opens this copy of the app. The program's name was in
+    /// lowercase before.
+    private static var hasAgent: Bool {
+        guard let data = try? Data(contentsOf: agent),
+              let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let program = (list["ProgramArguments"] as? [String])?.first,
+              let own = Bundle.main.executablePath else { return false }
+        return program.caseInsensitiveCompare(own) == .orderedSame
+    }
 }
 
 /// The interface's text, shared with the Flutter pages.
@@ -101,4 +141,15 @@ enum Strings {
     }
 
     static func t(_ english: String, _ chinese: String) -> String { self.chinese ? chinese : english }
+}
+
+private extension DecodingError {
+    var fields: String {
+        switch self {
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            context.codingPath.map(\.stringValue).joined(separator: ".")
+        case .keyNotFound(let key, _): key.stringValue
+        @unknown default: "?"
+        }
+    }
 }

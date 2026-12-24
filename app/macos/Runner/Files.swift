@@ -20,7 +20,8 @@ enum Files {
                 panel.canChooseFiles = !panel.canChooseDirectories
                 panel.canCreateDirectories = panel.canChooseDirectories
                 panel.beginSheetModal(for: window) { answer in
-                    result(answer == .OK ? panel.urls.map { $0.path(percentEncoded: false) } : [])
+                    // `path(percentEncoded:)` ends a folder in a slash, unlike the core.
+                    result(answer == .OK ? panel.urls.map(\.path) : [])
                 }
             case "save":
                 let panel = NSSavePanel()

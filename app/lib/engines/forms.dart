@@ -4,6 +4,8 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
+import '../fields.dart';
+import '../rows.dart';
 
 /// A form in a card over the window. A click beside it does nothing, so that
 /// no typed text is lost to one.
@@ -12,6 +14,7 @@ class FormFrame extends StatefulWidget {
     super.key,
     required this.title,
     this.busy = false,
+    this.isDirty,
     this.error = '',
     this.actions = const [],
     required this.children,
@@ -21,6 +24,9 @@ class FormFrame extends StatefulWidget {
 
   /// Nothing can be changed or closed for now.
   final bool busy;
+
+  /// Whether something typed is not saved yet. Closing then asks first.
+  final bool Function()? isDirty;
 
   /// What is wrong, above the buttons.
   final String error;
@@ -45,8 +51,13 @@ class _FormFrameState extends State<FormFrame> {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
+    final isDirty = widget.isDirty;
     return PopGuard(
-      onPop: widget.busy ? (_) => false : null,
+      onPop: widget.busy
+          ? (_) => false
+          : isDirty == null
+          ? null
+          : (context) => isDirty() ? confirmDiscard(context) : true,
       child: PrismScaffold(
         bar: ScaffoldBar(
           isCompact: true,
@@ -57,7 +68,7 @@ class _FormFrameState extends State<FormFrame> {
             actions: [
               IconButton(
                 tooltip: desktop.l('common.close'),
-                onPressed: widget.busy ? null : Navigator.of(context).pop,
+                onPressed: widget.busy ? null : Navigator.of(context).maybePop,
                 icon: const GlyphIcon(Glyphs.close),
               ),
             ],
@@ -197,20 +208,7 @@ class ChoiceRow<T> extends StatelessWidget {
                 color: context.colorScheme.onSurfaceVariant,
               );
             },
-            popupBuilder: (_) => PopupMenu(
-              items: [
-                for (final (option, label) in options)
-                  PopupMenuItem(
-                    label: label,
-                    checked: option == value,
-                    // A click on the ticked one only closes the menu. Taken
-                    // as a change, it could reset the form around it.
-                    onPressed: () {
-                      if (option != value) onChanged(option);
-                    },
-                  ),
-              ],
-            ),
+            popupBuilder: (_) => optionsMenu(options, value, onChanged),
           ),
         ],
       ),

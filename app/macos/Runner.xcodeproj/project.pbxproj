@@ -84,8 +84,8 @@
 		0FF4A0D00000000000000012 /* OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OverlayView.swift; path = Panel/OverlayView.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000013 /* Pill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Pill.swift; path = Panel/Pill.swift; sourceTree = "<group>"; };
 		0FF4A0D00000000000000014 /* ResultCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ResultCard.swift; path = Panel/ResultCard.swift; sourceTree = "<group>"; };
-		0FF4A0D00000000000000030 /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = icon.icns; path = "../../../desktop/icons/icon.icns"; sourceTree = "<group>"; };
-		0FF4A0D00000000000000031 /* tray-template.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "tray-template.png"; path = "../../../desktop/icons/tray-template.png"; sourceTree = "<group>"; };
+		0FF4A0D00000000000000030 /* icon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = icon.icns; path = "../../icons/icon.icns"; sourceTree = "<group>"; };
+		0FF4A0D00000000000000031 /* tray-template.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "tray-template.png"; path = "../../icons/tray-template.png"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */

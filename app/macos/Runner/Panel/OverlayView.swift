@@ -47,7 +47,7 @@ struct OverlayView: View {
         let state = model.state
         VStack(spacing: 5) {
             Spacer(minLength: 0)
-            if state.isHidden {
+            if state.kind == .hidden {
                 EmptyView()
             } else if state.isCard {
                 Issue(text: model.issue)
@@ -107,15 +107,15 @@ private struct Indicator: View {
     }
 
     var body: some View {
-        let state = model.state, recording = state.phase == "recording"
-        let notice = !recording && !state.isWorking && state.phase != "preparing"
+        let state = model.state, recording = state.kind == .recording
+        let notice = state.kind == .notice || state.kind == .warning
         HStack(spacing: 4) {
             RoundButton(symbol: "xmark", label: Strings.l(notice ? "window.close" : "common.cancel")) {
                 model.send(notice ? "dismiss" : "cancel")
             }
             .opacity(hovering ? 1 : 0)
             Pill(state: state, samples: model.samples, recorded: model.recorded)
-            RoundButton(symbol: "stop.fill", label: Strings.t("Stop", "停止")) { model.send("stop") }
+            RoundButton(symbol: "stop.fill", label: Strings.l("overlay.stop")) { model.send("stop") }
                 .opacity(hovering && recording ? 1 : 0)
                 .disabled(!recording)
         }
@@ -126,7 +126,7 @@ private struct Indicator: View {
         .overlay(alignment: .top) {
             VStack(spacing: 5) {
                 Issue(text: model.issue)
-                if let mode, recording || state.isWorking {
+                if let mode, recording || state.kind == .working {
                     Label(mode, systemImage: "sparkles")
                         .font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 10)

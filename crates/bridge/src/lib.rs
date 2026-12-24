@@ -1,4 +1,4 @@
-//! The core's C interface, for the Swift and Dart halves of the Flutter app.
+//! The core's C interface, for the native and Dart halves of the Flutter app.
 //! `include/offhand.h` describes each function.
 mod palette;
 
@@ -156,7 +156,8 @@ impl Shell for Callbacks {
         if (self.set_open_at_login)(on) {
             Ok(())
         } else {
-            Err("macOS did not change the login item".into())
+            let system = if cfg!(windows) { "Windows" } else { "macOS" };
+            Err(format!("{system} did not change the login item"))
         }
     }
     fn localize(&self, chinese: bool) {
@@ -184,9 +185,9 @@ pub extern "C" fn oh_open(folder: *const c_char, shell: Callbacks) -> *mut c_cha
 #[no_mangle]
 pub extern "C" fn oh_strings(chinese: bool) -> *mut c_char {
     owned(if chinese {
-        include_str!("../../../ui/strings/zh-CN.json")
+        include_str!("../strings/zh-CN.json")
     } else {
-        include_str!("../../../ui/strings/en.json")
+        include_str!("../strings/en.json")
     })
 }
 
@@ -315,6 +316,13 @@ pub extern "C" fn oh_command(action: *const c_char) {
 pub extern "C" fn oh_pause_shortcuts(paused: bool) {
     if let Some(app) = APP.get() {
         app.pause_shortcuts(paused)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn oh_stop() {
+    if let Some(app) = APP.get() {
+        app.stop()
     }
 }
 

@@ -14,11 +14,11 @@ import 'fake_core.dart';
 final _screen = GlobalKey();
 
 /// Tests run as if on Android unless told otherwise.
-void testApp(String name, WidgetTesterCallback body) => testWidgets(
-  name,
-  body,
-  variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-);
+void testApp(
+  String name,
+  WidgetTesterCallback body, {
+  TargetPlatform platform = TargetPlatform.macOS,
+}) => testWidgets(name, body, variant: TargetPlatformVariant.only(platform));
 
 /// Opens the app on [core] in a window of [size], and answers what the native
 /// window would.
@@ -58,6 +58,31 @@ void answer(
   MethodChannel(channel),
   (call) async => reply(call),
 );
+
+/// What the native window tells the app: a chosen page, a color, the Fn key.
+Future<void> fromWindow(WidgetTester tester, String method, Object? value) =>
+    tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'offhand/window',
+      const StandardMethodCodec().encodeMethodCall(MethodCall(method, value)),
+      null,
+    );
+
+/// Lets what a click started finish. A menu acts only once it has closed.
+Future<void> settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pump(const Duration(seconds: 1));
+}
+
+/// Clicks [finder], after scrolling to it if it is out of sight.
+Future<void> tap(WidgetTester tester, Finder finder) async {
+  if (finder.hitTestable().evaluate().isEmpty) {
+    await tester.ensureVisible(finder);
+    await settle(tester);
+  }
+  await tester.tap(finder);
+  await settle(tester);
+}
 
 /// Opens a page from the sidebar.
 Future<void> openPage(WidgetTester tester, String title) async {

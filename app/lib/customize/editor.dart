@@ -45,14 +45,9 @@ class EditorCard extends StatelessWidget {
   final VoidCallback? onSave;
 
   Future<void> _ask(BuildContext context) async {
-    final t = Desktop.of(context).t;
-    final close = await confirm(
-      context,
-      title: t('Discard your changes?', '放弃更改？'),
-      message: t('What you wrote here is not saved yet.', '你在这里写的内容还没有保存。'),
-      action: t('Discard', '放弃'),
-    );
-    if (close && context.mounted) Navigator.of(context).pop();
+    if (await confirmDiscard(context) && context.mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override

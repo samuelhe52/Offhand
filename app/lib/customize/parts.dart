@@ -22,16 +22,8 @@ class NoteRow extends StatelessWidget {
       trailing: trailing,
       title: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Text.rich(
-          TextSpan(
-            children: [
-              for (final (index, part) in text.split('**').indexed)
-                TextSpan(
-                  text: part,
-                  style: index.isOdd ? AppTextStyle.emphasis : null,
-                ),
-            ],
-          ),
+        child: BoldText(
+          text,
           style: AppTextStyle.footnote
               .of(context)
               .copyWith(

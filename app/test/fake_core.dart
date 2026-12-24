@@ -30,9 +30,11 @@ class FakeCore implements Core {
   /// The next request with this name fails with this text.
   final failures = <String, String>{};
 
-  /// What a new profile answers, written by `make types`.
+  /// What a new profile answers, written by `make samples`.
   static final Json samples =
       jsonDecode(File('test/samples.json').readAsStringSync()) as Json;
+
+  static final _commands = (samples['commands']! as List).toSet();
 
   final Json prefs = {
     ...samples['preferences']! as Json,
@@ -53,7 +55,7 @@ class FakeCore implements Core {
     'keyError': '',
     'secureInput': false,
     'translocated': false,
-    'previousApp': false,
+    'previousApp': null,
     'controlSettings': 'accessibility',
   };
 
@@ -68,6 +70,7 @@ class FakeCore implements Core {
 
   @override
   Future<Object?> call(String name, [Json args = const {}]) async {
+    if (!_commands.contains(name)) throw ArgumentError('No command is $name');
     calls.add((name: name, args: args));
     if (failures.remove(name) case final failure?) throw CoreError(failure);
     if (replies[name] case final reply?) return reply(args);
@@ -111,7 +114,8 @@ class FakeCore implements Core {
 
   @override
   Map<String, String> strings({required bool chinese}) => (jsonDecode(
-    File('../ui/strings/${chinese ? 'zh-CN' : 'en'}.json').readAsStringSync(),
+    File('../crates/bridge/strings/${chinese ? 'zh-CN' : 'en'}.json')
+        .readAsStringSync(),
   ) as Json).cast<String, String>();
 
   /// The problem reports written so far, by path.

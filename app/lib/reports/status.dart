@@ -1,10 +1,12 @@
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
+import '../engines/services.dart';
 
 enum Status { ok, off, unknown, bad }
 
 /// One part that dictation needs, and the page that sets it up.
-typedef Part = ({String name, Status status, String detail, String page});
+typedef Part = ({String name, Status status, String detail, AppPage page});
 
 const _day = 86400000;
 
@@ -20,11 +22,11 @@ List<Part> partsOf(
   final speech = desktop.speechService;
   final model = desktop.localModel;
   final loaded = health.json['loaded'] as String? ?? '';
-  Part part(String name, Status status, String detail, [String? page]) => (
+  Part part(String name, Status status, String detail, [AppPage? page]) => (
     name: l('diagnostics.health.$name'),
     status: status,
     detail: detail,
-    page: page ?? 'speech',
+    page: page ?? AppPage.speech,
   );
   return [
     part(
@@ -61,21 +63,27 @@ List<Part> partsOf(
             : ['CPU', ...devices].join(l('diagnostics.deviceSeparator')),
       ),
     ] else
-      _service(desktop, speech, ai: false, shownAs: 'asr', page: 'speech'),
+      _service(
+        desktop,
+        speech,
+        ai: false,
+        shownAs: 'asr',
+        page: AppPage.speech,
+      ),
     if (!prefs.flag('aiEnabled'))
-      part('ai', Status.off, l('diagnostics.aiDisabled'), 'cleanup')
+      part('ai', Status.off, l('diagnostics.aiDisabled'), AppPage.cleanup)
     else if (!local &&
         speech != null &&
-        _speechModel(desktop, speech)?['integrated'] == true)
+        desktop.recognitionModel(speech)?['integrated'] == true)
       // This service also cleans up what it hears.
-      _service(desktop, speech, ai: false, shownAs: 'ai', page: 'speech')
+      _service(desktop, speech, ai: false, shownAs: 'ai', page: AppPage.speech)
     else
       _service(
         desktop,
         desktop.aiService,
         ai: true,
         shownAs: 'ai',
-        page: 'providers',
+        page: AppPage.providers,
       ),
   ];
 }
@@ -85,7 +93,7 @@ Part _service(
   Json? profile, {
   required bool ai,
   required String shownAs,
-  required String page,
+  required AppPage page,
 }) {
   final Desktop(:l, :prefs) = desktop;
   Part part(Status status, String detail) => (
@@ -100,13 +108,12 @@ Part _service(
       l('diagnostics.${ai ? 'incomplete' : 'notConfiguredProvider'}'),
     );
   }
-  final model = ai ? null : _speechModel(desktop, profile);
+  final model = ai ? null : desktop.recognitionModel(profile);
   final chosen = '${profile['model'] ?? ''}';
   final name = l('diagnostics.providerModel', {
-    'provider': _provider(
-      desktop,
+    'provider': desktop.providerName(
+      ai ? ServiceKind.ai : ServiceKind.asr,
       '${model?['provider'] ?? profile['provider']}',
-      ai: ai,
     ),
     'model': chosen.isNotEmpty ? chosen : model?['id'] ?? profile['provider']!,
   });
@@ -120,7 +127,7 @@ Part _service(
           : '$name — ${l(problem)}',
     );
   }
-  final check = (prefs.json['serviceChecks'] as Json?)?[profile['id']] as Json?;
+  final check = desktop.checks[profile['id']] as Json?;
   final recent =
       check != null &&
       DateTime.now().millisecondsSinceEpoch - (check['at']! as num) < _day;
@@ -129,38 +136,4 @@ Part _service(
     '${ai ? 'ai' : 'asr'}.status.${recent ? 'unavailable' : 'untested'}',
   );
   return part(recent ? Status.bad : Status.unknown, '$name — $result');
-}
-
-String _provider(Desktop desktop, String id, {required bool ai}) {
-  if (ai && id == 'groq') return 'Groq';
-  final key = switch (id) {
-    'openai_compat' => 'openaiCompat',
-    'qwen' when !ai => 'qwenPlatform',
-    'google' when !ai => 'gemini',
-    _ => id,
-  };
-  return desktop.l('${ai ? 'aiProvider' : 'asrProvider'}.$key');
-}
-
-/// The catalog's entry for a cloud speech service. Old profiles name a route
-/// instead of a provider.
-Json? _speechModel(Desktop desktop, Json profile) {
-  final models = (desktop.catalog['asr']! as List).cast<Json>();
-  final first = models
-      .where(
-        (model) =>
-            model['provider'] == profile['provider'] ||
-            model['route'] == profile['provider'],
-      )
-      .firstOrNull;
-  if (first == null) return null;
-  return models
-          .where(
-            (model) =>
-                model['provider'] == first['provider'] &&
-                (model['id'] == profile['model'] ||
-                    model['apiModel'] == profile['model']),
-          )
-          .firstOrNull ??
-      first;
 }

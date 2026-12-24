@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'app_page.dart';
 import 'core.dart';
 
 /// The app's state: settings, permissions, devices and recent dictations.
@@ -43,7 +44,7 @@ class Desktop extends ChangeNotifier {
   final download = ValueNotifier<Json?>(null);
 
   /// The page on screen.
-  final page = ValueNotifier('home');
+  final page = ValueNotifier(AppPage.home);
 
   /// Grows whenever History changed, and [historyReplaced] when a restore
   /// replaced it.
@@ -54,7 +55,7 @@ class Desktop extends ChangeNotifier {
   /// because most dictations happen while the window is closed.
   String unsaved = '';
 
-  /// The latest frame of the recording panel. It changes many times a second,
+  /// What the current dictation is doing: `View` in `crates/app/src/view.rs`. It changes many times a second,
   /// so it has its own listeners; [busy] tells everyone else.
   final session = ValueNotifier<Json>(const {});
   bool busy = false;
@@ -65,8 +66,9 @@ class Desktop extends ChangeNotifier {
   bool chinese = false;
   Map<String, String> _strings = const {};
 
-  /// A text from `ui/strings`, with its `{placeholders}` filled in.
+  /// A text from `crates/bridge/strings`, with its `{placeholders}` filled in.
   String l(String key, [Map<String, Object> values = const {}]) {
+    assert(_strings.containsKey(key), 'No text is called $key');
     final text = _strings[key] ?? key;
     return values.isEmpty
         ? text
@@ -80,8 +82,21 @@ class Desktop extends ChangeNotifier {
 
   String t(String english, String inChinese) => chinese ? inChinese : english;
 
+  /// For writing dates and numbers.
+  String get locale => t('en', 'zh_CN');
+
   void error(Object error) => _notices.add(Notice('$error', failed: true));
   void inform(String text) => _notices.add(Notice(text));
+
+  bool _broke = false;
+
+  /// A page failed in a way nobody handled. The log gets the fact, once, and
+  /// not the message, which can hold dictated words.
+  void broke() {
+    if (_broke) return;
+    _broke = true;
+    core.call('interface_error').ignore();
+  }
 
   Future<void> load() async {
     _translate();
@@ -104,7 +119,9 @@ class Desktop extends ChangeNotifier {
     unawaited(devices().catchError(error));
     // Permission can be granted, and another app closed, at any time.
     _retry ??= Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!health.keys || health.previousApp) unawaited(reconnect());
+      if (!health.keys || health.previousApp.isNotEmpty) {
+        unawaited(refreshHealth().catchError(error));
+      }
     });
   }
 
@@ -133,13 +150,7 @@ class Desktop extends ChangeNotifier {
 
   void _session(Json view) {
     session.value = view;
-    final next = const {
-      'preparing',
-      'recording',
-      'processing',
-      'grace',
-      'inserting',
-    }.contains(view['phase']);
+    final next = view['busy'] == true;
     if (next != busy) {
       busy = next;
       notifyListeners();
@@ -173,35 +184,29 @@ class Desktop extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshHealth({bool reconnect = false}) async {
-    final reply = await core.call('health', {
-      'prompt': false,
-      'reconnect': reconnect,
-    });
+  Future<void> _edits = Future.value();
+
+  /// Saves what [patch] makes of the settings, once every edit asked for
+  /// before it is saved, so that two of them never undo each other.
+  Future<bool> edit(Json Function(Prefs prefs) patch) {
+    final saved = _edits.then((_) => save(patch(prefs)));
+    _edits = saved.then((_) {}, onError: (_) {});
+    return saved;
+  }
+
+  Future<void> refreshHealth() async {
+    final reply = await core.call('health');
     if (mapEquals(health.json, reply! as Json)) return;
     health = Health(reply as Json);
     notifyListeners();
   }
 
-  /// Checks permissions again, and starts the shortcuts once they are allowed.
-  Future<void> reconnect() async {
-    try {
-      await refreshHealth(reconnect: !health.keys);
-    } catch (failure) {
-      error(failure);
-    }
-  }
-
   /// The window is in front again. Permissions and the login item may have
   /// changed in System Settings.
-  Future<void> returned() async {
-    await reconnect();
-    try {
-      await readPrefs();
-    } catch (failure) {
-      error(failure);
-    }
-  }
+  Future<void> returned() => Future.wait([
+    refreshHealth().catchError(error),
+    readPrefs().catchError(error),
+  ]);
 
   Future<void> refreshHistory() async {
     final [rows, sums] = await Future.wait([
@@ -232,7 +237,7 @@ class Desktop extends ChangeNotifier {
     try {
       await core.call('model', {'action': action, 'id': id});
     } catch (failure) {
-      if ('$failure' != 'Download paused') error(problem = '$failure');
+      if ('$failure' != 'download_paused') error(problem = '$failure');
     } finally {
       if (loading) download.value = null;
       try {
@@ -332,9 +337,10 @@ extension type const Prefs(Json json) {
   int number(String key, int or) => (json[key] as num?)?.toInt() ?? or;
 }
 
-/// What macOS allows the app to do right now.
+/// What the system allows the app to do right now.
 extension type const Health(Json json) {
   bool get mac => json['os'] == 'macos';
+  bool get windows => json['os'] == 'windows';
   String get version => json['version'] as String? ?? '';
   bool get accessibility => json['permission'] == true;
   bool get microphone => json['microphone'] == 'authorized';
@@ -346,8 +352,9 @@ extension type const Health(Json json) {
   bool get secureInput => json['secureInput'] == true;
   bool get translocated => json['translocated'] == true;
 
-  /// The app this one replaces is open and answers the same shortcuts.
-  bool get previousApp => json['previousApp'] == true;
+  /// The name of the app this one replaces, while it is open and answers the
+  /// same shortcuts.
+  String get previousApp => json['previousApp'] as String? ?? '';
 
   /// The name of the setting that this version of macOS asks for.
   String get controlSettings =>

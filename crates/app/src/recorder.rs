@@ -90,7 +90,6 @@ enum Update<'a> {
 
 enum History {
     Changed,
-    Removed,
     RecordingFailed,
     ResultFailed,
 }
@@ -509,7 +508,7 @@ impl<H: Host> Driver<H> {
                 p.cancel.cancel();
                 if p.archived {
                     let _ = self.core.store.delete(&p.original.id);
-                    self.host.history(History::Removed);
+                    self.host.history(History::Changed);
                 }
             }
         }

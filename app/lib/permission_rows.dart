@@ -23,7 +23,7 @@ class _PermissionSectionState extends State<PermissionSection> {
     setState(() => _pending = kind);
     try {
       await desktop.core.call('grant', {'kind': kind});
-      await desktop.refreshHealth(reconnect: true);
+      await desktop.refreshHealth();
       if (kind == 'microphone') await desktop.devices();
     } catch (failure) {
       desktop.error(failure);

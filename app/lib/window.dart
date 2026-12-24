@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-/// The native window around the pages: `MainFlutterWindow.swift`.
+import 'app_page.dart';
+
+/// The native window around the pages: `MainFlutterWindow.swift` and, on
+/// Windows, `window.cpp`.
 abstract final class AppWindow {
   static const _channel = MethodChannel('offhand/window');
-  static final _pages = StreamController<String>.broadcast();
+  static final _pages = StreamController<AppPage>.broadcast();
   static final _fn = StreamController<bool>.broadcast();
 
   /// Pages that the menus ask for.
-  static Stream<String> get pages => _pages.stream;
+  static Stream<AppPage> get pages => _pages.stream;
 
   /// Presses of the Fn key, which Flutter does not report.
   static Stream<bool> get fnKey => _fn.stream;
@@ -35,11 +38,15 @@ abstract final class AppWindow {
     unawaited(_channel.invokeMethod('color'));
   }
 
+  /// Keeps the window open when the result that opened it is gone, because it
+  /// is in use for something else now. Only Windows needs it.
+  static void keep() => unawaited(_channel.invokeMethod('keep'));
+
   static Future<void> connect() async {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'page':
-          _pages.add(call.arguments as String);
+          _pages.add(AppPage.values.byName(call.arguments as String));
         case 'fn':
           _fn.add(call.arguments as bool);
         case 'focus':
@@ -50,11 +57,11 @@ abstract final class AppWindow {
     });
     // A menu can open the window before anything here is listening.
     final page = await _channel.invokeMethod<String>('page');
-    if (page != null) _pages.add(page);
+    if (page != null) _pages.add(AppPage.values.byName(page));
   }
 
   /// Makes the title bar and the sidebar's material light, dark or, for
-  /// `system`, whatever macOS is.
+  /// `system`, whatever the system is.
   static void setAppearance(String mode) =>
       unawaited(_channel.invokeMethod('appearance', mode));
 }

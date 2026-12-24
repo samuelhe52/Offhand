@@ -17,7 +17,7 @@ Where the new app deliberately behaves differently:
 | Changes to one list wait for each other. | Each save sends the whole list, so the second of two quick changes would undo the first. |
 | Files are chosen and recordings played by small Swift classes, not by plugins. | Each needs a few dozen lines. A plugin would be one more dependency to keep up to date. |
 
-`make types` also writes `app/test/samples.json`, the real defaults, catalog and model list. The widget tests use it, so a renamed setting fails them.
+`make samples` writes `app/test/samples.json`, the real defaults, catalog and model list. The widget tests use it, so a renamed setting fails them.
 
 ## Surprises
 

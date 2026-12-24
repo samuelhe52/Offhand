@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | In progress |
+| **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-24 |
 | **Related** | [Settings, overlay and History](../019-desktop/000-plan.md) · [Desktop ownership](../025-desktop-boundary/000-plan.md) · [Standalone app](../028-standalone/000-plan.md) |
 
@@ -20,7 +20,7 @@ A throwaway prototype tested the two doubts first. The panel, in SwiftUI and dri
 | Commands take a name and JSON, and return JSON, through one entry point in that crate. | The Svelte app already calls them this way, so it exercises the same contract the Flutter app will use. A generated bridge such as flutter_rust_bridge would add a tool to every build. |
 | Keep the Tauri app working until the Flutter app does everything it does. | The maintainer dictates with it every day. |
 | Give the Flutter app its own identifier until the switch. | Two apps must not open one profile, and macOS ties permissions to the identifier. |
-| On Windows, show recording status in the tray and results in the main window. | Nobody uses Offhand on Windows. The build has to stay honest, not equal. |
+| On Windows, a small native pill for recording, and results in the main window. | The first plan had only the tray and the main window, because nobody uses Offhand on Windows. The maintainer wanted to keep the floating pill, which the Tauri app had there. Cards stay in the main window, so the pill needs no selectable text or scrolling. |
 | Pin `prism_ui`, and require Flutter 3.50. | It is at 0.2.0 and serves mainly one app. It declares 3.47 but does not compile there. |
 
 Text scaling is left out on purpose. `prism_ui` is sized for touch, and the maintainer wants to tune that later.
@@ -52,3 +52,5 @@ Stage 1: every existing test still runs, the core crate does not depend on Tauri
 - Updated 2026-12-24: stage 1, the core without Tauri — see [002-core-crate.md](002-core-crate.md)
 - Updated 2026-12-24: stage 2, the Mac app, and why it starts from a copy of Offhand's profile — see [003-mac-app.md](003-mac-app.md)
 - Updated 2026-12-24: stage 3, the remaining pages, and where they differ from the Svelte ones — see [004-pages.md](004-pages.md)
+- Updated 2026-12-24: stage 4, the switch, and how the old login item goes away — see [005-switch.md](005-switch.md)
+- Updated 2026-12-24: the Windows app and its recording pill — see [006-windows.md](006-windows.md)

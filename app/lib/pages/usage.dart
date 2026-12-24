@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../records/history_watcher.dart';
@@ -32,7 +33,7 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
   Timer? _midnight;
 
   @override
-  String get page => 'usage';
+  AppPage get page => AppPage.usage;
 
   @override
   void left() => _midnight?.cancel();
@@ -127,8 +128,7 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
   }
 
   List<Widget> _figures(BuildContext context, _Figures figures) {
-    final Desktop(:l, :chinese) = desktop;
-    final locale = chinese ? 'zh_CN' : 'en';
+    final Desktop(:l, :chinese, :locale) = desktop;
     final format = NumberFormat.decimalPattern(locale);
     final _Figures(:characters, :seconds, :count, :transcripts) = figures;
     final days = math.max(

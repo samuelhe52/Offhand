@@ -1,5 +1,5 @@
 //! Only a preview minted by this process can authorize a restore. The archive
-//! and its contents stay native; the webview gets counts and a one-use ticket.
+//! and its contents stay in Rust; the interface gets counts and a one-use ticket.
 mod archive;
 mod config;
 mod export;
@@ -349,6 +349,23 @@ impl Ticket {
     }
 }
 
+/// The system can refuse the login item, which must not cost the rest of the
+/// backup. The settings show whether Offhand opens at login, not what was saved.
+fn switch(
+    old: &Preferences,
+    next: &Preferences,
+    runtime: impl Fn(&Preferences, &Preferences) -> Result<(), String>,
+    login: impl Fn(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut rest = next.clone();
+    rest.launch_at_login = old.launch_at_login;
+    runtime(old, &rest)?;
+    if old.launch_at_login != next.launch_at_login {
+        let _ = login(next.launch_at_login);
+    }
+    Ok(())
+}
+
 pub async fn export_to(app: &App, path: PathBuf, selection: Export) -> Result<(), String> {
     let guard = app.maintenance.clone().read_owned().await;
     let app = app.clone();
@@ -410,7 +427,12 @@ pub async fn apply(app: &App, token: String, mic: Option<String>) -> Result<Valu
             return Err(BUSY.into());
         }
         let folder = ticket.activate(&app.core.store, &app.transfers.root, |old, next| {
-            app.apply_runtime(old, next)
+            switch(
+                old,
+                next,
+                |old, next| app.apply_runtime(old, next),
+                |on| app.shell.set_open_at_login(on),
+            )
         })?;
         // Identical row IDs can now refer to different WAVs. Notify the
         // player as soon as activation commits, before refreshing settings.

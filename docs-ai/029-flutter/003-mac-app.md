@@ -32,6 +32,5 @@ Widget tests open every page in both languages, in light and dark, at the defaul
 
 ## Open issues
 
-- Not tried yet: dictating by voice, and starting at login. Both need permissions that only the maintainer can give.
-- The login item uses `SMAppService`. Offhand's own entry is a file in `~/Library/LaunchAgents`, which stage 4 has to remove.
-- The core stops the speech engine when macOS says the app is quitting. Windows has no such message, so stage 4 needs a call for it.
+- Dictating by voice, and starting at login, need permissions that only the maintainer can give. The maintainer has since tried the app and says it works; [001](001-action.md) lists what is still untried.
+- Resolved in [005](005-switch.md): Offhand's old login item, and stopping the speech engine on Windows.

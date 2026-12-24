@@ -13,11 +13,11 @@ struct ResultCard: View {
 
     var body: some View {
         Group {
-            if state.isFailure { failure } else { result }
+            if state.kind == .failure { failure } else { result }
         }
         .font(.system(size: 12))
         .padding(16)
-        .frame(maxWidth: state.isFailure ? 398 : .infinity, alignment: .leading)
+        .frame(maxWidth: state.kind == .failure ? 398 : .infinity, alignment: .leading)
         .background(Color.panel, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline) }
         .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
@@ -70,16 +70,10 @@ struct ResultCard: View {
             return Strings.l(noAi ? "overlay.translateNoAiHint" : "overlay.translateFailedHint")
         }
         return switch state.detail {
-        case "selection_error":
-            Strings.t("The selected text was not changed. Your spoken instruction is below.",
-                      "未修改选中的文字。下方是你说的指令。")
+        case "selection_error": Strings.l("overlay.selectionHint")
         case "copy_failed": Strings.l("overlay.copyFailedHint")
-        case "blocked":
-            Strings.t("Automatic insertion stopped. Check the field and clipboard before pasting manually.",
-                      "自动插入已停止。请先检查输入框和剪贴板，再手动粘贴。")
-        default:
-            Strings.t("Check the input field before pasting manually to avoid inserting the text twice.",
-                      "请先检查输入框，再决定是否手动粘贴，以免重复插入。")
+        case "blocked": Strings.l("overlay.blockedHint")
+        default: Strings.l("overlay.pasteHint")
         }
     }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
 
@@ -50,7 +51,7 @@ class Dictation extends ChangeNotifier {
       _error = explain?.call('$failure') ?? '$failure';
       _open = true;
       // Nobody listens while the row is out of view.
-      if (desktop.page.value != 'history' || !hasListeners) {
+      if (desktop.page.value != AppPage.history || !hasListeners) {
         desktop.error(_error);
       }
     }

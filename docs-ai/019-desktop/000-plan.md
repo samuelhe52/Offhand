@@ -4,6 +4,7 @@
 | --- | --- |
 | **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-20 |
+| **Related** | The interface moved to Flutter in [029](../029-flutter/000-plan.md). |
 
 Users need to change settings while dictating from a different app. Closing the main window cannot disable recording or scheduled backups. The indicator must never steal the editor’s focus.
 

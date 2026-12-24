@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../app_page.dart';
 import '../desktop.dart';
 
 /// Loads what a page shows of History when the page opens, and again when
@@ -11,8 +12,7 @@ mixin HistoryWatcher<T extends StatefulWidget> on State<T> {
   /// The version of History on screen, or null while another page is.
   int? _seen;
 
-  /// The page's name in `desktop.page`.
-  String get page;
+  AppPage get page;
 
   /// Runs inside [setState].
   void reload();

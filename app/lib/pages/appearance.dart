@@ -284,7 +284,8 @@ class _ColorRow extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 10,
         children: [
-          _ColorWell(value: value, shown: shown, onChanged: onChanged),
+          if (desktop.health.mac)
+            _ColorWell(value: value, shown: shown, onChanged: onChanged),
           SizedBox(
             width: 110,
             child: SavedField(

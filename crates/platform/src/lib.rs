@@ -30,6 +30,7 @@ pub struct Target {
     read: TextRead,
 }
 
+#[cfg(target_os = "macos")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
@@ -104,15 +105,8 @@ extern "C" {
     fn si_input_muted(uid: *const u8, size: usize) -> bool;
     fn si_mute(changed: *mut *mut c_void) -> bool;
     fn si_unmute(changed: *mut c_void);
-    fn si_area(area: *mut Area) -> bool;
-    #[cfg(windows)]
-    fn si_scale() -> f64;
-    #[cfg(windows)]
-    fn si_foreground() -> usize;
-    #[cfg(windows)]
-    fn si_raise(window: usize, editor: usize);
     #[cfg(target_os = "macos")]
-    fn si_window_pointer(window: usize, x: *mut f64, y: *mut f64) -> bool;
+    fn si_area(area: *mut Area) -> bool;
     #[cfg(target_os = "macos")]
     fn si_set_frame(window: usize, frame: Area);
     #[cfg(target_os = "macos")]
@@ -420,33 +414,10 @@ impl Drop for OutputMute {
     }
 }
 
-#[cfg(windows)]
-pub fn monitor_scale() -> f64 {
-    unsafe { si_scale() }
-}
-
-#[cfg(windows)]
-pub fn foreground() -> usize {
-    unsafe { si_foreground() }
-}
-
-/// Lift the overlay above other topmost windows without activating it. If it
-/// has taken the foreground anyway, hand that back to the editor.
-#[cfg(windows)]
-pub fn raise(window: usize, editor: usize) {
-    unsafe { si_raise(window, editor) }
-}
-
+#[cfg(target_os = "macos")]
 pub fn area() -> Option<Area> {
     let mut area = Area::default();
     unsafe { si_area(&mut area) }.then_some(area)
-}
-
-/// Current pointer relative to the content's top-left corner, in AppKit points.
-#[cfg(target_os = "macos")]
-pub fn window_pointer(native_window: usize) -> Option<(f64, f64)> {
-    let (mut x, mut y) = (0., 0.);
-    unsafe { si_window_pointer(native_window, &mut x, &mut y) }.then_some((x, y))
 }
 
 #[cfg(target_os = "macos")]

@@ -4,8 +4,6 @@ mod adopt;
 mod app;
 mod backup;
 mod commands;
-#[cfg(test)]
-mod contracts;
 mod credentials;
 mod delivery;
 mod models;
@@ -16,6 +14,8 @@ mod recognition;
 mod recorder;
 mod records;
 mod reports;
+#[cfg(test)]
+mod samples;
 mod services;
 mod shell;
 mod store;

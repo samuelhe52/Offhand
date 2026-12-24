@@ -29,7 +29,7 @@ class _Core extends FakeCore {
       'current': '/Volumes/A disk with a long name/Speech models/Offhand',
       'default': '/Users/me/Library/Application Support/Offhand/models',
     };
-    replies['test_search'] = (_) => {
+    replies['search_options'] = (_) => {
       'model': 'deepseek-flash',
       'builtin': false,
       'reuseKey': false,
@@ -155,24 +155,17 @@ Json _aiPrefs() => {
   },
 };
 
-/// A menu acts once it has closed, so its choice shows a frame later.
-Future<void> _wait(WidgetTester tester) async {
-  await tester.pump();
-  await tester.pump(const Duration(seconds: 1));
-  await tester.pump(const Duration(seconds: 1));
-}
-
 /// Scrolls to [finder] and clicks it.
 Future<void> _click(WidgetTester tester, Finder finder) async {
   // The middle, clear of the title bar.
   await Scrollable.ensureVisible(tester.element(finder.first), alignment: 0.5);
-  await _wait(tester);
+  await settle(tester);
   // Held for as long as a hand does, so that the button shows it.
   final press = await tester.press(finder.first);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 150));
   await press.up();
-  await _wait(tester);
+  await settle(tester);
 }
 
 /// Clicks a choice in the menu that is open, which may have to scroll to it.
@@ -195,7 +188,7 @@ Future<void> _scroll(WidgetTester tester, String name) async {
     final position = tester.state<ScrollableState>(_list).position;
     if (position.extentAfter == 0) return;
     await tester.drag(_list, const Offset(0, -400), warnIfMissed: false);
-    await _wait(tester);
+    await settle(tester);
     await shoot(tester, '$name-$part');
   }
 }
@@ -237,12 +230,12 @@ void main() {
           'bytes': 123 << 20,
           'total': funasr['bytes'],
         });
-        await _wait(tester);
+        await settle(tester);
         await _click(tester, find.text(desktop.l('voiceEngine.advanced')));
         await _click(tester, find.text(desktop.l('local.unloadTitle')));
         await _pick(tester, desktop.t('Custom…', '自定义…'));
         await tester.drag(_list, const Offset(0, 5000));
-        await _wait(tester);
+        await settle(tester);
         await _scroll(tester, '$name-local');
         await _click(tester, find.text(desktop.l('local.slowDownloadHint')));
         await _scroll(tester, '$name-guide');
@@ -307,7 +300,7 @@ void main() {
         await _click(tester, more);
         await _scroll(tester, '$name-translate');
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await _wait(tester);
+        await settle(tester);
         await _click(tester, more.last);
         await _scroll(tester, '$name-ask');
       });
@@ -469,6 +462,28 @@ void main() {
     expect(find.text('Saved 2 configs.'), findsOneWidget);
   });
 
+  testApp('closing a service asks before it drops what was typed', (
+    tester,
+  ) async {
+    final core = _Core(prefs: _aiPrefs());
+    await openApp(tester, core);
+    await openPage(tester, 'AI providers');
+    await _menu(tester, 'DeepSeek', 'Edit');
+    await _click(tester, find.byTooltip('Close').last);
+    expect(find.text('Save'), findsNothing);
+
+    await _menu(tester, 'DeepSeek', 'Edit');
+    await tester.enterText(_field('https://api.deepseek.com'), 'https://a.b');
+    await _click(tester, find.byTooltip('Close').last);
+    await _click(tester, find.text('Cancel').last);
+    expect(find.text('https://a.b'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await _click(tester, find.text('Discard'));
+    expect(find.text('Save'), findsNothing);
+    expect(core.argsOf('configure'), isEmpty);
+  });
+
   testApp('a refused service stays open with what was typed', (tester) async {
     final core = _Core(prefs: _aiPrefs());
     await openApp(tester, core);
@@ -479,7 +494,7 @@ void main() {
     // The first click only takes the focus from the field.
     for (var i = 0; i < 2; i++) {
       await tester.tapAt(const Offset(300, 700));
-      await _wait(tester);
+      await settle(tester);
     }
     await _click(tester, find.text('Save'));
     expect(core.argsOf('configure'), isEmpty);
@@ -489,9 +504,9 @@ void main() {
     core.replies['configure'] = (_) => done.future;
     await _click(tester, find.text('Save'));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await _wait(tester);
+    await settle(tester);
     done.completeError(const CoreError('Service changed'));
-    await _wait(tester);
+    await settle(tester);
     expect(find.text('Service changed'), findsOneWidget);
     expect(find.text('https://elsewhere.example.com'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
@@ -515,9 +530,9 @@ void main() {
     final changed = {...rows.first as Json, 'apiKeyRef': 'ref-other'};
     core.prefs['cloudAi.profiles'] = [changed, ...rows.skip(1)];
     core.send('preferences-changed', null);
-    await _wait(tester);
+    await settle(tester);
     reply.complete(_reply);
-    await _wait(tester);
+    await settle(tester);
     final checks = core.prefs['serviceChecks']! as Json;
     expect((checks['a']! as Json)['latencyMs'], 420);
     expect((checks['c']! as Json)['latencyMs'], 321);
@@ -544,7 +559,7 @@ void main() {
     await _click(tester, find.text('Local mode'));
     replies['ai']!.complete(_reply);
     replies['asr']!.complete(_reply);
-    await _wait(tester);
+    await settle(tester);
     expect((desktop.prefs.json['serviceChecks']! as Json).keys, ['a', 'c']);
   });
 
@@ -586,10 +601,10 @@ void main() {
     // Pausing ends the request with an error that is not one.
     await _click(tester, find.text('Pause'));
     core.model(_qwen)['partial'] = 50 << 20;
-    done.completeError(const CoreError('Download paused'));
-    await _wait(tester);
+    done.completeError(const CoreError('download_paused'));
+    await settle(tester);
     expect(find.text('Paused (50 MB)'), findsOneWidget);
-    expect(find.text('Download paused'), findsNothing);
+    expect(find.text('download_paused'), findsNothing);
     expect(core.argsOf('model').map((args) => args['action']), [
       'download',
       'pause',
@@ -679,7 +694,7 @@ void main() {
     expect(core.argsOf('configure'), isEmpty);
     expect(core.argsOf('test_service'), isEmpty);
     done.complete({'current': '/Volumes/Models', 'default': '/models'});
-    await _wait(tester);
+    await settle(tester);
     expect(find.text('/Volumes/Models'), findsOneWidget);
     await _click(tester, find.text('Cloud API mode'));
     expect(core.prefs['workMode'], 'cloud_api');
@@ -744,9 +759,9 @@ void main() {
     });
     core.prefs['cloudAsr.activeProfileId'] = 'a';
     core.send('preferences-changed', null);
-    await _wait(tester);
+    await settle(tester);
     reply.complete(_reply);
-    await _wait(tester);
+    await settle(tester);
     expect(find.text('Hello there'), findsNothing);
 
     reply = Completer()..complete(_reply);
@@ -788,7 +803,7 @@ void main() {
     await tester.enterText(key, 'sk-search ');
     // Closing the form also leaves the field.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await _wait(tester);
+    await settle(tester);
     expect(_sent(core), {'ask.searchApiKey': 'sk-search'});
     expect(desktop.prefs.json.containsKey('ask.searchApiKey'), isFalse);
 
@@ -811,12 +826,31 @@ void main() {
     final key = find.byType(EditableText).first;
     await tester.enterText(key, 'sk-other');
     done.complete(250);
-    await _wait(tester);
+    await settle(tester);
     expect(find.textContaining('Search works'), findsNothing);
     core.replies['test_search'] = (_) => 250;
     await _click(tester, find.text('Test'));
     expect(_sent(core), {'ask.searchApiKey': 'sk-other'});
     expect(find.text('Search works · 250 ms'), findsOneWidget);
+  });
+
+  testApp('a prompt that could not be saved stays in its field', (
+    tester,
+  ) async {
+    final core = _Core(prefs: _aiPrefs());
+    await openApp(tester, core);
+    await _openAsk(tester);
+    final field = find.byWidgetPredicate(
+      (widget) => widget is TextField && (widget.maxLines ?? 1) > 1,
+    );
+    await tester.ensureVisible(field);
+    await tester.pump(const Duration(seconds: 1));
+    core.failures['configure'] = 'The disk is full';
+    await tester.enterText(field, 'Answer in one line.');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Answer in one line.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testApp('a built-in prompt is saved as nothing', (tester) async {
@@ -829,7 +863,7 @@ void main() {
       await tester.ensureVisible(field);
       await tester.enterText(field, text);
       FocusManager.instance.primaryFocus!.unfocus();
-      await _wait(tester);
+      await settle(tester);
     }
 
     await write('Answer in one line.');

@@ -1,10 +1,11 @@
-import 'dart:math';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
+import '../customize/lists.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
 import '../rows.dart';
@@ -44,14 +45,6 @@ const _polish = '''
 5. 检测到"第一/第二/首先/然后"等结构化表达时，输出为有序列表。
 约束：不添加原文没有的内容，不改变用户核心语义；不回答、解释、总结或续写文本中提到的问题。
 只输出精炼后的文本。''';
-
-String _newId() {
-  final random = Random.secure();
-  return [
-    for (var i = 0; i < 16; i++)
-      random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ].join();
-}
 
 class _ServiceEditor extends StatefulWidget {
   const _ServiceEditor({
@@ -97,6 +90,15 @@ class _ServiceEditorState extends State<_ServiceEditor> {
   bool _reused = false;
   bool _saving = false;
   String _error = '';
+
+  /// All that can be changed here, when the form opened.
+  late final String _before;
+  String get _state => jsonEncode([
+    _draft,
+    _models,
+    _newModel.text,
+    for (final field in _text.values) field.text,
+  ]);
 
   /// The address before the last change to it.
   String _lastAddress = '';
@@ -187,7 +189,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
                 .services(_kind)
                 .where((row) => row['id'] == _desktop.prefs.json[_kind.active])
                 .firstOrNull?['provider'];
-      _fill(_defaults(provider as String? ?? _providers.first, _newId()));
+      _fill(_defaults(provider as String? ?? _providers.first, newId()));
       _reused = _draft['apiKeyRef'] != null;
     } else if (_asr) {
       // Older settings name the provider and model by their route.
@@ -205,6 +207,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
         'apiKeyRef': initial['apiKeyRef'],
       });
     }
+    _before = _state;
   }
 
   @override
@@ -378,7 +381,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
       return [
         for (final (index, model) in (targets.isEmpty ? [''] : targets).indexed)
           {
-            'id': index == 0 ? _draft['id'] : _newId(),
+            'id': index == 0 ? _draft['id'] : newId(),
             'model': model,
             'provider': _provider,
             'apiUrl': _address,
@@ -432,6 +435,7 @@ class _ServiceEditorState extends State<_ServiceEditor> {
         '${_kind.name}.${widget.initial == null ? 'editorNew' : 'editorEdit'}',
       ),
       busy: _saving,
+      isDirty: () => _state != _before,
       error: _error,
       actions: [
         if (!_asr)

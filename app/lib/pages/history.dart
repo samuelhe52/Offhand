@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
@@ -59,7 +60,7 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
   Dictation? _anchor;
 
   @override
-  String get page => 'history';
+  AppPage get page => AppPage.history;
 
   @override
   void initState() {
@@ -443,8 +444,7 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
   }
 
   String _dayTitle(DateTime day) {
-    final Desktop(:l, :chinese) = desktop;
-    final locale = chinese ? 'zh_CN' : 'en';
+    final Desktop(:l, :chinese, :locale) = desktop;
     final now = DateTime.now();
     final name = switch (day) {
       _ when day == DateTime(now.year, now.month, now.day) => 'record.today',

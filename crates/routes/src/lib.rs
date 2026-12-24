@@ -7,14 +7,10 @@ pub mod files;
 pub mod live;
 pub mod writing;
 
-#[cfg(test)]
-mod contracts;
-
 pub type Captions = Arc<dyn Fn(String) + Send + Sync>;
 pub type Samples = tokio::sync::mpsc::UnboundedReceiver<Vec<i16>>;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Profile {
     pub id: String,
@@ -32,7 +28,6 @@ pub struct Profile {
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, rename_all = "camelCase")]
 pub struct AiProfile {
     pub id: String,
@@ -43,7 +38,6 @@ pub struct AiProfile {
 }
 
 #[derive(Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AiService {
     pub id: &'static str,
@@ -54,7 +48,6 @@ pub struct AiService {
 }
 
 #[derive(Serialize, Clone, Copy)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
     pub provider: &'static str,
