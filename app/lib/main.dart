@@ -24,6 +24,7 @@ import 'pages/hotwords.dart';
 import 'pages/providers.dart';
 import 'pages/speech.dart';
 import 'pages/usage.dart';
+import 'result_card.dart';
 import 'ui_strings.dart';
 import 'welcome.dart';
 import 'window.dart';
@@ -93,7 +94,7 @@ class OffhandApp extends StatelessWidget {
             return ViewScope(
               size: size,
               isMobile: size.width < 600,
-              child: child!,
+              child: ResultCard(child: child!),
             );
           },
           home: const Shell(),
@@ -179,9 +180,12 @@ class _ShellState extends State<Shell> {
     final colors = context.colorScheme;
     return Row(
       children: [
-        // Half-transparent, so the system's blurred material shows through.
+        // Half-transparent on a Mac, where the system's blurred material shows
+        // through.
         Surface(
-          color: colors.chromeSurface.withValues(alpha: 0.5),
+          color: desktop.health.windows
+              ? colors.chromeSurface
+              : colors.chromeSurface.withValues(alpha: 0.5),
           shape: BorderDirectional(end: Divider.createBorderSide(context)),
           child: NavigationSidebar(
             destinations: [
@@ -197,7 +201,9 @@ class _ShellState extends State<Shell> {
             selectedIndex: current.index,
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
-            windowControls: const Size(78, 28),
+            windowControls: desktop.health.windows
+                ? Size.zero
+                : const Size(78, 28),
             onSelected: (index) => desktop.page.value = AppPage.values[index],
           ),
         ),

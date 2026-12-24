@@ -115,7 +115,7 @@ private struct Indicator: View {
             }
             .opacity(hovering ? 1 : 0)
             Pill(state: state, samples: model.samples, recorded: model.recorded)
-            RoundButton(symbol: "stop.fill", label: Strings.t("Stop", "停止")) { model.send("stop") }
+            RoundButton(symbol: "stop.fill", label: Strings.l("overlay.stop")) { model.send("stop") }
                 .opacity(hovering && recording ? 1 : 0)
                 .disabled(!recording)
         }

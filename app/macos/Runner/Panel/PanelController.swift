@@ -68,7 +68,7 @@ final class PanelModel {
     }
 
     func open(_ link: String) {
-        request("open_link", ["url": link], Strings.t("Could not open the link.", "无法打开链接。"))
+        request("open_link", ["url": link], Strings.l("overlay.linkFailed"))
     }
 
     /// A failure shows as `problem`, or else in the core's own words.

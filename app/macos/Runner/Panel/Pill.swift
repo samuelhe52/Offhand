@@ -105,7 +105,7 @@ struct Pill: View {
 
     private var label: String {
         switch state.phase {
-        case "preparing": Strings.t("Preparing", "准备中")
+        case "preparing": Strings.l("overlay.preparing")
         case "recording": Strings.l("overlay.listening")
         case "processing" where state.action == "ask": Strings.l("overlay.asking")
         case "processing" where state.action == "translate": Strings.l("overlay.translating")
@@ -116,7 +116,7 @@ struct Pill: View {
         case "grace": Strings.l("overlay.awaitingLateResult")
         case "muted": Strings.l("overlay.warnMicMuted")
         case "empty": Strings.l("overlay.toastNoText")
-        case "interrupted": Strings.t("Recording interrupted", "录音已中断")
+        case "interrupted": Strings.l("overlay.interrupted")
         default: ""
         }
     }

@@ -30,24 +30,62 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/vulkan
-        if: runner.os == 'Windows'
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup
       - run: node --test release/packaging.test.mjs
       - run: cargo test --locked --workspace --no-fail-fast
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        if: runner.os == 'macOS'
-        with:
-          flutter-version: 3.50.4
-          cache: true
       - name: Test and build the app
         if: runner.os == 'macOS'
         run: |
+          make check
           cargo build --locked -p offhand-bridge
           cd app
-          flutter pub get --enforce-lockfile
-          flutter analyze
           flutter test
           flutter build macos --debug
+      # The other Flutter tests are about the Mac app.
+      - name: Test and build the app
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo rustc --locked -p offhand-bridge --crate-type cdylib
+          cd app
+          flutter test test/windows_test.dart
+          flutter build windows --debug
+      - name: Start the app
+        if: runner.os == 'Windows'
+        run: python app/windows/smoke.py app/build/windows/x64/runner/Debug screenshots
+      - name: Try the recording pill and the window
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cmake --build app/build/windows/x64 --config Debug --target runner_test
+          app/build/windows/x64/runner/Debug/runner_test.exe screenshots/pill \
+            "$LOCALAPPDATA/io.github.samuelhe52.offhand.dev"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && runner.os == 'Windows'
+        with:
+          name: Screenshots from Windows
+          path: screenshots
+
+  windows:
+    name: Build the app for Windows
+    # The release build is slow, and the tests already build the app for Windows.
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - shell: bash
+        run: |
+          cargo rustc --locked --release -p offhand-bridge --crate-type cdylib
+          cd app
+          flutter build windows --release
+      - run: python app/windows/smoke.py app/build/windows/x64/runner/Release screenshots
+      # It has no installer: people unzip the folder and start Offhand.exe.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Offhand for Windows (untested)
+          path: app/build/windows/x64/runner/Release
+          if-no-files-found: error

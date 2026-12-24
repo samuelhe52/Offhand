@@ -55,7 +55,7 @@ class Desktop extends ChangeNotifier {
   /// because most dictations happen while the window is closed.
   String unsaved = '';
 
-  /// The latest frame of the recording panel. It changes many times a second,
+  /// What the current dictation is doing: `View` in `crates/app/src/view.rs`. It changes many times a second,
   /// so it has its own listeners; [busy] tells everyone else.
   final session = ValueNotifier<Json>(const {});
   bool busy = false;
@@ -337,9 +337,10 @@ extension type const Prefs(Json json) {
   int number(String key, int or) => (json[key] as num?)?.toInt() ?? or;
 }
 
-/// What macOS allows the app to do right now.
+/// What the system allows the app to do right now.
 extension type const Health(Json json) {
   bool get mac => json['os'] == 'macos';
+  bool get windows => json['os'] == 'windows';
   String get version => json['version'] as String? ?? '';
   bool get accessibility => json['permission'] == true;
   bool get microphone => json['microphone'] == 'authorized';
