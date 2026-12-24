@@ -21,10 +21,16 @@ class ShortcutRow extends StatefulWidget {
     this.subtitle,
     this.glyph,
     this.info,
+    this.value,
+    this.onChanged,
   });
 
   /// The setting that holds the shortcut.
   final String name;
+
+  /// A shortcut that is saved later, together with other changes.
+  final String? value;
+  final ValueChanged<String>? onChanged;
   final String title;
   final String? subtitle;
   final Glyph? glyph;
@@ -69,7 +75,7 @@ class _ShortcutRowState extends State<ShortcutRow> {
       return _desktop.error(failure);
     }
     if (!mounted) return _resume();
-    HardwareKeyboard.instance.addHandler(_key);
+    FocusManager.instance.addEarlyKeyEventHandler(_key);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
     _fn = AppWindow.fnKey.listen((down) => down ? _down('Fn') : _up('Fn'));
     setState(() => _listening = true);
@@ -77,7 +83,7 @@ class _ShortcutRowState extends State<ShortcutRow> {
 
   void _end() {
     if (!_listening) return;
-    HardwareKeyboard.instance.removeHandler(_key);
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointer);
     unawaited(_fn?.cancel());
     _listening = false;
@@ -94,17 +100,18 @@ class _ShortcutRowState extends State<ShortcutRow> {
     }
   }
 
-  bool _key(KeyEvent event) {
+  /// Takes every key, so that Escape does not also close a dialog.
+  KeyEventResult _key(KeyEvent event) {
     if (event.physicalKey == PhysicalKeyboardKey.escape) {
       if (event is KeyDownEvent) _end();
-      return true;
+      return KeyEventResult.handled;
     }
     final code = codeOf(event.physicalKey);
     if (code != null) {
       if (event is KeyDownEvent) _down(code);
       if (event is KeyUpEvent) _up(code);
     }
-    return true;
+    return KeyEventResult.handled;
   }
 
   void _down(String code) {
@@ -135,13 +142,14 @@ class _ShortcutRowState extends State<ShortcutRow> {
       mac: _desktop.health.mac,
     );
     if (problem != null) return _desktop.error(_desktop.l(problem));
+    if (widget.onChanged case final onChanged?) return onChanged(shortcut);
     unawaited(_desktop.save({widget.name: shortcut}));
   }
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final saved = desktop.prefs.text(widget.name);
+    final saved = widget.value ?? desktop.prefs.text(widget.name);
     final label = !_listening
         ? shortcutName(desktop, saved)
         : _codes.isEmpty

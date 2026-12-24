@@ -519,4 +519,36 @@ abstract final class AppGlyphs {
       GlyphVertex(6.5, 19),
     ], role: GlyphRole.line),
   ]);
+
+  static const add = Glyph([
+    GlyphPath('M12 4.5 V19.5 M4.5 12 H19.5', role: GlyphRole.line),
+  ]);
+
+  static const edit = Glyph([
+    GlyphPolyline([
+      GlyphVertex(4, 20, 1),
+      GlyphVertex(5, 15, 1),
+      GlyphVertex(16, 4, 2),
+      GlyphVertex(20, 8, 2),
+      GlyphVertex(9, 19, 1),
+    ], closed: true),
+    GlyphPolyline([
+      GlyphVertex(13, 7),
+      GlyphVertex(17, 11),
+    ], role: GlyphRole.detail),
+  ]);
+
+  static const importFile = Glyph([
+    GlyphPath(
+      'M12 3.5 V15 M7.5 10.5 L12 15 L16.5 10.5 M4 15.5 V20 H20 V15.5',
+      role: GlyphRole.line,
+    ),
+  ]);
+
+  static const exportFile = Glyph([
+    GlyphPath(
+      'M12 15 V3.5 M7.5 8 L12 3.5 L16.5 8 M4 15.5 V20 H20 V15.5',
+      role: GlyphRole.line,
+    ),
+  ]);
 }
