@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn cleanup_uses_only_positive_voice_time() {
         let cases: Vec<Value> =
-            serde_json::from_str(include_str!("../../fixtures/cleanup.json")).unwrap();
+            serde_json::from_str(include_str!("../../../fixtures/cleanup.json")).unwrap();
         let mut p = Preferences {
             ai_enabled: true,
             ..Default::default()

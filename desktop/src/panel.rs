@@ -1,35 +1,11 @@
+#[cfg(windows)]
+use offhand_app::App;
+use offhand_app::View;
 use offhand_platform::Area;
-use serde::Serialize;
 use std::sync::Mutex;
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-
-#[derive(Clone, Serialize, Default)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct View {
-    pub phase: &'static str,
-    #[cfg_attr(test, ts(type = "number"))]
-    pub turn: u64,
-    pub action: &'static str,
-    #[cfg_attr(test, ts(type = "number"))]
-    pub elapsed_ms: u64,
-    pub level: f32,
-    pub cleanup: Option<bool>,
-    pub detail: String,
-    pub text: String,
-    pub locale: String,
-    pub wave: String,
-    #[cfg_attr(test, ts(type = "CustomWave"))]
-    pub custom: serde_json::Value,
-    pub width: String,
-    pub show_time: bool,
-    pub caption: String,
-    #[cfg_attr(test, ts(type = "number"))]
-    pub remaining: u64,
-    pub sources: Vec<String>,
-}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Layout {
@@ -40,23 +16,21 @@ enum Layout {
     Card,
 }
 
-impl View {
-    fn layout(&self) -> Layout {
-        match self.phase {
-            "idle" | "" => Layout::Hidden,
-            // Dismiss the overlay before the keyboard command. The recorder
-            // remains busy and Escape stays active until delivery settles.
-            #[cfg(target_os = "macos")]
-            "inserting" => Layout::Hidden,
-            "paste" | "answer" | "translation_error" => Layout::Card,
-            "error" | "grace" | "empty" | "muted" | "interrupted" | "timeout" => Layout::Message,
-            "recording" | "processing" if !self.caption.is_empty() => Layout::Caption,
-            _ => Layout::Pill(match self.width.as_str() {
-                "medium" => 280,
-                "long" => 360,
-                _ => 200,
-            }),
-        }
+fn layout_of(view: &View) -> Layout {
+    match view.phase {
+        "idle" | "" => Layout::Hidden,
+        // Dismiss the overlay before the keyboard command. The recorder
+        // remains busy and Escape stays active until delivery settles.
+        #[cfg(target_os = "macos")]
+        "inserting" => Layout::Hidden,
+        "paste" | "answer" | "translation_error" => Layout::Card,
+        "error" | "grace" | "empty" | "muted" | "interrupted" | "timeout" => Layout::Message,
+        "recording" | "processing" if !view.caption.is_empty() => Layout::Caption,
+        _ => Layout::Pill(match view.width.as_str() {
+            "medium" => 280,
+            "long" => 360,
+            _ => 200,
+        }),
     }
 }
 
@@ -119,13 +93,7 @@ static KEEPER: Mutex<Keeper> = Mutex::new(Keeper {
 
 #[cfg(windows)]
 fn keep(panel: &WebviewWindow, ratio: f64) -> tauri::Result<()> {
-    let layout = panel
-        .state::<crate::State>()
-        .panel
-        .0
-        .lock()
-        .unwrap()
-        .layout();
+    let layout = layout_of(&panel.state::<App>().session());
     if layout == Layout::Hidden {
         return Ok(());
     }
@@ -170,13 +138,7 @@ fn hide_blank(app: &AppHandle, panel: WebviewWindow) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(80));
         let _ = app.run_on_main_thread(move || {
-            let layout = panel
-                .state::<crate::State>()
-                .panel
-                .0
-                .lock()
-                .unwrap()
-                .layout();
+            let layout = layout_of(&panel.state::<App>().session());
             if layout == Layout::Hidden {
                 let _ = panel.hide();
             }
@@ -240,19 +202,16 @@ fn accepts(rects: &[[f64; 4]], (x, y): (f64, f64)) -> bool {
         .any(|&[left, top, right, bottom]| x >= left && x < right && y >= top && y < bottom)
 }
 
-#[tauri::command]
+/// Lets clicks through the panel unless the pointer is over one of `rects`.
 #[cfg_attr(not(windows), allow(unused_variables))]
-pub fn overlay_hit(
-    window: WebviewWindow,
+pub fn hit(
+    window: &WebviewWindow,
     rects: Vec<[f64; 4]>,
     ratio: f64,
     previous: Option<bool>,
 ) -> tauri::Result<bool> {
-    if window.label() != "overlay" {
-        return Ok(false);
-    }
     #[cfg(windows)]
-    keep(&window, ratio)?;
+    keep(window, ratio)?;
     #[cfg(target_os = "macos")]
     let hit = offhand_platform::window_pointer(window.ns_window()? as usize)
         .is_some_and(|point| accepts(&rects, point));
@@ -273,16 +232,22 @@ pub fn overlay_hit(
     Ok(hit)
 }
 
-pub struct Panel(pub Mutex<View>);
+/// The layout and turn on screen.
+pub struct Panel(Mutex<(Layout, u64)>);
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self(Mutex::new((Layout::Hidden, 0)))
+    }
+}
+
 impl Panel {
-    pub fn send(&self, app: &AppHandle, view: View) {
-        let mut previous = self.0.lock().unwrap();
-        let layout = view.layout();
-        let move_frame = layout != previous.layout() || previous.turn != view.turn;
-        *previous = view.clone();
-        drop(previous);
-        let _ = app.emit("session", &view);
-        if !move_frame {
+    pub fn send(&self, app: &AppHandle, view: &View) {
+        let layout = layout_of(view);
+        let next = (layout, view.turn);
+        let previous = std::mem::replace(&mut *self.0.lock().unwrap(), next);
+        let _ = app.emit("session", view);
+        if next == previous {
             return;
         }
         let Some(panel) = app.get_webview_window("overlay") else {

@@ -5,14 +5,14 @@ mod transport;
 use crate::{
     preferences::Preferences,
     store::{message, now},
-    State,
+    tasks::{spawn, spawn_blocking},
+    App,
 };
 pub(crate) use address::FOLDER;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{sync::Mutex, time::Duration};
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
 use tempfile::{NamedTempFile, TempPath};
 pub(crate) use transport::Archive;
 use transport::Remote;
@@ -29,17 +29,14 @@ pub struct Progress {
     percent: u8,
 }
 
-fn progress(app: &AppHandle, phase: &'static str, percent: u8) {
+fn progress(app: &App, phase: &'static str, percent: u8) {
     let value = (!phase.is_empty()).then_some(Progress { phase, percent });
-    *app.state::<Service>().current.lock().unwrap() = value;
-    let _ = app.emit_to("main", "webdav-backup-progress", value);
+    *app.webdav.current.lock().unwrap() = value;
+    app.shell.emit("webdav-backup-progress", json!(value));
 }
 
-#[tauri::command]
-pub fn webdav_progress(window: WebviewWindow, app: AppHandle) -> Result<Option<Progress>, String> {
-    crate::main_only(&window)?;
-    let value = *app.state::<Service>().current.lock().unwrap();
-    Ok(value)
+pub fn current(app: &App) -> Option<Progress> {
+    *app.webdav.current.lock().unwrap()
 }
 
 #[derive(Deserialize)]
@@ -65,11 +62,11 @@ impl Login {
         Ok(())
     }
 
-    async fn for_read(mut self, app: &AppHandle) -> Result<Self, String> {
+    async fn for_read(mut self, app: &App) -> Result<Self, String> {
         if !self.password.is_empty() {
             return Ok(self);
         }
-        let core = app.state::<State>().core.clone();
+        let core = app.core.clone();
         spawn_blocking(move || {
             self.resolve_password(&core.store.prefs()?)?;
             Ok(self)
@@ -198,27 +195,19 @@ fn due(p: &Preferences, time: i64) -> bool {
 }
 
 fn update(
-    app: &AppHandle,
+    app: &App,
     change: impl FnOnce(&mut Preferences) -> Result<(), String>,
 ) -> Result<(), String> {
-    let state = app.state::<State>();
-    let _guard = state.settings_lock.lock().unwrap();
-    let old = state.core.store.prefs()?;
+    let _guard = app.settings_lock.lock().unwrap();
+    let old = app.core.store.prefs()?;
     let mut next = old.clone();
     change(&mut next)?;
-    crate::save(app, &old, &next)
+    app.save(&old, &next)
 }
 
-#[tauri::command]
-pub async fn webdav_configure(
-    window: WebviewWindow,
-    app: AppHandle,
-    settings: Option<Settings>,
-) -> Result<(), String> {
-    crate::main_only(&window)?;
-    let service = app.state::<Service>();
-    let _gate = service.gate.try_lock().map_err(|_| "busy")?;
-    let _read = app.state::<State>().maintenance.clone().read_owned().await;
+pub async fn configure(app: &App, settings: Option<Settings>) -> Result<(), String> {
+    let _gate = app.webdav.gate.try_lock().map_err(|_| "busy")?;
+    let _read = app.maintenance.clone().read_owned().await;
     let handle = app.clone();
     spawn_blocking(move || {
         update(&handle, |prefs| {
@@ -234,40 +223,28 @@ pub async fn webdav_configure(
     .map_err(message)?
 }
 
-#[tauri::command]
-pub async fn webdav_list(
-    window: WebviewWindow,
-    app: AppHandle,
-    login: Login,
-) -> Result<Vec<listing::Entry>, String> {
-    crate::main_only(&window)?;
-    let service = app.state::<Service>();
-    let _gate = service.gate.try_lock().map_err(|_| "busy")?;
-    let login = login.for_read(&app).await?;
+pub async fn list(app: &App, login: Login) -> Result<Vec<listing::Entry>, String> {
+    let _gate = app.webdav.gate.try_lock().map_err(|_| "busy")?;
+    let login = login.for_read(app).await?;
     Remote::connect(&login)?.list().await
 }
 
-fn temporary(app: &AppHandle) -> Result<NamedTempFile, String> {
-    let folder = app.path().app_local_data_dir().map_err(|_| "disk")?;
+fn temporary(app: &App) -> Result<NamedTempFile, String> {
     tempfile::Builder::new()
         .prefix(".dav-")
         .suffix(".zip")
-        .tempfile_in(folder)
+        .tempfile_in(&app.dir)
         .map_err(|_| "disk".into())
 }
 
-#[tauri::command]
-pub async fn webdav_restore(
-    window: WebviewWindow,
-    app: AppHandle,
+pub async fn restore(
+    app: &App,
     login: Login,
     name: String,
     size: Option<u64>,
 ) -> Result<Value, String> {
-    crate::main_only(&window)?;
-    let service = app.state::<Service>();
-    let _gate = service.gate.try_lock().map_err(|_| "busy")?;
-    let login = login.for_read(&app).await?;
+    let _gate = app.webdav.gate.try_lock().map_err(|_| "busy")?;
+    let login = login.for_read(app).await?;
     let remote = Remote::connect(&login)?;
     let handle = app.clone();
     let (file, path) = spawn_blocking(move || temporary(&handle))
@@ -277,7 +254,7 @@ pub async fn webdav_restore(
     let source = remote
         .download(&name, size, tokio::fs::File::from_std(file))
         .await?;
-    let _read = app.state::<State>().maintenance.clone().read_owned().await;
+    let _read = app.maintenance.clone().read_owned().await;
     let handle = app.clone();
     spawn_blocking(move || crate::backup::inspect_remote(&handle, &path, source))
         .await
@@ -297,14 +274,14 @@ async fn snapshot(
     .map_err(|_| "packing")?
 }
 
-async fn upload(app: &AppHandle, settings: &Settings, name: &str) -> Result<(u64, bool), String> {
+async fn upload(app: &App, settings: &Settings, name: &str) -> Result<(u64, bool), String> {
     let remote = Remote::connect(&settings.login)?;
     let (history, audio) = (settings.history, settings.audio);
     progress(app, if audio { "packingAudio" } else { "packingData" }, 5);
     let handle = app.clone();
-    let path = snapshot(app.state::<State>().maintenance.clone(), move || {
+    let path = snapshot(app.maintenance.clone(), move || {
         let path = temporary(&handle)?.into_temp_path();
-        crate::backup::write_zip(&handle.state::<State>().core.store, &path, history, audio)
+        crate::backup::write_zip(&handle.core.store, &path, history, audio)
             .map_err(|_| "packing")?;
         Ok(path)
     })
@@ -322,11 +299,9 @@ async fn upload(app: &AppHandle, settings: &Settings, name: &str) -> Result<(u64
     Ok((bytes, cleaned))
 }
 
-async fn run(app: &AppHandle, scheduled: bool) -> Result<(), String> {
-    let service = app.state::<Service>();
-    let _gate = service.gate.try_lock().map_err(|_| "busy")?;
-    let state = app.state::<State>();
-    let core = state.core.clone();
+pub async fn run(app: &App, scheduled: bool) -> Result<(), String> {
+    let _gate = app.webdav.gate.try_lock().map_err(|_| "busy")?;
+    let core = app.core.clone();
     let settings = spawn_blocking(move || {
         let p = core.store.prefs()?;
         if scheduled && !due(&p, now()) {
@@ -386,15 +361,8 @@ async fn run(app: &AppHandle, scheduled: bool) -> Result<(), String> {
     outcome.map(|_| ())
 }
 
-#[tauri::command]
-pub async fn webdav_backup_now(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
-    crate::main_only(&window)?;
-    run(&app, false).await
-}
-
-pub fn start(app: AppHandle) {
-    app.manage(Service::default());
-    tauri::async_runtime::spawn(async move {
+pub fn start(app: App) {
+    spawn(async move {
         tokio::time::sleep(Duration::from_secs(120)).await;
         loop {
             if let Err(error) = run(&app, true).await {

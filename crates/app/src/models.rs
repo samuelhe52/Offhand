@@ -176,7 +176,7 @@ impl crate::Core {
     }
 }
 
-impl crate::State {
+impl crate::App {
     pub(super) fn recognition_settings(
         &self,
     ) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
@@ -193,14 +193,14 @@ fn can_preload(p: &Preferences, id: &str) -> bool {
     p.work_mode == "local" && p.model == id && p.idle != Some(0)
 }
 
-type Loading = tauri::async_runtime::JoinHandle<Result<(), String>>;
+type Loading = tokio::task::JoinHandle<Result<(), String>>;
 
-pub(super) fn preload(state: &crate::State, id: &str) -> Result<Loading, String> {
-    let _starting = state
+pub(super) fn preload(app: &crate::App, id: &str) -> Result<Loading, String> {
+    let _starting = app
         .maintenance
         .try_read()
         .map_err(|_| "Please finish the current operation")?;
-    let core = state.core.clone();
+    let core = app.core.clone();
     // Take the ticket before reading settings: any intervening selection
     // change invalidates it, including while the worker hashes a large file.
     let ticket = core
@@ -237,7 +237,7 @@ fn warm(
         .clone()
         .try_read_owned()
         .map_err(|_| "Model files are changing")?;
-    Ok(tauri::async_runtime::spawn_blocking(move || {
+    Ok(crate::tasks::spawn_blocking(move || {
         let _files = files;
         core.engine.preload(ticket, &core.models.config(&prefs)?)
     }))
@@ -577,34 +577,62 @@ impl Models {
     }
 }
 
-#[tauri::command]
-pub async fn model_folder(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
-    state: tauri::State<'_, crate::State>,
+pub async fn act(app: &crate::App, action: String, id: String) -> Result<(), String> {
+    if action == "load" {
+        return preload(app, &id)?.await.map_err(message)?;
+    }
+    let _guard = app
+        .maintenance
+        .clone()
+        .try_read_owned()
+        .map_err(|_| "Please finish the current operation")?;
+    let core = &app.core;
+    let prefs = core.store.prefs()?;
+    match action.as_str() {
+        "download" => {
+            core.models
+                .download(&id, &prefs.source, |bytes, total| {
+                    app.shell.emit(
+                        "download",
+                        serde_json::json!({"id": id, "bytes": bytes, "total": total}),
+                    );
+                })
+                .await
+        }
+        "pause" => {
+            core.models.cancel();
+            Ok(())
+        }
+        "unload" => {
+            core.engine.unload();
+            Ok(())
+        }
+        "delete" => {
+            if app.busy.load(Ordering::Acquire) {
+                return Err("Wait until dictation finishes".into());
+            }
+            core.delete_model(&prefs.model, &id)
+        }
+        _ => Err("Unknown model operation".into()),
+    }
+}
+
+pub async fn folder(
+    app: &crate::App,
     action: String,
     path: Option<PathBuf>,
 ) -> Result<serde_json::Value, String> {
-    use tauri::Manager;
-    use tauri_plugin_opener::OpenerExt;
-    crate::main_only(&window)?;
-    let default = app
-        .path()
-        .app_local_data_dir()
-        .map_err(message)?
-        .join("models");
-    let core = state.core.clone();
+    let default = app.dir.join("models");
+    let core = app.core.clone();
     let current = match action.as_str() {
         "get" => core.models.dir.lock().unwrap().clone(),
         "open" => {
             let dir = core.models.dir.lock().unwrap().clone();
-            app.opener()
-                .open_path(dir.to_string_lossy(), None::<&str>)
-                .map_err(message)?;
+            app.shell.open_path(&dir)?;
             dir
         }
         "move" | "reset" => {
-            let guard = state
+            let guard = app
                 .maintenance
                 .clone()
                 .try_write_owned()
@@ -614,7 +642,7 @@ pub async fn model_folder(
             } else {
                 path.ok_or("Select a folder")?
             };
-            tauri::async_runtime::spawn_blocking(move || {
+            crate::tasks::spawn_blocking(move || {
                 let _guard = guard;
                 core.models.relocate(
                     WEIGHTS,

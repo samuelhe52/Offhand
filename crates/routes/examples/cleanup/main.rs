@@ -145,7 +145,7 @@ fn current(library: &Value, settings: &Value) -> Result<Prompt, Failure> {
 }
 
 fn prompts(options: &Options, settings: &Value) -> Result<Vec<Prompt>, Failure> {
-    let library = include_str!("../../../../desktop/content/library.json");
+    let library = include_str!("../../../app/content/library.json");
     let library: Value = serde_json::from_str(library)?;
     let mut prompts = Vec::new();
     for style in &options.styles {

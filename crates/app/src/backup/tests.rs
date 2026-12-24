@@ -3,11 +3,11 @@ use crate::store::{read_pcm, Record};
 use tempfile::TempDir;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-const BACKUP: &str = include_str!("../../../fixtures/backup.json");
-const SETTINGS: &str = include_str!("../../../fixtures/settings.json");
-const SELECTED: &str = include_str!("../../../fixtures/selected.json");
-const ZH: &[u8] = include_bytes!("../../../fixtures/zh.wav");
-const EN: &[u8] = include_bytes!("../../../fixtures/en.wav");
+const BACKUP: &str = include_str!("../../../../fixtures/backup.json");
+const SETTINGS: &str = include_str!("../../../../fixtures/settings.json");
+const SELECTED: &str = include_str!("../../../../fixtures/selected.json");
+const ZH: &[u8] = include_bytes!("../../../../fixtures/zh.wav");
+const EN: &[u8] = include_bytes!("../../../../fixtures/en.wav");
 
 struct Fixture {
     dir: TempDir,

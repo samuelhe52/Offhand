@@ -2,6 +2,10 @@
 members = ["desktop", "crates/*"]
 resolver = "2"
 
+# The app and its core share one version: backups and reports name it.
+[workspace.package]
+version = "0.4.0"
+
 [profile.dev]
 debug = 0
 incremental = false

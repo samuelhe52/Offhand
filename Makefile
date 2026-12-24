@@ -29,7 +29,7 @@ bench:
 	@cargo run --locked --quiet -p offhand-routes --example cleanup -- $(ARGS)
 
 types:
-	cargo test --locked -p offhand -p offhand-routes --lib contracts::generate -- --ignored --exact
+	cargo test --locked -p offhand-app -p offhand-routes --lib contracts::generate -- --ignored --exact
 
 clean:
 	rm -rf target dist

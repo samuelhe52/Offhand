@@ -1,6 +1,6 @@
 [package]
 name = "offhand"
-version = "0.4.0"
+version.workspace = true
 edition = "2021"
 publish = false
 license = "AGPL-3.0-only"
@@ -10,40 +10,17 @@ default-run = "offhand"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-offhand-input = { path = "../crates/input" }
-offhand-keys = { path = "../crates/keys" }
+offhand-app = { path = "../crates/app" }
 offhand-platform = { path = "../crates/platform" }
+# The build script finds the speech runtime through this direct dependency.
 offhand-speech = { path = "../crates/speech" }
-offhand-routes = { path = "../crates/routes" }
 tauri = { version = "2.11", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
-sys-locale = "0.3"
 tauri-plugin-autostart = "2"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "fs", "io-util"] }
-rusqlite = { version = "0.37", features= ["bundled"] }
-reqwest = { version = "0.12", features = ["json", "stream"] }
-futures-util = "0.3"
-sha2 = "0.10"
-hound = "3.5"
-tempfile = "3"
-chrono = "0.4"
-zip = {version="4",default-features=false,features= ["deflate"] }
-regex = "1"
-quick-xml = {version="0.38",features= ["serialize"] }
-tokio-util = {version="0.7",features= ["io"] }
-csv = "1"
-image = {version="0.25",default-features=false,features= ["png", "jpeg", "gif", "webp"] }
-memory-stats = "1"
-
-[dev-dependencies]
-tauri = { version="2.11", features= ["test"] }
-ts-rs = "11"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

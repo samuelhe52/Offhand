@@ -1,8 +1,9 @@
 use crate::{
     policy::{self, Plan},
     preferences::Preferences,
-    recorder::{runtime, Message},
+    recorder::Message,
     store::message,
+    tasks,
 };
 use offhand_routes::{files, live, Captions, Cloud, Transcript};
 use std::sync::{mpsc::Sender, Arc};
@@ -93,7 +94,7 @@ impl Session {
             });
             self.live = Some(Live {
                 tx: Some(tx),
-                task: runtime().spawn(async move { live::transcribe(&client, rx, caption).await }),
+                task: tasks::spawn(async move { live::transcribe(&client, rx, caption).await }),
             });
             0
         };
