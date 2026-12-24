@@ -347,12 +347,10 @@ impl App {
         if view.turn != turn || view.text.is_empty() {
             return Err("Result no longer available".into());
         }
-        let any = !text.is_empty();
-        *self.selected.lock().unwrap() = text;
-        // Text that could not be typed has the key without a selection too.
-        if any || view.phase != Phase::Paste {
+        let before = std::mem::replace(&mut *self.selected.lock().unwrap(), text.clone());
+        if let Some(take) = copy_key(view.phase, &before, &text) {
             if let Some(listener) = self.keys.lock().unwrap().as_ref() {
-                listener.set_copy_enabled(any);
+                listener.set_copy_enabled(take);
             }
         }
         Ok(())
@@ -403,6 +401,17 @@ impl App {
             None => self.core.store.recording(id),
         }
     }
+}
+
+/// Whether the card takes Ctrl+C from the app in use after its selection changed
+/// from `before` to `now`, or gives it back. `None` leaves it where it is.
+fn copy_key(phase: Phase, before: &str, now: &str) -> Option<bool> {
+    if !now.is_empty() {
+        return Some(true);
+    }
+    // Text that could not be typed has the key without a selection too, but only
+    // in the app where the card opened. A selection may have moved it.
+    (phase != Phase::Paste || !before.is_empty()).then_some(false)
 }
 
 fn stop(tx: &mpsc::Sender<Message>, core: &Core) {
@@ -481,5 +490,15 @@ mod tests {
         assert!(ask("copy_result", json!({"turn": 3})));
         assert!(matches!(rx.try_recv(), Ok(Message::Copied(3))));
         assert_eq!(*copied.lock().unwrap(), ["of it", "all of it"]);
+    }
+
+    #[test]
+    fn ctrl_c_goes_back_to_the_app_in_use_when_a_selection_ends() {
+        for phase in [Phase::Answer, Phase::Paste] {
+            assert_eq!(copy_key(phase, "", "a word"), Some(true));
+            assert_eq!(copy_key(phase, "a word", ""), Some(false));
+        }
+        // A click on the card selects nothing and changes nothing.
+        assert_eq!(copy_key(Phase::Paste, "", ""), None);
     }
 }

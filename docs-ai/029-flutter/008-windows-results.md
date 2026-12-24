@@ -12,7 +12,7 @@ On Windows, answers and text that could not be typed opened as cards in the main
 | The text is a standard Windows edit control, and the rest is drawn with GDI. | Selecting, scrolling and reading aloud come with the control. |
 | The control gives the keyboard back after each click. | It asks for the focus whenever it is clicked, and gets it while another window of Offhand is in use. |
 | The card tells the core what is selected (`select_result`), and the core copies that for the button and for Ctrl+C. | The card never has the keyboard, so Ctrl+C goes to the app in use. The core already takes it there while text that could not be typed is open, and would have copied everything. |
-| A click outside the card ends the selection. | Otherwise Ctrl+C would copy from the card when the person had just selected something in the app. |
+| A click outside the card ends the selection and gives Ctrl+C back to the app in use. | Otherwise Ctrl+C would copy from the card when the person had just selected something in the app. The card asks for presses since it last looked, because a tap on a trackpad is over before a timer can see the button down. |
 | On Windows the pages tell the core whether a text field has the keyboard (`own_field`). | Flutter keeps a caret in its window with or without a field, and leaves it in place when a field loses the focus. The core took any caret for a text field, and a dictation went nowhere without a card. |
 
 The caret still counts in other apps, also in those made with Flutter. There a dictation can still go nowhere.
