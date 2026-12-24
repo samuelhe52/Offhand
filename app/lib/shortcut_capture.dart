@@ -14,6 +14,7 @@ import 'window.dart';
 mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   late Desktop desktop;
   late final AppLifecycleListener _lifecycle;
+  late final StreamSubscription<bool> _focus;
   StreamSubscription<bool>? _fn;
   bool listening = false;
   bool _starting = false;
@@ -39,7 +40,9 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   @override
   void initState() {
     super.initState();
-    // Another app takes the keyboard, so the rest of the keys go there.
+    // Something else takes the keyboard, so the rest of the keys go there. Of
+    // a key held down, Flutter would later report that it was let go.
+    _focus = AppWindow.focus.listen((here) => here ? resumed() : endCapture());
     _lifecycle = AppLifecycleListener(
       onInactive: endCapture,
       onResume: resumed,
@@ -56,6 +59,7 @@ mixin ShortcutCapture<T extends StatefulWidget> on State<T> {
   void dispose() {
     _stop();
     _lifecycle.dispose();
+    unawaited(_focus.cancel());
     super.dispose();
   }
 

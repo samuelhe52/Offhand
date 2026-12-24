@@ -121,12 +121,13 @@ final class PanelController {
     }
 
     func present(_ state: PanelState) {
-        let visible = window.isVisible, turn = model.state.turn
+        let visible = window.isVisible, turn = model.state.turn, card = model.state.isCard
         guard state.turn >= turn else { return }
         model.apply(state)
         if state.isHidden {
             window.orderOut(nil)
-        } else if !visible || state.turn != turn {
+        } else if !visible || state.turn != turn || state.isCard != card {
+            // On the display in use now, which may not be where the turn began.
             oh_place(UInt(bitPattern: Unmanaged.passUnretained(window).toOpaque()),
                      Self.size.width, Self.size.height)
             window.orderFrontRegardless()
