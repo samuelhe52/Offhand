@@ -48,6 +48,7 @@ impl Entry {
         let (module, title) = match event {
             "startup" => ("app", "startup"),
             "profile_copied" => ("app", "profile_copied"),
+            "interface_error" => ("app", "interface_error"),
             "capture_error" => ("recorder", "capture_error"),
             "recognition_error" => ("asr", "recognition_error"),
             "ai_error" => ("ai", "ai_error"),

@@ -87,10 +87,7 @@ impl App {
             key_error: Mutex::default(),
             settings_lock: Mutex::default(),
             tx: tx.clone(),
-            view: Mutex::new(View {
-                phase: "idle",
-                ..View::default()
-            }),
+            view: Mutex::default(),
             busy: AtomicBool::new(false),
             maintenance: Arc::default(),
             transfers,
@@ -325,13 +322,10 @@ impl App {
         self.tx.send(Message::Copied(turn)).map_err(message)
     }
 
-    pub(crate) fn health(&self, prompt: bool, reconnect: bool) -> Result<Value, String> {
-        let permission = offhand_platform::permissions(prompt);
-        if reconnect && permission {
-            self.connect(&self.core.store.prefs()?)
-        }
+    pub(crate) fn health(&self) -> Result<Value, String> {
+        let (previous, name) = adopt::previous(&self.dir);
         Ok(json!({
-            "permission": permission,
+            "permission": offhand_platform::permissions(false),
             "keys": self.keys.lock().unwrap().is_some(),
             "keyError": *self.key_error.lock().unwrap(),
             "loaded": self.core.engine.loaded(),
@@ -340,7 +334,7 @@ impl App {
             "microphone": system::mic_permission(),
             "secureInput": system::secure_input(),
             "controlSettings": offhand_platform::control_settings(),
-            "previousApp": offhand_platform::is_running(adopt::previous(&self.dir)),
+            "previousApp": offhand_platform::is_running(previous).then_some(name),
             "translocated": std::env::current_exe().is_ok_and(|path| {
                 path.components().any(|part| part.as_os_str() == "AppTranslocation")
             }),
@@ -360,7 +354,9 @@ impl App {
             .maintenance
             .try_read()
             .map_err(|_| "Please finish the current operation")?;
-        self.core.store.delete(id)
+        self.core.store.delete(id)?;
+        self.shell.emit("history-changed", Value::Null);
+        Ok(())
     }
 
     /// The stored audio of one recording, as a WAV file. `clip-en` and

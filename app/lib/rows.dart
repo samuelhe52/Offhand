@@ -150,6 +150,47 @@ class PrefToggle extends StatelessWidget {
   }
 }
 
+/// The choices, with [value] ticked. A click on that one only closes the menu.
+/// Taken as a change, it could reset the form around it.
+PopupMenu optionsMenu<T>(
+  List<(T, String)> options,
+  T value,
+  ValueChanged<T>? onChanged,
+) => PopupMenu(
+  items: [
+    for (final (option, label) in options)
+      PopupMenuItem(
+        label: label,
+        checked: option == value,
+        onPressed: () {
+          if (option != value) onChanged?.call(option);
+        },
+      ),
+  ],
+);
+
+/// Shows `**text**` in bold.
+class BoldText extends StatelessWidget {
+  const BoldText(this.text, {super.key, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        for (final (index, part) in text.split('**').indexed)
+          TextSpan(
+            text: part,
+            style: index.isOdd ? AppTextStyle.emphasis : null,
+          ),
+      ],
+    ),
+    style: style,
+  );
+}
+
 /// A click anywhere on the row opens a menu of the choices.
 class OptionsRow<T> extends StatelessWidget {
   const OptionsRow({
@@ -209,16 +250,7 @@ class OptionsRow<T> extends StatelessWidget {
             ),
           );
         },
-        popupBuilder: (_) => PopupMenu(
-          items: [
-            for (final (option, label) in options)
-              PopupMenuItem(
-                label: label,
-                checked: option == value,
-                onPressed: () => onChanged?.call(option),
-              ),
-          ],
-        ),
+        popupBuilder: (_) => optionsMenu(options, value, onChanged),
       ),
     );
   }
@@ -231,7 +263,6 @@ class SegmentsRow<T> extends StatelessWidget {
     super.key,
     this.glyph,
     required this.title,
-    this.subtitle,
     required this.width,
     required this.segments,
     required this.value,
@@ -240,7 +271,6 @@ class SegmentsRow<T> extends StatelessWidget {
 
   final Glyph? glyph;
   final String title;
-  final String? subtitle;
   final double width;
   final List<(T, String)> segments;
   final T value;
@@ -250,7 +280,6 @@ class SegmentsRow<T> extends StatelessWidget {
   Widget build(BuildContext context) => SettingRow(
     glyph: glyph,
     title: title,
-    subtitle: subtitle,
     trailing: SizedBox(
       width: width,
       child: SegmentedControl<T>(

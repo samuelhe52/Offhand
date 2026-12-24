@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
@@ -47,7 +48,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   }
 
   void _opened() {
-    if (_desktop!.page.value != 'diagnostics') return;
+    if (_desktop!.page.value != AppPage.diagnostics) return;
     setState(() => _visit++);
     unawaited(_refresh());
   }
@@ -143,7 +144,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                   spacing: 8,
                   children: [
                     for (var step = 1; step <= 5; step++)
-                      _Bold(
+                      BoldText(
                         '$step. ${l('diagnostics.faq.insert$step'
                         '${health.mac && (step == 3 || step == 4) ? 'Mac' : ''}')}',
                       ),
@@ -179,29 +180,4 @@ GlyphIcon _statusIcon(BuildContext context, Status status) {
     Status.bad => (AppGlyphs.error, colors.error),
   };
   return GlyphIcon(glyph, color: color);
-}
-
-/// Shows `**text**` in bold.
-class _Bold extends StatelessWidget {
-  const _Bold(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text.rich(
-    TextSpan(
-      children: [
-        for (final (index, part) in text.split('**').indexed)
-          TextSpan(
-            text: part,
-            style: index.isOdd
-                ? TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: context.colorScheme.onSurface,
-                  )
-                : null,
-          ),
-      ],
-    ),
-  );
 }

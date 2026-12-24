@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import 'core.dart';
 import 'desktop.dart';
+import 'engines/local_models.dart';
 import 'glyphs.dart';
 import 'permission_rows.dart';
 import 'rows.dart';
@@ -547,7 +548,7 @@ class _Download extends StatelessWidget {
           title: '${model['name']}',
           subtitle: running
               ? '${(100 * bytes / (total < 1 ? 1 : total)).floor()}%'
-              : '${((model['bytes']! as num) / 1048576).round()} MB',
+              : modelSize(model['bytes']),
           trailing: running
               ? TextButton(
                   onPressed: () => desktop.model('pause', id),

@@ -9,7 +9,7 @@ use std::io::{Cursor, Seek, Write};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 const MIB: usize = 1024 * 1024;
-const INVALID: &str = "Invalid screenshot";
+const INVALID: &str = "invalid_screenshot";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -28,7 +28,7 @@ struct Image {
 }
 
 // One line of UTF-8 JSON followed by the exact raw bodies, in order. Never
-// accept file paths, filenames or arbitrary settings from the webview.
+// accept file paths, filenames or arbitrary settings from the interface.
 pub(super) fn parse(raw: &[u8]) -> Result<(Form, &[u8]), String> {
     let end = raw
         .iter()

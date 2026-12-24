@@ -88,7 +88,7 @@ Rust does the recording, recognition and typing (`crates`). The window is Flutte
 | Command | |
 | --- | --- |
 | `make dev` | Run the app with hot reload, as "Offhand Dev" |
-| `make check` | Check the Flutter code |
+| `make check` | Check the formatting and the Flutter code |
 | `make test` | Run the tests that need no speech model |
 | `make bench` | Compare the cleanup prompts on your AI service |
 | `make samples` | Rewrite the data that the Flutter tests take from Rust, after changing settings or models |

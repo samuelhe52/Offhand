@@ -1,5 +1,5 @@
 //! Only a preview minted by this process can authorize a restore. The archive
-//! and its contents stay native; the webview gets counts and a one-use ticket.
+//! and its contents stay in Rust; the interface gets counts and a one-use ticket.
 mod archive;
 mod config;
 mod export;

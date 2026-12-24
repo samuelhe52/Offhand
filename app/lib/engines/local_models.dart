@@ -78,7 +78,7 @@ String _size(num megabytes) => megabytes >= 1024
     ? '${(megabytes / 1024).toStringAsFixed(1)} GB'
     : '${megabytes.round()} MB';
 
-String _bytes(Object? bytes) => _size((bytes! as num) / (1024 * 1024));
+String modelSize(Object? bytes) => _size((bytes! as num) / (1024 * 1024));
 
 Future<void> openModelFolder(Desktop desktop) async {
   try {
@@ -362,7 +362,7 @@ class _Facts extends StatelessWidget {
         Text(_modelText(desktop, model, 'description')),
         Text(
           [
-            _bytes(model['bytes']),
+            modelSize(model['bytes']),
             l('local.memoryUsage', {
               'size': '~${_size(model['memoryMb']! as num)}',
             }),
@@ -391,14 +391,14 @@ class _Facts extends StatelessWidget {
           Text(
             l('local.downloading') +
                 l('local.downloadProgressBytes', {
-                  'downloaded': _bytes(progress['bytes']),
-                  'total': _bytes(progress['total']),
+                  'downloaded': modelSize(progress['bytes']),
+                  'total': modelSize(progress['total']),
                 }),
           ),
         ] else if (partial > 0 && model['installed'] != true)
           Text(
             t('Paused', '已暂停') +
-                l('local.downloadedBytes', {'downloaded': _bytes(partial)}),
+                l('local.downloadedBytes', {'downloaded': modelSize(partial)}),
           ),
       ],
     );

@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/reports/pictures.dart';
@@ -78,19 +79,8 @@ FakeCore _core({bool chinese = false, Json prefs = const {}}) =>
         'accelerators': (_) => ['Apple M4 Max'],
       });
 
-Future<void> _settle(WidgetTester tester) async {
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 500));
-  await tester.pump(const Duration(milliseconds: 500));
-}
-
-Future<void> _tap(WidgetTester tester, String text) async {
-  final found = find.text(text).last;
-  await tester.ensureVisible(found);
-  await _settle(tester);
-  await tester.tap(found);
-  await _settle(tester);
-}
+Future<void> _tapText(WidgetTester tester, String text) =>
+    tap(tester, find.text(text).last);
 
 /// Chooses files for the report. They are read and decoded in real time.
 Future<void> _choose(
@@ -101,7 +91,7 @@ Future<void> _choose(
   answer(tester, 'offhand/files', (_) => paths);
   final upload = find.text(desktop.l('diagnosticsReport.upload'));
   await tester.ensureVisible(upload);
-  await _settle(tester);
+  await settle(tester);
   await tester.tap(upload);
   for (var i = 0; i < 50; i++) {
     await tester.runAsync(
@@ -110,7 +100,7 @@ Future<void> _choose(
     await tester.pump();
     if (find.text(desktop.l('common.checking')).evaluate().isEmpty) break;
   }
-  await _settle(tester);
+  await settle(tester);
 }
 
 /// Goes through what happens to a chosen picture without the page.
@@ -148,15 +138,15 @@ void main() {
         final desktop = await openApp(tester, core, size: size);
         final l = desktop.l;
         await openPage(tester, l('diagnostics.title'));
-        await _tap(tester, l('diagnostics.faq.insertQuestion'));
-        await _tap(tester, '${l('diagnostics.all')} (4)');
-        await _tap(tester, l('diagnosticsReport.issue.other'));
+        await _tapText(tester, l('diagnostics.faq.insertQuestion'));
+        await _tapText(tester, '${l('diagnostics.all')} (4)');
+        await _tapText(tester, l('diagnosticsReport.issue.other'));
         await _choose(tester, desktop, [
           file('Screenshot 2026-12-24 at 17.30.12 of everything.png', icon),
           file('截图.png', icon),
         ]);
         await _choose(tester, desktop, [file('notes.png', utf8.encode('no'))]);
-        await _tap(tester, l('diagnosticsReport.contents'));
+        await _tapText(tester, l('diagnosticsReport.contents'));
         final list = tester
             .state<ScrollableState>(
               find
@@ -168,11 +158,11 @@ void main() {
             )
             .position;
         list.jumpTo(0);
-        await _settle(tester);
+        await settle(tester);
         await shoot(tester, 'diagnostics-$name');
         for (var part = 1; list.extentAfter > 0; part++) {
           list.jumpTo(math.min(list.pixels + 400, list.maxScrollExtent));
-          await _settle(tester);
+          await settle(tester);
           await shoot(tester, 'diagnostics-$name-$part');
         }
         expect(list.pixels, greaterThan(400));
@@ -183,7 +173,7 @@ void main() {
   testApp('each part says how it is and leads to its page', (tester) async {
     final core = _core(prefs: _cloud);
     final desktop = await openApp(tester, core);
-    List<(Status, String)> parts() => [
+    List<(Status, AppPage)> parts() => [
       for (final part in partsOf(
         desktop,
         devices: null,
@@ -193,9 +183,9 @@ void main() {
         (part.status, part.page),
     ];
     expect(parts(), [
-      (Status.ok, 'speech'),
-      (Status.bad, 'speech'),
-      (Status.unknown, 'providers'),
+      (Status.ok, AppPage.speech),
+      (Status.bad, AppPage.speech),
+      (Status.unknown, AppPage.providers),
     ]);
 
     // A check counts for a day.
@@ -206,11 +196,11 @@ void main() {
       },
     };
     await desktop.save(checks(now, ok: true));
-    expect(parts().last, (Status.ok, 'providers'));
+    expect(parts().last, (Status.ok, AppPage.providers));
     await desktop.save(checks(now, ok: false));
-    expect(parts().last, (Status.bad, 'providers'));
+    expect(parts().last, (Status.bad, AppPage.providers));
     await desktop.save(checks(now - 86400001, ok: true));
-    expect(parts().last, (Status.unknown, 'providers'));
+    expect(parts().last, (Status.unknown, AppPage.providers));
 
     // A speech service that also cleans up needs no AI service.
     await desktop.save({
@@ -223,13 +213,13 @@ void main() {
         },
       ],
     });
-    expect(parts().last, (Status.unknown, 'speech'));
+    expect(parts().last, (Status.unknown, AppPage.speech));
     await desktop.save({'aiEnabled': false});
-    expect(parts().last, (Status.off, 'cleanup'));
+    expect(parts().last, (Status.off, AppPage.cleanup));
 
     await openPage(tester, desktop.l('diagnostics.title'));
-    await _tap(tester, desktop.l('diagnostics.aiDisabled'));
-    expect(desktop.page.value, 'cleanup');
+    await _tapText(tester, desktop.l('diagnostics.aiDisabled'));
+    expect(desktop.page.value, AppPage.cleanup);
   });
 
   testApp('opening the page again reads everything again', (tester) async {
@@ -243,12 +233,12 @@ void main() {
     expect(find.text('CPU, Apple M4 Max'), findsOneWidget);
     expect(find.textContaining('1480 MB'), findsOneWidget);
 
-    desktop.page.value = 'backup';
-    await _settle(tester);
+    desktop.page.value = AppPage.backup;
+    await settle(tester);
     core.failures['accelerators'] = 'no driver';
     core.failures['diagnostic_log'] = 'disk';
-    desktop.page.value = 'diagnostics';
-    await _settle(tester);
+    desktop.page.value = AppPage.diagnostics;
+    await settle(tester);
     expect(count('diagnostic_log'), 2);
     expect(count('diagnostic_preview'), 2);
     expect(find.text(desktop.l('diagnostics.noCompute')), findsOneWidget);
@@ -261,11 +251,11 @@ void main() {
     await openPage(tester, l('diagnostics.title'));
     expect(find.textContaining('Backup failed'), findsOneWidget);
     expect(find.textContaining('stopped early'), findsNothing);
-    await _tap(tester, '${l('diagnostics.warnings')} (2)');
+    await _tapText(tester, '${l('diagnostics.warnings')} (2)');
     expect(find.textContaining('Backup failed'), findsOneWidget);
     expect(find.textContaining('stopped early'), findsOneWidget);
     expect(find.textContaining('Recording started'), findsNothing);
-    await _tap(tester, '${l('diagnostics.all')} (4)');
+    await _tapText(tester, '${l('diagnostics.all')} (4)');
     expect(find.textContaining('Recording started'), findsOneWidget);
   });
 
@@ -277,12 +267,12 @@ void main() {
     final desktop = await openApp(tester, core);
     final l = desktop.l;
     await openPage(tester, l('diagnostics.title'));
-    await _tap(tester, l('diagnosticsReport.today'));
-    await _tap(tester, l('diagnosticsReport.older'));
+    await _tapText(tester, l('diagnosticsReport.today'));
+    await _tapText(tester, l('diagnosticsReport.older'));
     waiting['older']!.complete(_summary(9000));
-    await _settle(tester);
+    await settle(tester);
     waiting['today']!.complete(_summary(7));
-    await _settle(tester);
+    await settle(tester);
     expect(find.textContaining('9000'), findsOneWidget);
   });
 
@@ -297,7 +287,7 @@ void main() {
     await tester.ensureVisible(save());
     expect(ready(), isFalse);
 
-    await _tap(tester, l('diagnosticsReport.issue.other'));
+    await _tapText(tester, l('diagnosticsReport.issue.other'));
     expect(ready(), isFalse, reason: 'needs a description');
     await tester.enterText(find.byType(TextField).last, '  没有文字\n出现  ');
     await _choose(tester, desktop, [file('a.png', icon)]);
@@ -307,12 +297,12 @@ void main() {
     // A picture that was not added has to be noticed first.
     await _choose(tester, desktop, [file('b.png', utf8.encode('text'))]);
     expect(ready(), isFalse);
-    await _tap(tester, l('common.close'));
+    await _tapText(tester, l('common.close'));
     expect(ready(), isTrue);
 
     // Closing the dialog changes nothing.
     answer(tester, 'offhand/files', (_) => null);
-    await _tap(tester, l('diagnosticsReport.download'));
+    await _tapText(tester, l('diagnosticsReport.download'));
     expect(core.reports, isEmpty);
     expect(ready(), isTrue);
 
@@ -323,12 +313,12 @@ void main() {
       return chosen.future;
     });
     await tester.ensureVisible(save());
-    await _settle(tester);
+    await settle(tester);
     await tester.tap(save());
     await tester.tap(save());
-    await _settle(tester);
+    await settle(tester);
     chosen.complete('/tmp/report.zip');
-    await _settle(tester);
+    await settle(tester);
     expect(dialogs, 1);
 
     final report = core.reports['/tmp/report.zip']!;
@@ -352,9 +342,9 @@ void main() {
     final desktop = await openApp(tester, core);
     final l = desktop.l;
     await openPage(tester, l('diagnostics.title'));
-    await _tap(tester, l('diagnosticsReport.issue.crash'));
+    await _tapText(tester, l('diagnosticsReport.issue.crash'));
     answer(tester, 'offhand/files', (_) => '/tmp/report');
-    await _tap(tester, l('diagnosticsReport.download'));
+    await _tapText(tester, l('diagnosticsReport.download'));
     expect(find.text('Choose a file ending in .zip.'), findsOneWidget);
     expect(find.text(l('diagnosticsReport.saved')), findsNothing);
     final chip = tester.widget<Chip>(
@@ -424,5 +414,5 @@ void main() {
 class _FailingCore extends FakeCore {
   @override
   Future<void> saveReport(Uint8List report, String path) async =>
-      throw const CoreError('ZIP extension required');
+      throw const CoreError('zip_required');
 }

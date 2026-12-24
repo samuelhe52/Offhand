@@ -227,7 +227,7 @@ class _Time extends StatelessWidget {
         spacing: 4,
         children: [
           Text(
-            DateFormat.jm(desktop.chinese ? 'zh_CN' : 'en').format(entry.time),
+            DateFormat.jm(desktop.locale).format(entry.time),
             style: context.listCaptionStyle,
           ),
           if (entry.edited)
@@ -365,8 +365,6 @@ class _Details extends StatelessWidget {
     }
     await dictation.run(desktop, 'remove', () async {
       await desktop.core.call('remove_record', {'id': entry.id});
-      // Of all changes, the core does not announce this one.
-      await desktop.refreshHistory().catchError(desktop.error);
     });
   }
 

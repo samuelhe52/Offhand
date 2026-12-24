@@ -77,8 +77,6 @@ const _blurbs = {
   'qwen3-asr-flash': 'qwen',
 };
 
-final _turns = Expando<Future<void>>();
-
 extension Services on Desktop {
   List<Json> services(ServiceKind kind) => prefs.list(kind.list);
 
@@ -88,18 +86,6 @@ extension Services on Desktop {
 
   /// How the last test of each service went, by its id.
   Json get checks => prefs.json['serviceChecks'] as Json? ?? const {};
-
-  /// Saves what [patch] answers after every change asked for before it, so
-  /// that two of them never undo each other. Both kinds share [checks].
-  Future<bool> change(Json Function() patch) {
-    final before = _turns[this];
-    Future<bool> run() async {
-      await before;
-      return save(patch());
-    }
-
-    return _turns[this] = run();
-  }
 
   String providerName(ServiceKind kind, String id) => switch (kind) {
     ServiceKind.asr => l('asrProvider.${_providerKeys[id] ?? id}'),
@@ -180,6 +166,10 @@ extension Services on Desktop {
     );
   }
 
+  /// Both lines in one, for a menu.
+  String nameOf(ServiceKind kind, Json service) =>
+      '${titleOf(kind, service)} · ${subtitleOf(kind, service)}';
+
   String subtitleOf(ServiceKind kind, Json service) {
     final row = Prefs(service);
     final String label;
@@ -221,7 +211,7 @@ extension Services on Desktop {
   }
 
   String dateAndTime(int ms) =>
-      DateFormat.yMd(chinese ? 'zh_CN' : 'en')
+      DateFormat.yMd(locale)
           .add_jms()
           .format(DateTime.fromMillisecondsSinceEpoch(ms));
 

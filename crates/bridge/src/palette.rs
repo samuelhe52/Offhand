@@ -1,5 +1,5 @@
-//! `ui/wave/colors.ts` in Rust, so the Flutter preview and the native pill
-//! cannot disagree about a color.
+//! The colors of the wave, in one place, so that the preview in the settings
+//! and the native pill cannot disagree.
 
 use serde::{Deserialize, Serialize};
 
@@ -195,7 +195,7 @@ mod tests {
 
     // Expected values come from the TypeScript that drew these waves before.
     #[test]
-    fn keeps_the_colors_of_the_svelte_app() {
+    fn keeps_the_colors_it_always_had() {
         let expected: Vec<Vec<String>> =
             serde_json::from_str(include_str!("../assets/palette.json")).unwrap();
         let custom = |mode: &str, from: &str, to: &str| Custom {

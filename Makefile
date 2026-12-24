@@ -3,7 +3,7 @@
 help:
 	@echo 'make setup    Download the locked Flutter packages'
 	@echo 'make dev      Run the app with hot reload, on a copy of your profile'
-	@echo 'make check    Check the Flutter code'
+	@echo 'make check    Check the formatting and the Flutter code'
 	@echo 'make test     Run the packaging, Rust and Flutter tests'
 	@echo 'make bench    Compare cleanup prompts, e.g. ARGS="--styles clean --dry-run"'
 	@echo 'make samples  Rewrite the data that the Flutter tests take from Rust'
@@ -19,6 +19,8 @@ dev: core-dev
 	cd app && flutter run -d macos
 
 check:
+	cargo fmt --all --check
+	cd app && dart format --output none --set-exit-if-changed lib test
 	cd app && flutter analyze
 
 test:

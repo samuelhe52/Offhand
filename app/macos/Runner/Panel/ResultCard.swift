@@ -13,11 +13,11 @@ struct ResultCard: View {
 
     var body: some View {
         Group {
-            if state.isFailure { failure } else { result }
+            if state.kind == .failure { failure } else { result }
         }
         .font(.system(size: 12))
         .padding(16)
-        .frame(maxWidth: state.isFailure ? 398 : .infinity, alignment: .leading)
+        .frame(maxWidth: state.kind == .failure ? 398 : .infinity, alignment: .leading)
         .background(Color.panel, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline) }
         .shadow(color: .black.opacity(0.2), radius: 3, y: 2)

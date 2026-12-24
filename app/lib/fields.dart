@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'desktop.dart';
@@ -11,8 +10,6 @@ class SavedField extends StatefulWidget {
     super.key,
     required this.value,
     required this.onSave,
-    this.hint,
-    this.secret = false,
     this.enabled = true,
     this.lines = 1,
     this.dense = false,
@@ -22,10 +19,6 @@ class SavedField extends StatefulWidget {
 
   /// Answers false to refuse the text.
   final Future<bool> Function(String text) onSave;
-  final String? hint;
-
-  /// Hides the text, with a button that shows it.
-  final bool secret;
   final bool enabled;
 
   /// More than one makes a box that grows to this many lines. Return then
@@ -42,7 +35,6 @@ class SavedField extends StatefulWidget {
 class _SavedFieldState extends State<SavedField> {
   late final _text = TextEditingController(text: widget.value);
   final _focus = FocusNode();
-  bool _shown = false;
 
   @override
   void initState() {
@@ -82,31 +74,17 @@ class _SavedFieldState extends State<SavedField> {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = Desktop.of(context);
     return TextField(
       controller: _text,
       focusNode: _focus,
       enabled: widget.enabled,
-      obscureText: widget.secret && !_shown,
       autocorrect: false,
-      enableSuggestions: !widget.secret,
       minLines: widget.lines > 1 ? 3 : null,
       maxLines: widget.lines,
       onSubmitted: widget.lines > 1 ? null : (_) => _focus.unfocus(),
       decoration: InputDecoration(
-        hintText: widget.hint,
         contentPadding: widget.dense
             ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
-            : null,
-        suffixIcon: widget.secret
-            ? IconButton(
-                tooltip: _shown
-                    ? desktop.t('Hide', '隐藏')
-                    : desktop.t('Show', '显示'),
-                isSelected: _shown,
-                onPressed: () => setState(() => _shown = !_shown),
-                icon: const GlyphIcon(Glyphs.eye),
-              )
             : null,
       ),
     );
@@ -143,4 +121,15 @@ Future<bool> confirm(
     ),
   );
   return agreed ?? false;
+}
+
+/// Asks before closing something that holds unsaved text.
+Future<bool> confirmDiscard(BuildContext context) {
+  final t = Desktop.of(context).t;
+  return confirm(
+    context,
+    title: t('Discard your changes?', '放弃更改？'),
+    message: t('What you wrote here is not saved yet.', '你在这里写的内容还没有保存。'),
+    action: t('Discard', '放弃'),
+  );
 }

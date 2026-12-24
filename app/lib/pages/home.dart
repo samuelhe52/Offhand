@@ -7,6 +7,7 @@ import '../core.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
 import '../permission_rows.dart';
+import '../records/dictation.dart';
 import '../rows.dart';
 import '../shortcuts.dart';
 
@@ -22,14 +23,14 @@ class HomePage extends StatelessWidget {
     final seconds = (totals['seconds'] as num?)?.toDouble() ?? 0;
     final recent = [
       for (final row in desktop.recent)
-        if (_text(row).trim().isNotEmpty) row,
+        if (Entry(row).words.trim().isNotEmpty) row,
     ];
     final warnings = [
-      if (health.previousApp)
+      if (health.previousApp case final name when name.isNotEmpty)
         t(
-          'Offhand is still open and answers the same shortcut, so your text '
+          '$name is still open and answers the same shortcut, so your text '
               'could appear twice. Quit it while you use this app.',
-          'Offhand 仍在运行，也会响应同一个快捷键，文字可能出现两次。使用本应用时请先退出它。',
+          '$name 仍在运行，也会响应同一个快捷键，文字可能出现两次。使用本应用时请先退出它。',
         ),
       if (!blocked && !health.keys && health.keyError.isNotEmpty)
         health.mac
@@ -70,11 +71,6 @@ class HomePage extends StatelessWidget {
       ],
     );
   }
-}
-
-String _text(Json row) {
-  final cleaned = row['llmText'] as String? ?? '';
-  return cleaned.isNotEmpty ? cleaned : row['asrText'] as String? ?? '';
 }
 
 /// How to start, with the person's own shortcut in the sentence.
@@ -275,7 +271,7 @@ class _RecentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final text = _text(row);
+    final text = Entry(row).words;
     final time = DateTime.fromMillisecondsSinceEpoch(
       (row['timestamp']! as num).toInt(),
     );
@@ -283,7 +279,7 @@ class _RecentRow extends StatelessWidget {
     return DecorationListItem(
       title: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        DateFormat.MMMd(desktop.chinese ? 'zh_CN' : 'en').add_jm().format(time),
+        DateFormat.MMMd(desktop.locale).add_jm().format(time),
         style: AppTextStyle.footnote
             .of(context)
             .copyWith(color: colors.onSurfaceVariant),

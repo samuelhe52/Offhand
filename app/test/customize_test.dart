@@ -92,18 +92,6 @@ Json _full({required bool chinese}) => {
   'customThemeActive': {'team': true},
 };
 
-Future<void> _tap(WidgetTester tester, Finder finder) async {
-  if (finder.hitTestable().evaluate().isEmpty) {
-    await tester.ensureVisible(finder);
-    await tester.pump();
-  }
-  await tester.tap(finder);
-  await tester.pump();
-  await tester.pump(_second);
-  // A menu answers once it has closed.
-  await tester.pump(_second);
-}
-
 /// The button with this label for screen readers.
 Finder _button(String tooltip) => find.byWidgetPredicate(
   (widget) => widget is IconButton && widget.tooltip == tooltip,
@@ -192,7 +180,7 @@ void main() {
           await tester.pump();
           await tester.pump(_second);
           await shoot(tester, '$name-editor-$index');
-          await _tap(tester, _button(desktop.l('common.close')));
+          await tap(tester, _button(desktop.l('common.close')));
           expect(find.byType(EditorCard), findsNothing);
         }
       });
@@ -217,11 +205,11 @@ void main() {
       await openPage(tester, 'AI cleanup');
       final chinese = clean().prompt;
       await _show(tester, _button('Edit Clean'));
-      await _tap(tester, _button('Edit Clean'));
+      await tap(tester, _button('Edit Clean'));
       await tester.enterText(_fields.last, 'My own prompt');
       await tester.pump();
       await shoot(tester, 'editor-builtin');
-      await _tap(tester, find.text('Save'));
+      await tap(tester, find.text('Save'));
       expect(find.text('Edit “Clean”'), findsNothing);
       expect(core.argsOf('configure').single['patch'], {
         'promptPresets': [
@@ -237,15 +225,15 @@ void main() {
       });
       expect(find.text('Modified'), findsOneWidget);
 
-      await _tap(tester, find.text('English'));
+      await tap(tester, find.text('English'));
       expect(find.text('Modified'), findsNothing);
       expect(clean().prompt, isNot(anyOf('My own prompt', chinese)));
 
       // Our own prompt is not saved, so that it follows our updates.
-      await _tap(tester, find.text('Chinese'));
-      await _tap(tester, _button('Edit Clean'));
-      await _tap(tester, find.text('Restore default'));
-      await _tap(tester, find.text('Save'));
+      await tap(tester, find.text('Chinese'));
+      await tap(tester, _button('Edit Clean'));
+      await tap(tester, find.text('Restore default'));
+      await tap(tester, find.text('Save'));
       expect(core.prefs['promptPresets'], isEmpty);
       expect(clean().prompt, chinese);
     });
@@ -256,8 +244,8 @@ void main() {
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('Edit Clean'));
       expect(find.text('Built-in update available'), findsOneWidget);
-      await _tap(tester, _button('Edit Clean'));
-      await _tap(tester, find.text('Save'));
+      await tap(tester, _button('Edit Clean'));
+      await tap(tester, find.text('Save'));
       expect(find.text('Built-in update available'), findsNothing);
       expect(find.text('Modified'), findsOneWidget);
       expect(desktop.styles[1].prompt, 'Mine');
@@ -270,7 +258,7 @@ void main() {
       await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('New style'));
-      await _tap(tester, _button('New style'));
+      await tap(tester, _button('New style'));
       await tester.enterText(_fields.first, 'Notes');
       await tester.enterText(_fields.last, 'A long prompt');
       await tester.pump();
@@ -284,18 +272,18 @@ void main() {
         await close();
         await tester.pump(_second);
         expect(question, findsOneWidget);
-        await _tap(tester, find.text('Cancel').last);
+        await tap(tester, find.text('Cancel').last);
         expect(question, findsNothing);
         expect(find.text('A long prompt'), findsOneWidget);
       }
 
       // The core refuses, and the text is still there to save again.
       core.failures['configure'] = 'The disk is full';
-      await _tap(tester, find.text('Save'));
+      await tap(tester, find.text('Save'));
       await shoot(tester, 'editor-refused');
       expect(find.text('The disk is full'), findsOneWidget);
       expect(find.text('A long prompt'), findsOneWidget);
-      await _tap(tester, find.text('Save'));
+      await tap(tester, find.text('Save'));
       expect(find.text('New style'), findsNothing);
       final saved = (core.prefs['promptPresets']! as List).single as Json;
       expect(saved..remove('id'), {
@@ -313,10 +301,10 @@ void main() {
       final [light, clean, ...] = desktop.styles;
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('New style'));
-      await _tap(tester, _button('New style'));
+      await tap(tester, _button('New style'));
       Future<void> copy(String name) async {
-        await _tap(tester, find.text('Copy from (optional)'));
-        await _tap(tester, find.text(name).last);
+        await tap(tester, find.text('Copy from (optional)'));
+        await tap(tester, find.text(name).last);
       }
 
       String prompt() =>
@@ -328,7 +316,7 @@ void main() {
       await tester.enterText(_fields.last, 'Edited');
       await copy('Light (built in)');
       expect(find.text('Replace what you wrote?'), findsOneWidget);
-      await _tap(tester, find.text('Cancel').last);
+      await tap(tester, find.text('Cancel').last);
       expect(prompt(), 'Edited');
     });
 
@@ -339,16 +327,16 @@ void main() {
       await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('Edit Clean'));
-      await _tap(tester, _button('Edit Clean'));
-      await _tap(tester, find.text('Not set').last);
+      await tap(tester, _button('Edit Clean'));
+      await tap(tester, find.text('Not set').last);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump(_second);
       expect(find.text('Edit “Clean”'), findsOneWidget);
-      await _tap(tester, find.text('Not set').last);
+      await tap(tester, find.text('Not set').last);
       await tester.sendKeyEvent(LogicalKeyboardKey.f13);
       await tester.pump(_second);
       expect(core.argsOf('configure'), isEmpty);
-      await _tap(tester, find.text('Save'));
+      await tap(tester, find.text('Save'));
       expect(core.prefs['presetShortcuts'], {
         'mail': 'ControlLeft+AltLeft+ShiftLeft+Digit1',
         'clean': 'F13',
@@ -361,10 +349,10 @@ void main() {
       final mail = desktop.styles.firstWhere((style) => style.id == 'mail');
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('Edit ${mail.name}'));
-      await _tap(tester, _button('Edit ${mail.name}'));
-      await _tap(tester, find.text('Delete'));
+      await tap(tester, _button('Edit ${mail.name}'));
+      await tap(tester, find.text('Delete'));
       expect(core.argsOf('configure'), isEmpty);
-      await _tap(tester, find.text('Delete').last);
+      await tap(tester, find.text('Delete').last);
       expect(core.prefs['activePresetId'], 'clean');
       expect(core.prefs['presetShortcuts'], {'light': 'F13'});
       expect(desktop.styles.map((style) => style.id), isNot(contains('mail')));
@@ -414,12 +402,12 @@ void main() {
       final desktop = await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('New rule'));
-      await _tap(tester, _button('New rule'));
+      await tap(tester, _button('New rule'));
       await tester.enterText(_fields.first, 'Reader');
 
       Future<void> detect(Json app) async {
         core.replies['active_app'] = (_) => app;
-        await _tap(tester, find.text('Detect active app'));
+        await tap(tester, find.text('Detect active app'));
         for (var second = 0; second < 5; second++) {
           await tester.pump(_second);
         }
@@ -434,7 +422,7 @@ void main() {
       });
       expect(find.text('Found: com.example.reader (A book)'), findsOneWidget);
       await shoot(tester, 'editor-rule');
-      await _tap(tester, find.text('Add'));
+      await tap(tester, find.text('Add'));
       expect(desktop.appRules.first, {
         'id': startsWith('custom_'),
         'appId': startsWith('custom_'),
@@ -449,9 +437,9 @@ void main() {
 
       // Closing the editor stops the countdown.
       core.calls.clear();
-      await _tap(tester, _button('New rule'));
-      await _tap(tester, find.text('Detect active app'));
-      await _tap(tester, _button('Close'));
+      await tap(tester, _button('New rule'));
+      await tap(tester, find.text('Detect active app'));
+      await tap(tester, _button('Close'));
       await tester.pump(const Duration(seconds: 10));
       expect(core.argsOf('active_app'), isEmpty);
     });
@@ -461,16 +449,16 @@ void main() {
       final desktop = await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, find.text('Teams'));
-      await _tap(tester, find.text('Teams'));
-      await _tap(tester, find.text('Clean').last);
-      await _tap(tester, find.text('The style I normally use').last);
-      await _tap(tester, find.text('Save rule'));
+      await tap(tester, find.text('Teams'));
+      await tap(tester, find.text('Clean').last);
+      await tap(tester, find.text('The style I normally use').last);
+      await tap(tester, find.text('Save rule'));
       expect(desktop.appRules.first['id'], 'teams');
       expect(desktop.appRules.first, isNot(contains('presetId')));
-      await _tap(tester, find.text('Teams'));
+      await tap(tester, find.text('Teams'));
       expect(find.text('The style I normally use'), findsOneWidget);
-      await _tap(tester, find.text('Restore default'));
-      await _tap(tester, find.text('Save rule'));
+      await tap(tester, find.text('Restore default'));
+      await tap(tester, find.text('Save rule'));
       expect(desktop.appRules.first['presetId'], 'clean');
     });
   });
@@ -498,7 +486,7 @@ void main() {
         const Offset(0, -400),
       );
       await tester.pump(_second);
-      await _tap(tester, _button('Reorder').hitTestable().last);
+      await tap(tester, _button('Reorder').hitTestable().last);
       await shoot(tester, 'sorting');
 
       Future<void> drag() async {
@@ -557,7 +545,7 @@ void main() {
       await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, find.text('three'));
-      await _tap(tester, _button('Reorder').hitTestable().last);
+      await tap(tester, _button('Reorder').hitTestable().last);
       final handle = find.descendant(
         of: find.ancestor(
           of: find.text('one'),
@@ -587,7 +575,7 @@ void main() {
       await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('Add'));
-      await _tap(tester, _button('Add'));
+      await tap(tester, _button('Add'));
       await tester.enterText(_fields.first, ' offhand ');
       await tester.pump(_second);
       expect(
@@ -605,14 +593,14 @@ void main() {
       await openApp(tester, core);
       await openPage(tester, 'AI cleanup');
       await _show(tester, _button('Bulk'));
-      await _tap(tester, _button('Bulk'));
+      await tap(tester, _button('Bulk'));
       await shoot(tester, 'editor-bulk');
       await tester.enterText(
         _fields,
         'offhand => Offhand, the app\r\num\nnew，old\nnew\tnewer\n\n, nothing',
       );
       await tester.pump();
-      await _tap(tester, find.text('Import'));
+      await tap(tester, find.text('Import'));
       expect(find.text('1 rules added, 1 updated'), findsOneWidget);
       expect(
         [
@@ -665,7 +653,7 @@ void main() {
       final core = FakeCore();
       final desktop = await openApp(tester, core);
       await openPage(tester, 'Hotwords');
-      await _tap(tester, _button('New category'));
+      await tap(tester, _button('New category'));
       await tester.enterText(_fields.last, 'Work');
       await tester.pump();
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -706,9 +694,9 @@ void main() {
       final before = desktop.builtInGroups.single;
       expect(before.modified, isFalse);
       await openPage(tester, 'Hotwords');
-      await _tap(tester, find.text('AI terms'));
+      await tap(tester, find.text('AI terms'));
       await tester.enterText(_fields.last, 'Offhand');
-      await _tap(tester, find.text('Add'));
+      await tap(tester, find.text('Add'));
       final [gone, ...rest] = before.words;
       await tester.tap(
         find
@@ -727,9 +715,9 @@ void main() {
       });
       expect(desktop.activeWords, {...rest, 'Offhand'});
 
-      await _tap(tester, find.text('Restore default'));
+      await tap(tester, find.text('Restore default'));
       expect(desktop.builtInGroups.single.modified, isTrue);
-      await _tap(tester, find.text('Confirm reset'));
+      await tap(tester, find.text('Confirm reset'));
       expect(desktop.builtInGroups.single.words, before.words);
       expect(desktop.builtInGroups.single.active, isTrue);
     });
@@ -748,31 +736,31 @@ void main() {
       );
       await openPage(tester, 'Hotwords');
       await _show(tester, _button('Import hotwords'));
-      await _tap(tester, _button('Import hotwords'));
+      await tap(tester, _button('Import hotwords'));
       expect(core.argsOf('read_words').single, {
         'path': '/Users/someone/Desktop/Tools.TXT',
       });
       expect(find.text('Tools'), findsOneWidget);
       await shoot(tester, 'editor-import');
-      await _tap(tester, find.widgetWithText(FilledButton, 'Import hotwords'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Import hotwords'));
       expect(desktop.ownGroups.first.name, 'Tools');
       expect(desktop.ownGroups.first.words, ['Flutter', 'Dart', 'Colleague 1']);
       expect(desktop.ownGroups.first.active, isFalse);
 
-      await _tap(tester, _button('Import hotwords'));
+      await tap(tester, _button('Import hotwords'));
       expect(
         find.text('A category with this name already exists.'),
         findsOneWidget,
       );
-      await _tap(tester, find.text('Category'));
+      await tap(tester, find.text('Category'));
       await shoot(tester, 'menu');
-      await _tap(tester, find.textContaining('former colleagues (260)').last);
-      await _tap(tester, find.widgetWithText(FilledButton, 'Import hotwords'));
+      await tap(tester, find.textContaining('former colleagues (260)').last);
+      await tap(tester, find.widgetWithText(FilledButton, 'Import hotwords'));
       expect(desktop.ownGroups[1].words, hasLength(262));
       expect(desktop.ownGroups[1].active, isTrue);
 
-      await _tap(tester, _button('Export hotwords'));
-      await _tap(tester, find.widgetWithText(FilledButton, 'Export hotwords'));
+      await tap(tester, _button('Export hotwords'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Export hotwords'));
       expect(core.argsOf('write_words').single, {
         'path': '/Users/someone/Desktop/words.txt',
         'text': '${desktop.ownGroups[1].words.join('\n')}\n',
@@ -810,7 +798,7 @@ void main() {
         find.textContaining('receives your hotwords with every recording'),
         findsOneWidget,
       );
-      await _tap(tester, find.text('Compare how services treat hotwords'));
+      await tap(tester, find.text('Compare how services treat hotwords'));
       await shoot(tester, 'table');
     });
   });

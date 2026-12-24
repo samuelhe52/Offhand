@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../core.dart';
+import '../customize/words.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
 import '../rows.dart';
@@ -14,7 +15,6 @@ import 'sheet.dart';
 import 'transfer.dart';
 
 /// Only this many of the person's own hotwords are used.
-const _hotwordLimit = 1000;
 
 const _kinds = [
   'appSettings', 'hotwordGroups', 'textReplacements', 'promptPresets', //
@@ -258,7 +258,7 @@ class _ReviewSheetState extends State<ReviewSheet> {
       title: backup['remote'] == true ? 'WebDAV' : '${backup['file']}',
       subtitle: date == null
           ? null
-          : DateFormat.yMMMd(desktop.t('en', 'zh_CN')).add_jm().format(date),
+          : DateFormat.yMMMd(desktop.locale).add_jm().format(date),
     );
   }
 
@@ -374,11 +374,11 @@ class _ReviewSheetState extends State<ReviewSheet> {
         if (backup['kind'] == 'archive')
           WarningRow(l('configTransfer.rollbackHint')),
       ],
-      if (hotwords > _hotwordLimit)
+      if (hotwords > wordLimit)
         WarningRow(
           l('configTransfer.hotwordLimitWarning', {
             'current': hotwords,
-            'limit': _hotwordLimit,
+            'limit': wordLimit,
           }),
         ),
       if (shortcuts.isNotEmpty)

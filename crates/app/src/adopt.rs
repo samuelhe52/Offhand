@@ -51,12 +51,12 @@ fn read(db: &Connection, name: &str) -> Result<Value, String> {
         .unwrap_or_default())
 }
 
-/// The bundle identifier of the app that the profile in `dir` starts from.
-pub fn previous(dir: &Path) -> &'static str {
+/// The identifier and name of the app that the profile in `dir` starts from.
+pub fn previous(dir: &Path) -> (&'static str, &'static str) {
     if dir.ends_with(DEV) {
-        OFFHAND
+        (OFFHAND, "Offhand")
     } else {
-        SAYIT_LOCAL
+        (SAYIT_LOCAL, "SayIt Local")
     }
 }
 
@@ -107,7 +107,7 @@ fn rename_locations(profile: &Path, old: &Path) -> Result<(), String> {
 }
 
 pub fn previous_profile(dir: &Path) -> Result<bool, String> {
-    let old = dir.with_file_name(previous(dir));
+    let old = dir.with_file_name(previous(dir).0);
     let source = old.join(PROFILE);
     let target = dir.join(PROFILE);
     if target.exists() || !source.is_file() {

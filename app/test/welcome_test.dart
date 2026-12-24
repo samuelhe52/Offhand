@@ -7,12 +7,6 @@ import 'fake_core.dart';
 
 const _new = {'onboardingComplete': false};
 
-Future<void> _press(WidgetTester tester, String button) async {
-  await tester.tap(find.text(button));
-  await tester.pump();
-  await tester.pump(const Duration(seconds: 1));
-}
-
 void main() {
   for (final chinese in [false, true]) {
     for (final (theme, size) in [
@@ -33,7 +27,7 @@ void main() {
         );
         for (var step = 0; step < 6; step++) {
           await shoot(tester, 'welcome-$theme-${chinese ? 'zh' : 'en'}-$step');
-          if (step < 5) await _press(tester, chinese ? '下一步' : 'Next');
+          if (step < 5) await tap(tester, find.text(chinese ? '下一步' : 'Next'));
         }
         expect(
           find.text(chinese ? '开始使用 Offhand' : 'Start using Offhand'),
@@ -47,7 +41,7 @@ void main() {
     final core = FakeCore(prefs: _new);
     await openApp(tester, core);
     expect(find.text('Settings'), findsNothing);
-    await _press(tester, 'Skip');
+    await tap(tester, find.text('Skip'));
     expect(core.prefs['onboardingComplete'], isTrue);
     expect(find.text('Settings'), findsOneWidget);
   });
@@ -57,7 +51,7 @@ void main() {
       final core = FakeCore(prefs: _new);
       await openApp(tester, core);
       for (var i = 0; i < 3; i++) {
-        await _press(tester, 'Next');
+        await tap(tester, find.text('Next'));
       }
       expect(core.argsOf('shortcut_edit').last, {'paused': true});
       return core;
@@ -69,7 +63,7 @@ void main() {
       await tester.pump();
       expect(find.text('That key works. You can go on.'), findsOneWidget);
       expect(core.argsOf('configure'), isEmpty);
-      await _press(tester, 'Next');
+      await tap(tester, find.text('Next'));
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
     });
 
