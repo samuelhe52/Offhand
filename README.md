@@ -110,7 +110,7 @@ make bench ARGS="--help"
 make bench ARGS="--services deepseek,openrouter --styles clean --prompt new.txt --dry-run"
 ```
 
-The second line compares Clean with an edited prompt in `new.txt` on two services. It only counts the requests until you remove `--dry-run`.
+The second line compares Clean with an edited prompt in `new.txt` on two services. It only counts the requests until you remove `--dry-run`. Real runs use your credit with each service: 900 requests cost about $0.03 through OpenRouter.
 
 - Look at **Texts failed** first. One text that fails in every repeat is one problem, not five.
 - Improve a prompt with the tuning texts only. About half of the dictations and some cases are held out, and only their totals are shown. They tell you whether an improvement also works on texts you did not look at.

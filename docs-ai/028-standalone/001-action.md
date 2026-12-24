@@ -8,7 +8,7 @@
 | 2026-12-24 | Model loading at recording start, Windows behavior matched to v0.2.7 | [PR 2](https://github.com/samuelhe52/Offhand/pull/2), [017.002](../017-model-lifetime/002-load-at-recording.md), [027.002](../027-cursor-paste/002-windows-editors.md) |
 | 2026-12-24 | Offhand name, icon, styles, interface text and README | [PR 3](https://github.com/samuelhe52/Offhand/pull/3) |
 | 2026-12-24 | GitHub repository renamed; the original's tags v0.0.3–v0.2.7 removed from it | |
-| 2026-12-24 | Repeatable test of the cleanup prompts; the results below corrected | [002](002-cleanup-benchmark.md) |
+| 2026-12-24 | Repeatable test of the cleanup prompts; the results below corrected; Organized rewritten to make lists reliably | [002](002-cleanup-benchmark.md) |
 
 ## Cleanup prompts
 
@@ -52,6 +52,6 @@ Anyone who used the "Chinese to English" preset now gets Clean, which never tran
 
 ## Open issues
 
-- Organized often writes several points as prose instead of a list, on every service tested ([002](002-cleanup-benchmark.md)).
+- The rewritten Organized prompts were not run on Qwen, and only partly on DeepSeek ([002](002-cleanup-benchmark.md)).
 - The app compiles, passes its tests and packages an installer on Windows in CI. Nobody has used it on a real PC, including the first launch after the rename.
 - If the first launch cannot copy the profile, for example with a full disk, the app quits without a message. Nothing is lost, and the next launch tries again.

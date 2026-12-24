@@ -17,9 +17,9 @@ The four styles were chosen with throwaway Python scripts that held a copy of th
 
 The test leaves out what the app may add to a prompt: the word list, added instructions, rules for single apps and the text around the cursor.
 
-## Results
+## First run
 
-One run on 2026-12-24, with 30 dictations (18 for tuning, 12 held out) and 38 invented cases (29 and 9). DeepSeek (`deepseek-flash`) and OpenRouter (`deepseek/deepseek-v4.1-flash`) got every text twice, Qwen (`qwen3.7-flash`) once. All 2,905 requests were answered. Each cell shows failed texts, then failed runs where they differ. "Own" is the maintainer's selected style, an edited older preset, scored like Clean.
+These results are for the prompts before the change below. One run on 2026-12-24, with 30 dictations (18 for tuning, 12 held out) and 38 invented cases (29 and 9). DeepSeek (`deepseek-flash`) and OpenRouter (`deepseek/deepseek-v4.1-flash`) got every text twice, Qwen (`qwen3.7-flash`) once. All 2,905 requests were answered. Each cell shows failed texts, then failed runs where they differ. "Own" is the maintainer's selected style, an edited older preset, scored like Clean.
 
 | Prompt | DeepSeek, tuning | Held out | OpenRouter, tuning | Held out | Qwen, tuning | Held out |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -44,8 +44,23 @@ The case `mix-1`, which passed everywhere, was replaced by `mix-6` after the run
 
 Three limits. The rule for shortened dictations was tightened after the run, from under half to under two thirds of the length. Tuning results were scored again, but held-out outputs are not kept, so those totals use the old rule. No record remains of which 40 dictations the earlier scripts used, so a few held-out ones may have been seen while tuning. And 30 dictations without a failure do not rule out a prompt that fails on a few in a hundred.
 
+## Organized rewritten
+
+The old wording asked for a list of "three or more separate points" and left the model to notice them. The new one tells it to count the points first, says that short texts count too, and shows one English and one mixed Chinese example. Fifteen invented cases were added: ten lists, and five texts that must stay prose. Six of them are held out.
+
+Failed runs on the tuning texts, old wording against new:
+
+| Prompt | DeepSeek, old | New | OpenRouter, old | New |
+| --- | ---: | ---: | ---: | ---: |
+| Organized, English | 10 of 108 | 0 of 82, incomplete | 37 of 275 | 0 of 275 |
+| Organized, Chinese | 5 of 108 | 0 of 108 | 15 of 108 | 0 of 108 |
+
+- **Translation came back in the first draft.** The longer English prompt translated mixed sentences in 3 of 108 runs on DeepSeek. Naming the language in the opening line, "in the language or mix of languages it was spoken in", stopped it. Moving the "never translate" rule to the top of its section did not.
+- **Final check.** All eight prompts ran twice through OpenRouter on 53 cases and 18 dictations, because the mixed-language example changed in every one. Nothing held out failed. The only failure was Clean in Chinese, once in two runs, on the known correction case.
+- **Incomplete on DeepSeek.** The account ran out of credit during the test of the final English wording. The held-out texts and the other three styles' new example were not run there.
+
 ## Open issues
 
-- Organized does not reliably make lists. The shipped prompts were not changed because of these results.
+- The new prompts were not run on Qwen, and only partly on DeepSeek.
 - The written case `code-1` says little, because the coding prompts use `useState` as an example.
 - Nobody has run this on Windows.
