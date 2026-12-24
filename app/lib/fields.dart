@@ -72,9 +72,11 @@ class _SavedFieldState extends State<SavedField> {
   Future<void> _save() async {
     final text = _text.text;
     if (text == widget.value) return;
-    await widget.onSave(text);
-    // Refused, or saved as something shorter. A value that did change arrives
-    // with the next build.
+    final saved = await widget.onSave(text);
+    // A long text is too much to lose to a refusal. Anything else goes back to
+    // what is saved, which can also be a shorter form of what was typed. A value
+    // that did change arrives with the next build.
+    if (!saved && widget.lines > 1) return;
     if (mounted && !_focus.hasFocus) _text.text = widget.value;
   }
 
