@@ -81,6 +81,7 @@ PillState::PillState(const JsonObject& view)
       action(String(view, L"action")),
       detail(String(view, L"detail")),
       caption(String(view, L"caption")),
+      text(String(view, L"text")),
       elapsed_ms(static_cast<uint64_t>(Number(view, L"elapsedMs"))),
       seconds_left(static_cast<int>(Number(view, L"secondsLeft"))),
       remaining(static_cast<int>(Number(view, L"remaining"))),
@@ -90,6 +91,10 @@ PillState::PillState(const JsonObject& view)
   // It is null while nobody has chosen.
   const JsonValue chosen = Field(view, L"cleanup");
   cleanup = chosen.ValueType() == JsonValueType::Boolean && chosen.GetBoolean();
+  for (const auto& source :
+       Field(view, L"sources", JsonValueType::Array).GetArray()) {
+    sources.emplace_back(source.GetString());
+  }
   Field(view, L"palette", JsonValueType::Object);
   const JsonObject palette = view.GetNamedObject(L"palette");
   for (const auto& bar :

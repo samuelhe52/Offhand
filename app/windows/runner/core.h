@@ -1,9 +1,8 @@
 // The Rust core, as the native half of the app sees it.
 #pragma once
 
-#include <windows.h>
-
 #include <offhand.h>
+#include <windows.h>
 
 #include <functional>
 #include <string>
@@ -29,8 +28,14 @@ std::wstring ProfileFolder();
 JsonObject OpenCore(HWND window, const std::wstring& folder,
                     std::function<void(const PillState&)> present);
 
-// Sends what a button of the pill asks for. The core checks that it is about
-// the dictation on screen. `refused` hears why nothing happened, on the main
-// thread.
-void SendFromPill(const char* action, uint64_t turn,
-                  std::function<void(const std::wstring&)> refused);
+// Sends what the pill or a result card asks for: one of the few commands that
+// `oh_panel` allows, with its arguments as JSON. `refused` hears why nothing
+// happened, on the main thread.
+void AskCore(const char* name, const std::string& arguments,
+             std::function<void(const std::wstring&)> refused);
+
+// The arguments of "command": cancel, dismiss or stop the dictation on screen.
+std::string Command(const char* action, uint64_t turn);
+
+// Puts UTF-8 text on the clipboard.
+bool CopyText(const char* utf8);

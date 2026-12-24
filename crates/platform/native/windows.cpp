@@ -298,6 +298,7 @@ void *si_capture(const void *prior, int32_t flags, SIInfo *info, void *fields) {
     control.readOnly = -1;
     control.caret = gui.hwndCaret &&
         (gui.rcCaret.right > gui.rcCaret.left || gui.rcCaret.bottom > gui.rcCaret.top);
+    control.own = win.pid == GetCurrentProcessId();
     processName(win.pid, control.process);
     int length = GetClassNameW(win.root, control.window, ARRAYSIZE(control.window));
     if (!win.current()) info->editable = 0;

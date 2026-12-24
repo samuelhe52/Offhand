@@ -1,17 +1,16 @@
-// Shows the real recording pill in every state, in both languages, over a
-// colorful window of another process. Saves a picture of each, and tries what a
-// picture cannot show: who has the keyboard, and where clicks go. Then it tries
-// the main window, which opens for a result.
+// Shows the real recording pill and result card in every state, in both
+// languages, over a colorful window of another process. Saves a picture of
+// each, and tries what a picture cannot show: who has the keyboard, and where
+// clicks go. Then it tries the card while the main window is in use.
 //
 //   runner_test <folder for the pictures> <profile, with the welcome done>
 //
 // It has to lie next to Offhand.exe, because the window needs Flutter's files.
 
-#include <windows.h>
-
 #include <objidl.h>
 #include <offhand.h>
 #include <shellscalingapi.h>
+#include <windows.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -119,7 +118,8 @@ void Pump(int milliseconds, const std::function<void()>& each = [] {}) {
 // Frames of the core's view, as JSON. The others differ from the first one.
 constexpr char kIdle[] = R"({"kind":"hidden","busy":false,"phase":"idle",
   "action":"dictate","detail":"","caption":"","elapsedMs":0,"secondsLeft":0,
-  "remaining":0,"cleanup":null,"thinking":false,"showTime":true})";
+  "remaining":0,"cleanup":null,"thinking":false,"showTime":true,"text":"",
+  "sources":[]})";
 constexpr char kPreparing[] = R"({"kind":"preparing","phase":"preparing"})";
 constexpr char kRecording[] = R"({"kind":"recording","phase":"recording",
   "elapsedMs":4200,"secondsLeft":296})";
@@ -130,6 +130,10 @@ constexpr char kMuted[] = R"({"kind":"warning","phase":"muted"})";
 constexpr char kInterrupted[] = R"({"kind":"warning","phase":"interrupted"})";
 constexpr char kError[] = R"({"kind":"failure","phase":"error"})";
 constexpr char kTimeout[] = R"({"kind":"failure","phase":"timeout"})";
+constexpr char kPaste[] = R"({"kind":"result","phase":"paste"})";
+constexpr char kUntranslated[] =
+    R"({"kind":"result","phase":"translation_error"})";
+constexpr char kAnswer[] = R"({"kind":"result","phase":"answer"})";
 
 struct Scene {
   std::wstring name;
@@ -258,7 +262,7 @@ void SavePicture(const std::wstring& path) {
   GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &dpi, &same);
   const RECT& area = info.rcWork;
   const int width = std::min<int>(MulDiv(520, dpi, 96), area.right);
-  const int height = std::min<int>(MulDiv(270, dpi, 96), area.bottom);
+  const int height = std::min<int>(MulDiv(410, dpi, 96), area.bottom);
   const int left = (area.right - width) / 2;
   SaveArea({left, area.bottom - height, left + width, area.bottom}, path);
 }
@@ -405,107 +409,237 @@ class Test {
   int frames_ = 0;
 };
 
+// ---- The result card ----
+
+std::vector<Scene> CardScenes(bool chinese) {
+  const std::string text = chinese ? kLongChinese : kLong;
+  const std::string line = chinese ? "能不能改到周四？" : "Could we move it?";
+  std::string page;
+  for (int paragraph = 0; paragraph < 9; ++paragraph) page += text + "\\n\\n";
+  const std::string sources =
+      R"(,"sources":["https://example.com/a","http://example.com/b",)"
+      R"("https://example.com/a-very-long-address/that-does-not-fit/)"
+      R"(on-one-line/of-the-card/and-goes-on/for-a-while"])";
+  std::string many = R"(,"sources":["https://example.com/1")";
+  for (int index = 2; index <= 8; ++index) {
+    many += ",\"https://example.com/" + std::to_string(index) + "\"";
+  }
+  many += "]";
+  const auto scene = [](const wchar_t* name, const char* frame,
+                        const std::string& words, const std::string& more) {
+    return Scene{name, "black-rainbow", "short", frame,
+                 "\"text\":\"" + words + "\"" + more};
+  };
+  return {
+      scene(L"card-1-paste", kPaste, line, ""),
+      scene(L"card-2-paste-page", kPaste, page, ""),
+      scene(L"card-3-selection", kPaste, text,
+            R"(,"detail":"selection_error")"),
+      scene(L"card-4-blocked", kPaste, text, R"(,"detail":"blocked")"),
+      scene(L"card-5-copy-failed", kPaste, text, R"(,"detail":"copy_failed")"),
+      scene(L"card-6-no-ai", kUntranslated, text,
+            R"(,"detail":"translate_no_ai")"),
+      scene(L"card-7-answer", kAnswer, line, ",\"detail\":\"" + line + "\""),
+      scene(L"card-8-answer-page", kAnswer, page,
+            ",\"detail\":\"" + text + "\"" + sources),
+      scene(L"card-9-many-sources", kAnswer, page,
+            ",\"detail\":\"" + line + "\"" + many),
+      scene(L"card-10-no-text", kPaste, "", ""),
+  };
+}
+
+std::wstring Clipboard() {
+  std::wstring text;
+  if (!OpenClipboard(nullptr)) return text;
+  if (const HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
+    text = static_cast<const wchar_t*>(GlobalLock(memory));
+    GlobalUnlock(memory);
+  }
+  CloseClipboard();
+  return text;
+}
+
+class CardTest {
+ public:
+  CardTest(std::wstring folder, HWND below)
+      : folder_(std::move(folder)),
+        below_(below),
+        card_([this](const char* name, const std::string& arguments,
+                     ResultWindow::Refused refused) {
+          sent_ = std::string(name) + " " + arguments;
+          refused_ = std::move(refused);
+        }) {}
+
+  void Show(const Scene& scene, const std::wstring& name = L"") {
+    card_.Present(StateOf(scene, ++turn_, 0));
+    Pump(300);
+    if (!name.empty()) SavePicture(folder_ + L"\\" + name + L".png");
+    Check(IsWindowVisible(card_.handle()) && GetForegroundWindow() == below_,
+          "the card opens, and the keyboard stays: " + Utf8(name));
+  }
+
+  void Hide() {
+    card_.Present(StateOf(Scene{}, turn_, 0));
+    MovePointer({5, 5});
+    Pump(100);
+    Check(!IsWindowVisible(card_.handle()), "the card leaves");
+  }
+
+  std::string ClickAt(POINT place) {
+    sent_.clear();
+    MovePointer(place);
+    Pump(200);
+    Click();
+    Pump(200);
+    return sent_;
+  }
+
+  POINT InText(int from_left, int from_top) const {
+    RECT area;
+    GetWindowRect(card_.text(), &area);
+    return {area.left + from_left, area.top + from_top};
+  }
+
+  // Selects from one place to another, as a person does.
+  void Drag(POINT from, POINT to) {
+    INPUT button{INPUT_MOUSE};
+    MovePointer(from);
+    Pump(100);
+    button.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    SendInput(1, &button, sizeof(button));
+    Pump(100);
+    MovePointer({(from.x + to.x) / 2, (from.y + to.y) / 2});
+    Pump(100);
+    MovePointer(to);
+    Pump(100);
+    button.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(1, &button, sizeof(button));
+    Pump(100);
+  }
+
+  void Clicks() {
+    const auto scenes = CardScenes(false);
+    const Scene &paste = scenes[0], &page = scenes[1], &answer = scenes[7];
+    const auto turn = [this] { return "\"turn\":" + std::to_string(turn_); };
+    const auto copy = [this] { return card_.CenterOf(ResultWindow::kCopy); };
+    const auto close = [this] { return card_.CenterOf(ResultWindow::kClose); };
+
+    Show(paste);
+    std::string sent = ClickAt(copy());
+    Check(sent == "copy_result {" + turn() + "}", "copy: " + sent);
+    refused_(L"in the core's words");
+    Pump(100);
+    SavePicture(folder_ + L"\\card-not-copied.png");
+    sent = ClickAt(copy());
+    Check(sent == "copy_result {" + turn() + "}", "it can try again: " + sent);
+    Pump(200);
+    SavePicture(folder_ + L"\\card-copied.png");
+    sent = ClickAt(close());
+    Check(sent == "command {\"action\":\"dismiss\"," + turn() + "}",
+          "close: " + sent);
+    Check(ClickAt(InText(5, 5)).empty(), "a click on the text sends nothing");
+    Check(GetForegroundWindow() == below_, "no click takes the keyboard");
+
+    Drag(InText(1, 8), InText(300, 8));
+    sent = ClickAt(copy());
+    Check(sent.empty() && Clipboard() == L"Could we move it?",
+          "selected text is copied by itself: " + Utf8(Clipboard()));
+    Check(GetForegroundWindow() == below_, "selecting leaves the keyboard");
+    Hide();
+
+    Show(page);
+    const auto first = [this] {
+      return SendMessageW(card_.text(), EM_GETFIRSTVISIBLELINE, 0, 0);
+    };
+    Check(first() == 0, "a long text starts at its beginning");
+    MovePointer(InText(40, 40));
+    Pump(100);
+    INPUT wheel{INPUT_MOUSE};
+    wheel.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    wheel.mi.mouseData = static_cast<DWORD>(-WHEEL_DELTA);
+    SendInput(1, &wheel, sizeof(wheel));
+    Pump(200);
+    Check(first() > 0, "the wheel scrolls it");
+    SetWindowPos(below_, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Pump(1000);
+    Check(GetAncestor(WindowFromPoint(close()), GA_ROOT) == card_.handle(),
+          "the card returns above another topmost window");
+    SetWindowPos(below_, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Hide();
+
+    Show(answer);
+    sent = ClickAt(card_.CenterOf(ResultWindow::kSources));
+    Check(sent == "open_link {\"url\":\"https://example.com/a\"}",
+          "a source opens: " + sent);
+    const POINT link = card_.CenterOf(ResultWindow::kSources);
+    const POINT next = card_.CenterOf(ResultWindow::kSources + 1);
+    sent = ClickAt({link.x, (link.y + next.y) / 2});
+    Check(sent.empty(), "one without https does not: " + sent);
+    Check(GetForegroundWindow() == below_, "and the keyboard stays");
+    const LONG_PTR style = GetWindowLongPtrW(card_.handle(), GWL_EXSTYLE);
+    Check((style & WS_EX_TOOLWINDOW) && !(style & WS_EX_APPWINDOW),
+          "the card is not in the taskbar or in Alt+Tab");
+    Hide();
+  }
+
+ private:
+  const std::wstring folder_;
+  const HWND below_;
+  ResultWindow card_;
+  ResultWindow::Refused refused_;
+  std::string sent_;
+  uint64_t turn_ = 0;
+};
+
 // ---- The main window ----
 
-// The core has no result here, so Flutter shows no card in the pictures.
-void Results(const std::wstring& folder, const std::wstring& profile,
-             HWND below) {
+void WithMainWindow(const std::wstring& folder, const std::wstring& profile,
+                    HWND below) {
   // It stays until the process ends, like the app's own.
   const auto main = new MainWindow(profile, true);
   const HWND window = FindWindowW(L"OffhandWindow", nullptr);
-  const auto until = [&](bool shown) {
-    for (int tries = 0; tries < 300; ++tries) {
-      if (static_cast<bool>(IsWindowVisible(window)) == shown) return true;
-      Pump(100);
-    }
-    return false;
-  };
-  const auto keyboard_below = [&] {
-    Pump(1000);
-    return GetForegroundWindow() == below;
-  };
-  const auto on_top = [&] {
-    RECT area;
-    GetWindowRect(window, &area);
-    const POINT middle{(area.left + area.right) / 2,
-                       (area.top + area.bottom) / 2};
-    return GetAncestor(WindowFromPoint(middle), GA_ROOT) == window;
-  };
-  const Scene paste{L"", "black-rainbow", "short",
-                    R"({"kind":"result","phase":"paste"})"};
-  const PillState result = StateOf(paste, 1, 0);
+  const HWND card = FindWindowW(L"OffhandResult", nullptr);
+  const PillState result = StateOf(CardScenes(false)[0], 1, 0);
   const PillState idle = StateOf(Scene{}, 1, 0);
+  Pump(500);
+  Check(!IsWindowVisible(window), "the main window starts hidden");
 
-  Check(keyboard_below() && !IsWindowVisible(window),
-        "the main window starts hidden");
   main->Present(result);
-  Check(until(true), "a result opens it");
-  Check(keyboard_below(), "the keyboard stays where it was");
-  Check(on_top(), "the window is in front");
+  Pump(500);
+  Check(IsWindowVisible(card) && !IsWindowVisible(window),
+        "a result opens its card, and not the main window");
+  Check(GetForegroundWindow() == below, "the keyboard stays where it was");
+  main->Present(idle);
+
+  main->Reveal();
+  for (int tries = 0; !IsWindowVisible(window) && tries < 300; ++tries) {
+    Pump(100);
+  }
+  Pump(1000);
+  Check(GetForegroundWindow() == window, "the menu opens the main window");
+  const HWND page = GetFocus();
+  Check(page && IsChild(window, page), "with the keyboard");
+  main->Present(result);
+  Pump(500);
   SaveArea({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)},
-           folder + L"\\window-for-a-result.png");
-  main->Present(idle);
-  Check(until(false), "the window leaves with the result");
-  Check(keyboard_below(), "the keyboard still stays where it was");
-
-  main->Present(result);
-  Check(until(true), "a second result opens it");
-  SetForegroundWindow(below);
-  SetWindowPos(below, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-  Pump(500);
-  Check(on_top(), "nothing covers an open result, which has Esc and Ctrl+C");
+           folder + L"\\card-over-the-main-window.png");
   RECT area;
-  GetWindowRect(window, &area);
-  MovePointer({(area.left + area.right) / 2, area.top + 12});
+  GetWindowRect(FindWindowExW(card, nullptr, L"EDIT", nullptr), &area);
+  MovePointer({area.left + 20, area.top + 8});
+  Pump(100);
   Click();
-  Pump(500);
-  Check(GetForegroundWindow() == window, "a click gives it the keyboard");
+  Pump(300);
+  Check(GetForegroundWindow() == window && GetFocus() == page,
+        "a click on the card leaves the keyboard with the page");
   main->Present(idle);
-  Check(until(false), "it still leaves with the result");
-  Check(keyboard_below(), "the keyboard goes back");
+  Pump(300);
+  Check(!IsWindowVisible(card) && GetForegroundWindow() == window,
+        "the card leaves, and the main window stays");
 
-  // The menu of the notification area icon leaves it like this.
-  SetForegroundWindow(window);
-  Pump(200);
-  Check(GetForegroundWindow() == window && !IsWindowVisible(window),
-        "a hidden window has the keyboard");
-  main->Present(result);
-  Check(until(true), "a result opens it then, too");
-  main->Present(idle);
-  Check(until(false), "and it leaves again");
-  SetForegroundWindow(below);
-  Check(keyboard_below(), "the window below has the keyboard again");
-
-  main->Reveal();
-  Check(until(true), "the menu opens it");
-  Pump(500);
-  Check(GetForegroundWindow() == window, "with the keyboard");
-  SetForegroundWindow(below);
-  Check(keyboard_below() && !on_top(), "another window covers it");
-  main->Present(result);
-  Check(keyboard_below(), "a result does not take the keyboard");
-  Check(on_top(), "but brings the window to the front");
-  main->Present(idle);
-  Pump(500);
-  Check(IsWindowVisible(window), "a window that was open stays open");
-  Check(keyboard_below() && !on_top(), "behind the window in use again");
-
-  ShowWindow(window, SW_MINIMIZE);
-  main->Present(result);
-  Pump(500);
-  Check(!IsIconic(window) && on_top(), "a result opens a minimized window");
-  main->Present(idle);
-  Pump(500);
-  Check(IsIconic(window), "which is minimized again afterwards");
-  Check(keyboard_below(), "and leaves the keyboard alone");
-
-  main->Reveal();
-  main->Present(result);
   SendMessageW(window, WM_CLOSE, 0, 0);
-  Check(!IsWindowVisible(window), "closing hides it");
-  main->Present(idle);
-  Pump(500);
-  Check(!IsWindowVisible(window), "and the end of the result leaves it so");
+  Check(!IsWindowVisible(window), "closing hides the main window");
   SetForegroundWindow(below);
   Pump(500);
 }
@@ -605,15 +739,22 @@ int wmain(int count, wchar_t** arguments) {
     Animate(true);
     UseLanguage(false);
     Test test(folder, below);
+    CardTest cards(folder, below);
     for (const bool chinese : {false, true}) {
       UseLanguage(chinese);
       for (const Scene& scene : Scenes(chinese)) {
         test.Play(scene, (chinese ? L"zh-" : L"en-") + scene.name);
         test.Hide();
       }
+      for (const Scene& scene : CardScenes(chinese)) {
+        cards.Show(scene, (chinese ? L"zh-" : L"en-") + scene.name);
+        cards.Hide();
+      }
     }
+    UseLanguage(false);
     test.Clicks();
-    Results(folder, arguments[2], below);
+    cards.Clicks();
+    WithMainWindow(folder, arguments[2], below);
 
     UseLanguage(false);
     const auto scenes = Scenes(false);
@@ -640,6 +781,13 @@ int wmain(int count, wchar_t** arguments) {
         test.Play(scenes[index], L"150-" + scenes[index].name);
       }
       test.Clicks();
+      test.Hide();
+      for (const int index : {1, 7, 8}) {
+        const Scene scene = CardScenes(false)[index];
+        cards.Show(scene, L"150-" + scene.name);
+        cards.Hide();
+      }
+      cards.Clicks();
       SetScaling(100);
     } else {
       std::cout << "NOT CHECKED: 150% scaling" << std::endl;

@@ -45,31 +45,6 @@ bool Reveal(const char* path) {
   return SUCCEEDED(shown);
 }
 
-bool Copy(const char* utf8) {
-  std::wstring text = Utf16(utf8);
-  // Older text fields need both characters at the end of a line.
-  for (size_t at = 0; (at = text.find(L'\n', at)) != text.npos; ++at) {
-    if (at == 0 || text[at - 1] != L'\r') text.insert(at++, 1, L'\r');
-  }
-  // Another app can hold the clipboard for a moment.
-  for (int tries = 1; !OpenClipboard(main_window); ++tries) {
-    if (tries == 10) return false;
-    Sleep(20);
-  }
-  bool copied = false;
-  const size_t size = (text.size() + 1) * sizeof(wchar_t);
-  if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size)) {
-    if (void* target = GlobalLock(memory)) {
-      memcpy(target, text.c_str(), size);
-      GlobalUnlock(memory);
-      copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
-    }
-    if (!copied) GlobalFree(memory);
-  }
-  CloseClipboard();
-  return copied;
-}
-
 // The app before this one used the same name, so its entry gets replaced.
 #ifdef _DEBUG
 constexpr wchar_t kLoginEntry[] = L"Offhand Dev";
@@ -135,7 +110,7 @@ const OhShell kShell{
         },
     .localize =
         [](bool chinese) { OnMainThread([chinese] { UseLanguage(chinese); }); },
-    .copy = Copy,
+    .copy = CopyText,
     .open_url = Open,
     .open_path = [](const char* path) { return Open(ShellPath(path).c_str()); },
     .reveal = Reveal,
@@ -187,14 +162,42 @@ JsonObject OpenCore(HWND window, const std::wstring& folder,
   return start;
 }
 
-void SendFromPill(const char* action, uint64_t turn,
-                  std::function<void(const std::wstring&)> refused) {
+void AskCore(const char* name, const std::string& arguments,
+             std::function<void(const std::wstring&)> refused) {
   on_refusal = std::move(refused);
-  const std::string arguments = "{\"action\":\"" + std::string(action) +
-                                "\",\"turn\":" + std::to_string(turn) + "}";
-  oh_panel("command", arguments.c_str(), [](char* error) {
+  oh_panel(name, arguments.c_str(), [](char* error) {
     const std::wstring reason = Utf16(error);
     oh_free(error);
     OnMainThread([reason] { on_refusal(reason); });
   });
+}
+
+std::string Command(const char* action, uint64_t turn) {
+  return "{\"action\":\"" + std::string(action) +
+         "\",\"turn\":" + std::to_string(turn) + "}";
+}
+
+bool CopyText(const char* utf8) {
+  std::wstring text = Utf16(utf8);
+  // Older text fields need both characters at the end of a line.
+  for (size_t at = 0; (at = text.find(L'\n', at)) != text.npos; ++at) {
+    if (at == 0 || text[at - 1] != L'\r') text.insert(at++, 1, L'\r');
+  }
+  // Another app can hold the clipboard for a moment.
+  for (int tries = 1; !OpenClipboard(main_window); ++tries) {
+    if (tries == 10) return false;
+    Sleep(20);
+  }
+  bool copied = false;
+  const size_t size = (text.size() + 1) * sizeof(wchar_t);
+  if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size)) {
+    if (void* target = GlobalLock(memory)) {
+      memcpy(target, text.c_str(), size);
+      GlobalUnlock(memory);
+      copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+    }
+    if (!copied) GlobalFree(memory);
+  }
+  CloseClipboard();
+  return copied;
 }

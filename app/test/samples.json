@@ -677,6 +677,7 @@
     "model_folder",
     "open_link",
     "open_log_folder",
+    "own_field",
     "preferences",
     "query_history",
     "read_words",

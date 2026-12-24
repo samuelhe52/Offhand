@@ -53,7 +53,7 @@ jobs:
       - name: Start the app
         if: runner.os == 'Windows'
         run: python app/windows/smoke.py app/build/windows/x64/runner/Debug screenshots
-      - name: Try the recording pill and the window
+      - name: Try the recording pill and the result card
         if: runner.os == 'Windows'
         shell: bash
         run: |

@@ -1,12 +1,13 @@
 #include "pill_window.h"
 
-#include <shellscalingapi.h>
 #include <windowsx.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <utility>
+
+#include "display.h"
 
 namespace {
 
@@ -107,21 +108,10 @@ void PillWindow::Settle() {
   settled_ = Now();
   moment_.animated = settings_.AnimationsEnabled();
 
-  POINT pointer{};
-  GetCursorPos(&pointer);
-  const HMONITOR display = MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
-  MONITORINFO info{sizeof(info)};
-  GetMonitorInfoW(display, &info);
-  const RECT& area = info.rcWork;
-  UINT dpi = 96, same = 96;
-  GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &dpi, &same);
-
-  // The text size of Windows makes all of it larger, as far as it fits.
+  const auto [area, scale] = DisplayInUse();
   constexpr D2D1_SIZE_F room = PillDrawing::kSize;
-  scale_ =
-      std::min({dpi / 96.0f * static_cast<float>(settings_.TextScaleFactor()),
-                (area.right - area.left) / room.width,
-                (area.bottom - area.top) / (room.height + kBelow)});
+  scale_ = std::min({scale, (area.right - area.left) / room.width,
+                     (area.bottom - area.top) / (room.height + kBelow)});
   const SIZE size{std::lround(room.width * scale_),
                   std::lround(room.height * scale_)};
   position_ = {(area.left + area.right - size.cx) / 2,

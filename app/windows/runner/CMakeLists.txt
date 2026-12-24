@@ -8,11 +8,13 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 set(RUNNER_SOURCES
   "core.cpp"
+  "display.cpp"
   "files.cpp"
   "pill_drawing.cpp"
   "pill_state.cpp"
   "pill_window.cpp"
   "player.cpp"
+  "result_window.cpp"
   "texts.cpp"
   "tray.cpp"
   "window.cpp"
@@ -43,7 +45,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "${CORE_DIR}/offhand_bridge.dll.lib")
-target_link_libraries(${BINARY_NAME} PRIVATE d2d1 dwmapi dwrite icu shcore windowsapp)
+target_link_libraries(${BINARY_NAME} PRIVATE d2d1 dwmapi dwrite icu shcore uxtheme windowsapp)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 target_include_directories(${BINARY_NAME} PRIVATE "${REPOSITORY}/crates/bridge/include")
 

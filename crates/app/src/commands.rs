@@ -54,6 +54,8 @@ impl App {
             "copy_result" => value(arg(args, "turn").and_then(|turn| self.copy_result(turn))),
             "copy_text" => value(arg(args, "text").and_then(|text| self.shell.copy(text))),
             "shortcut_edit" => value(arg(args, "paused").map(|on| self.pause_shortcuts(on))),
+            #[cfg(windows)]
+            "own_field" => value(arg(args, "focused").map(offhand_platform::own_field)),
             "health" => value(self.health()),
             "interface_error" => {
                 reports::log(self, "error", "interface_error");

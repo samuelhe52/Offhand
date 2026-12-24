@@ -4,7 +4,6 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <utility>
 
 #include "files.h"
 #include "flutter/generated_plugin_registrant.h"
@@ -62,45 +61,29 @@ MainWindow::MainWindow(const std::wstring& folder, bool background) {
   const auto start = OpenCore(
       window_, folder, [this](const PillState& state) { Present(state); });
   tray_ = std::make_unique<Tray>(window_);
-  pill_ =
-      std::make_unique<PillWindow>([this](const char* action, uint64_t turn) {
-        SendFromPill(action, turn, [this](const std::wstring& reason) {
-          pill_->ShowIssue(reason);
-        });
-      });
+  pill_ = std::make_unique<PillWindow>([this](const char* action,
+                                              uint64_t turn) {
+    AskCore("command", Command(action, turn),
+            [this](const std::wstring& reason) { pill_->ShowIssue(reason); });
+  });
+  result_ = std::make_unique<ResultWindow>(AskCore);
   if (!start.GetNamedBoolean(L"mayHide") ||
       !(background || start.GetNamedBoolean(L"startHidden"))) {
     Reveal();
   }
 }
 
-void MainWindow::Reveal(bool activate) {
-  if (activate) put_away_.reset();
-  if (flutter_) return Show(activate);
+void MainWindow::Reveal() {
+  if (flutter_) return Show();
   StartFlutter();
   // Showing it earlier would show an empty window first.
-  flutter_->engine()->SetNextFrameCallback([this, activate] {
-    // The card may be gone again by now.
-    if (activate || card_) Show(activate);
-  });
+  flutter_->engine()->SetNextFrameCallback([this] { Show(); });
   flutter_->ForceRedraw();
 }
 
-void MainWindow::Show(bool activate) {
-  if (activate) {
-    ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
-    SetForegroundWindow(window_);
-    return;
-  }
-  ShowWindow(window_, IsIconic(window_) ? SW_SHOWNOACTIVATE : SW_SHOWNA);
-  SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
-
-// An open result has Esc, and often Ctrl+C, in every app. It must not keep them
-// once nobody can see it.
-void MainWindow::Dismiss() {
-  if (card_) SendFromPill("dismiss", turn_, [](const std::wstring&) {});
+void MainWindow::Show() {
+  ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
+  SetForegroundWindow(window_);
 }
 
 void MainWindow::StartFlutter() {
@@ -130,9 +113,6 @@ void MainWindow::StartFlutter() {
     } else if (call.method_name() == "page") {
       // No menu here opens a page of its own.
       result->Success();
-    } else if (call.method_name() == "keep") {
-      put_away_.reset();
-      result->Success();
     } else {
       result->NotImplemented();
     }
@@ -147,9 +127,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     // Flutter would ask Dart first and then quit, so it does not see this.
     case WM_CLOSE:
-      put_away_.reset();
       ShowWindow(window_, SW_HIDE);
-      Dismiss();
       return 0;
     case WM_ENDSESSION:
       if (wparam) Quit();
@@ -205,7 +183,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     }
     case WM_SIZE:
-      if (wparam == SIZE_MINIMIZED) Dismiss();
       if (flutter_) {
         MoveWindow(flutter_->view()->GetNativeWindow(), 0, 0, LOWORD(lparam),
                    HIWORD(lparam), TRUE);
@@ -228,11 +205,11 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   return DefWindowProcW(window_, message, wparam, lparam);
 }
 
-// The pill and the tooltip show what is going on. A result opens the window,
-// and puts it back as it was unless the person clicked beside the card.
+// The pill, the result card and the tooltip show what is going on.
 void MainWindow::Present(const PillState& state) {
   using enum PillState::Kind;
   pill_->Present(state);
+  result_->Present(state);
   std::wstring tooltip = L"Offhand";
   if (state.kind == kPreparing || state.kind == kRecording) {
     tooltip += L" – " + Text(L"overlay.listening");
@@ -240,33 +217,6 @@ void MainWindow::Present(const PillState& state) {
     tooltip += L" – " + Text(L"overlay.processing");
   }
   tray_->SetTooltip(tooltip);
-
-  // app/lib/result_card.dart shows it.
-  const bool card = state.kind == kResult;
-  turn_ = state.turn;
-  if (card == card_) return;
-  card_ = card;
-  if (card) {
-    if (!IsWindowVisible(window_)) {
-      put_away_ = SW_HIDE;
-    } else if (IsIconic(window_)) {
-      put_away_ = SW_MINIMIZE;
-    }
-    return Reveal(false);
-  }
-  if (put_away_) ShowWindow(window_, *std::exchange(put_away_, std::nullopt));
-  const auto place = [this](HWND after) {
-    SetWindowPos(window_, after, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-  };
-  place(HWND_NOTOPMOST);
-  // That is still above the window in use. Behind a topmost window it would
-  // become one itself.
-  const HWND used = GetForegroundWindow();
-  if (used && used != window_ &&
-      !(GetWindowLongPtrW(used, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
-    place(used);
-  }
 }
 
 void MainWindow::Run(UINT command) {
