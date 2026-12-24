@@ -187,7 +187,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         oh_pause_shortcuts(false);
       } else if (flutter_) {
         SetFocus(flutter_->view()->GetNativeWindow());
-        borrowed_ = false;
+        // Flutter also takes the focus for a field while another app has the
+        // keyboard. Only the person can make this the window in use.
+        if (GetForegroundWindow() == window_) borrowed_ = false;
       }
       if (channel_) {
         channel_->InvokeMethod(
@@ -240,7 +242,7 @@ void MainWindow::Present(const PillState& state) {
     Reveal(false);
   } else if (!card && borrowed_) {
     borrowed_ = false;
-    ShowWindow(window_, SW_HIDE);
+    if (GetForegroundWindow() != window_) ShowWindow(window_, SW_HIDE);
   }
 }
 
