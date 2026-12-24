@@ -25,12 +25,13 @@ import 'pages/providers.dart';
 import 'pages/speech.dart';
 import 'pages/usage.dart';
 import 'result_card.dart';
+import 'scale.dart';
 import 'ui_strings.dart';
 import 'welcome.dart';
 import 'window.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  ScaledBinding.ensureInitialized();
   await initializeDateFormatting();
   final desktop = Desktop(NativeCore());
   final show = FlutterError.onError;
@@ -62,10 +63,6 @@ Widget _contents(AppPage page) => switch (page) {
   AppPage.about => const AboutPage(),
 };
 
-/// `prism_ui` has the text sizes of a phone, where body text is 17 points. On a
-/// Mac it is 13.
-const _textScale = 0.8;
-
 class OffhandApp extends StatelessWidget {
   const OffhandApp({super.key, required this.desktop});
 
@@ -96,11 +93,7 @@ class OffhandApp extends StatelessWidget {
           builder: (context, child) {
             final media = MediaQuery.of(context);
             return MediaQuery(
-              data: media.copyWith(
-                textScaler: TextScaler.linear(
-                  media.textScaler.scale(_textScale),
-                ),
-              ),
+              data: media.copyWith(textScaler: ReadableText(media.textScaler)),
               child: ViewScope(
                 size: media.size,
                 isMobile: media.size.width < 600,
@@ -214,7 +207,7 @@ class _ShellState extends State<Shell> {
             onToggle: () => setState(() => _expanded = !_expanded),
             windowControls: desktop.health.windows
                 ? Size.zero
-                : const Size(78, 28),
+                : const Size(78, 28) / interfaceScale,
             onSelected: (index) => desktop.page.value = AppPage.values[index],
           ),
         ),

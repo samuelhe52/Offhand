@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/main.dart';
+import 'package:offhand/scale.dart';
 
 import 'fake_core.dart';
 
@@ -28,7 +29,8 @@ Future<Desktop> openApp(
   Size size = const Size(1120, 768),
 }) async {
   tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1;
+  // As `ScaledBinding` does it.
+  tester.view.devicePixelRatio = interfaceScale;
   addTearDown(tester.view.reset);
   answer(tester, 'offhand/window', (_) => null);
   await initializeDateFormatting();
@@ -98,7 +100,7 @@ Future<void> shoot(WidgetTester tester, String name) async {
   final boundary =
       _screen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   await tester.runAsync(() async {
-    final image = await boundary.toImage();
+    final image = await boundary.toImage(pixelRatio: 2 * interfaceScale);
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     File('$folder/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
   });
