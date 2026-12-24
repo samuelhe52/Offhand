@@ -1,0 +1,368 @@
+//! The running app: its profile, shortcuts, recorder and settings.
+use crate::{
+    adopt, backup, credentials, models, models::Models, preferences::Preferences, recorder,
+    recorder::Message, reports, store::message, store::Store, system, webdav, Shell, View,
+};
+use offhand_keys::{Edge, Event, Listener};
+use serde_json::{json, Map, Value};
+use std::{
+    ops::Deref,
+    path::PathBuf,
+    sync::{atomic::AtomicBool, mpsc, Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+pub(crate) struct Core {
+    pub(crate) store: Store,
+    pub(crate) models: Models,
+    pub(crate) engine: offhand_speech::Engine,
+}
+
+pub struct State {
+    pub(crate) core: Arc<Core>,
+    pub(crate) keys: Mutex<Option<Listener>>,
+    key_error: Mutex<String>,
+    pub(crate) settings_lock: Mutex<()>,
+    tx: mpsc::Sender<Message>,
+    pub(crate) view: Mutex<View>,
+    pub(crate) busy: AtomicBool,
+    pub(crate) maintenance: Arc<tokio::sync::RwLock<()>>,
+    pub(crate) transfers: backup::Transfers,
+    pub(crate) webdav: webdav::Service,
+    pub(crate) dir: PathBuf,
+    pub(crate) shell: Box<dyn Shell>,
+}
+
+#[derive(Clone)]
+pub struct App(Arc<State>);
+
+impl Deref for App {
+    type Target = State;
+    fn deref(&self) -> &State {
+        &self.0
+    }
+}
+
+/// How the app should appear after opening its profile.
+pub struct Opened {
+    pub app: App,
+    pub chinese: bool,
+    /// Start in the background if the login item or the settings ask for it.
+    pub may_hide: bool,
+    pub start_hidden: bool,
+}
+
+impl App {
+    /// Opens the profile in `dir` and starts everything that runs behind the
+    /// interface.
+    pub fn open(dir: PathBuf, shell: impl Shell) -> Result<Opened, String> {
+        let adopted = adopt::previous_profile(&dir)?;
+        let store = Store::open(&dir)?;
+        let mut prefs = store.prefs()?;
+        // Reinstalling or disabling the OS login entry must not silently re-enable it.
+        if let Ok(registered) = shell.opens_at_login() {
+            if registered != prefs.launch_at_login {
+                prefs.launch_at_login = registered;
+                store.set("settings", &prefs)?;
+            }
+        }
+        store.expire(prefs.audio_retention_days)?;
+        let engine = offhand_speech::Engine::new();
+        engine.set_idle(prefs.idle);
+        let root: Option<PathBuf> = store.get("model_root")?;
+        let models = Models::new(
+            root.filter(|dir| dir.is_dir())
+                .unwrap_or_else(|| dir.join("models")),
+        )?;
+        let transfers = backup::Transfers::open(&dir, &store)?;
+        let (tx, rx) = mpsc::channel();
+        let app = App(Arc::new(State {
+            core: Arc::new(Core {
+                store,
+                models,
+                engine,
+            }),
+            keys: Mutex::new(None),
+            key_error: Mutex::default(),
+            settings_lock: Mutex::default(),
+            tx: tx.clone(),
+            view: Mutex::new(View {
+                phase: "idle",
+                ..View::default()
+            }),
+            busy: AtomicBool::new(false),
+            maintenance: Arc::default(),
+            transfers,
+            webdav: webdav::Service::default(),
+            dir,
+            shell: Box::new(shell),
+        }));
+        if offhand_platform::permissions(false) {
+            app.connect(&prefs)
+        }
+        #[cfg(target_os = "macos")]
+        app.stop_on_terminate();
+        webdav::start(app.clone());
+        reports::log(&app, "info", "startup");
+        if adopted {
+            reports::log(&app, "info", "profile_copied");
+        }
+        recorder::start(app.clone(), rx, tx);
+        drop(models::preload(&app, &prefs.model));
+        Ok(Opened {
+            app,
+            chinese: chinese(&prefs.locale),
+            // macOS asks for permissions again under the new name, so show the app once.
+            may_hide: !adopted && prefs.onboarding_complete,
+            start_hidden: prefs.start_hidden,
+        })
+    }
+
+    /// Ends the current dictation and unloads the speech engine. The process
+    /// must not exit before this returns.
+    pub fn stop(&self) {
+        stop(&self.tx, &self.core)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn stop_on_terminate(&self) {
+        use std::sync::{OnceLock, Weak};
+        static RUNNING: OnceLock<(mpsc::Sender<Message>, Weak<Core>)> = OnceLock::new();
+        extern "C" fn terminate() {
+            if let Some((tx, core)) = RUNNING.get() {
+                if let Some(core) = core.upgrade() {
+                    stop(tx, &core);
+                }
+            }
+        }
+        let running = (self.tx.clone(), Arc::downgrade(&self.core));
+        if RUNNING.set(running).is_ok() {
+            offhand_platform::on_terminate(terminate);
+        }
+    }
+
+    fn shortcuts(&self, prefs: &Preferences) -> Result<(), String> {
+        let mut current = self.keys.lock().unwrap();
+        if let Some(listener) = current.as_ref() {
+            return listener.replace(prefs.bindings());
+        }
+        let (send, keys) = mpsc::channel();
+        let listener = offhand_keys::listen(prefs.bindings(), send)?;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            for key in keys {
+                if tx.send(Message::Key(key)).is_err() {
+                    break;
+                }
+            }
+        });
+        *current = Some(listener);
+        Ok(())
+    }
+
+    fn connect(&self, prefs: &Preferences) {
+        let error = self.shortcuts(prefs).err().unwrap_or_default();
+        *self.key_error.lock().unwrap() = error;
+    }
+
+    /// Leaves the keys to the interface while it records a new shortcut.
+    pub fn pause_shortcuts(&self, paused: bool) {
+        if let Some(keys) = self.keys.lock().unwrap().as_ref() {
+            keys.set_paused(paused)
+        }
+    }
+
+    pub(crate) fn apply_runtime(
+        &self,
+        old: &Preferences,
+        next: &Preferences,
+    ) -> Result<(), String> {
+        next.check()?;
+        let changes = |p: &Preferences| {
+            p.bindings()
+                .into_iter()
+                .map(|b| (b.action, b.shortcut))
+                .collect::<Vec<_>>()
+        };
+        let rebind = changes(old) != changes(next);
+        if rebind && self.keys.lock().unwrap().is_some() {
+            self.shortcuts(next)?
+        }
+        if old.launch_at_login != next.launch_at_login {
+            if let Err(error) = self.shell.set_open_at_login(next.launch_at_login) {
+                if rebind {
+                    self.connect(old)
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn save(&self, old: &Preferences, next: &Preferences) -> Result<(), String> {
+        self.apply_runtime(old, next)?;
+        if let Err(error) = self.core.store.set("settings", next) {
+            let _ = self.apply_runtime(next, old);
+            return Err(error);
+        }
+        self.after_save(old, next)
+    }
+
+    pub(crate) fn after_save(&self, old: &Preferences, next: &Preferences) -> Result<(), String> {
+        let engine = &self.core.engine;
+        engine.set_idle(next.idle);
+        if old.model != next.model
+            || old.device != next.device
+            || old.accelerator != next.accelerator
+            || old.work_mode != next.work_mode
+        {
+            engine.unload();
+        }
+        if old.audio_retention_days != next.audio_retention_days {
+            self.core.store.expire(next.audio_retention_days)?;
+            self.shell.emit("history-changed", Value::Null);
+        }
+        if old.locale != next.locale {
+            self.shell.localize(chinese(&next.locale));
+        }
+        self.shell.emit("preferences-changed", Value::Null);
+        Ok(())
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Preferences)) -> Result<(), String> {
+        let _guard = self.settings_lock.lock().unwrap();
+        let prefs = self.core.store.prefs()?;
+        let mut next = prefs.clone();
+        edit(&mut next);
+        self.save(&prefs, &next)
+    }
+
+    pub(crate) fn choose_preset(&self, id: &str) -> Result<(), String> {
+        self.change(|prefs| {
+            prefs.extra.insert("activePresetId".into(), json!(id));
+        })
+    }
+
+    pub(crate) fn toggle_ai(&self) -> Result<(), String> {
+        self.change(|prefs| prefs.ai_enabled = !prefs.ai_enabled)
+    }
+
+    pub(crate) fn preferences(&self) -> Result<Preferences, String> {
+        let mut prefs = self.core.store.prefs()?;
+        if let Ok(registered) = self.shell.opens_at_login() {
+            prefs.launch_at_login = registered;
+        }
+        Ok(prefs.visible())
+    }
+
+    pub(crate) fn configure(&self, mut patch: Map<String, Value>) -> Result<Preferences, String> {
+        let _guard = self.settings_lock.lock().unwrap();
+        let mut prefs = self.core.store.prefs()?;
+        if patch.contains_key("launchAtLogin") {
+            prefs.launch_at_login = self.shell.opens_at_login()?;
+        }
+        if patch.keys().any(|k| k.starts_with("webdav.")) {
+            return Err("Use WebDAV settings to confirm the backup destination".into());
+        }
+        credentials::resolve(&prefs, &mut patch)?;
+        let mut merged = serde_json::to_value(&prefs).map_err(message)?;
+        merged.as_object_mut().unwrap().extend(patch);
+        let next: Preferences = serde_json::from_value(merged).map_err(message)?;
+        self.save(&prefs, &next)?;
+        Ok(next.visible())
+    }
+
+    pub fn session(&self) -> View {
+        self.view.lock().unwrap().clone()
+    }
+
+    /// Acts on the turn on screen when there is one, or else starts something.
+    pub fn command(&self, action: &str, turn: Option<u64>) -> Result<(), String> {
+        if !matches!(
+            action,
+            "cancel" | "dismiss" | "stop" | "toggle" | "ask" | "translate" | "toggle-default-ai"
+        ) {
+            return Err("Unknown action".into());
+        }
+        let key = Event {
+            action: action.into(),
+            edge: Edge::Down,
+        };
+        self.tx
+            .send(match turn {
+                Some(turn) => Message::Control(turn, key),
+                None => Message::Key(key),
+            })
+            .map_err(message)
+    }
+
+    pub(crate) fn copy_result(&self, turn: u64) -> Result<(), String> {
+        let snapshot = self.view.lock().unwrap();
+        if snapshot.turn != turn || snapshot.text.is_empty() {
+            return Err("Result no longer available".into());
+        }
+        let text = snapshot.text.clone();
+        drop(snapshot);
+        self.shell.copy(text)?;
+        self.tx.send(Message::Copied(turn)).map_err(message)
+    }
+
+    pub(crate) fn health(&self, prompt: bool, reconnect: bool) -> Result<Value, String> {
+        let permission = offhand_platform::permissions(prompt);
+        if reconnect && permission {
+            self.connect(&self.core.store.prefs()?)
+        }
+        Ok(json!({
+            "permission": permission,
+            "keys": self.keys.lock().unwrap().is_some(),
+            "keyError": *self.key_error.lock().unwrap(),
+            "loaded": self.core.engine.loaded(),
+            "os": std::env::consts::OS,
+            "version": env!("CARGO_PKG_VERSION"),
+            "microphone": system::mic_permission(),
+            "secureInput": system::secure_input(),
+            "controlSettings": offhand_platform::control_settings(),
+            "previousApp": offhand_platform::is_running(adopt::PREVIOUS),
+            "translocated": std::env::current_exe().is_ok_and(|path| {
+                path.components().any(|part| part.as_os_str() == "AppTranslocation")
+            }),
+        }))
+    }
+
+    /// Whether the interface is in Chinese right now.
+    pub fn in_chinese(&self) -> bool {
+        self.core
+            .store
+            .prefs()
+            .is_ok_and(|prefs| chinese(&prefs.locale))
+    }
+
+    pub(crate) fn remove(&self, id: &str) -> Result<(), String> {
+        let _guard = self
+            .maintenance
+            .try_read()
+            .map_err(|_| "Please finish the current operation")?;
+        self.core.store.delete(id)
+    }
+
+    /// The stored audio of one recording, as a WAV file.
+    pub fn recording(&self, id: &str) -> Result<Vec<u8>, String> {
+        self.core.store.recording(id)
+    }
+}
+
+fn stop(tx: &mpsc::Sender<Message>, core: &Core) {
+    let (done, rx) = mpsc::channel();
+    if tx.send(Message::Exit(done)).is_ok() {
+        let _ = rx.recv_timeout(Duration::from_secs(2));
+    }
+    core.engine.shutdown();
+}
+
+/// Whether the interface is in Chinese, following the system when asked to.
+pub(crate) fn chinese(locale: &str) -> bool {
+    locale == "zh-CN"
+        || (locale == "system"
+            && sys_locale::get_locale().is_some_and(|lang| lang.starts_with("zh")))
+}

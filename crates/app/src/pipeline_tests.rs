@@ -87,7 +87,7 @@ fn cleaned_text_falls_back_to_raw_and_only_speech_can_authorize_a_request() {
     prefs
         .extra
         .insert("cloudAi.activeProfileId".into(), json!("one"));
-    let samples = read_pcm(include_bytes!("../../fixtures/zh.wav")).unwrap();
+    let samples = read_pcm(include_bytes!("../../../fixtures/zh.wav")).unwrap();
     let run = |p: &Preferences, pcm: Vec<i16>| {
         let session = Session::new(p, Plan::new(p, "dictate", None), None).unwrap();
         let record = Record::new(p, pcm.len(), "dictate");

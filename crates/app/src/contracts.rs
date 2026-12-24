@@ -1,10 +1,10 @@
 use crate::{
-    models::Installed, panel::View, preferences::Preferences, records::Statistics, store::Record,
+    models::Installed, preferences::Preferences, records::Statistics, store::Record, View,
 };
 use std::fs;
 use ts_rs::TS;
 
-const OUTPUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/contracts.ts");
+const OUTPUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/contracts.ts");
 
 fn declarations() -> String {
     // Serde flattens two open JSON maps. Preferences accept arbitrary keys;

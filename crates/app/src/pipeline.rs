@@ -2,9 +2,9 @@ use crate::{
     policy::Plan,
     preferences::Preferences,
     recognition::Session,
-    recorder::{runtime, TurnClock, ANSWER_LIMIT},
+    recorder::{TurnClock, ANSWER_LIMIT},
     store::Record,
-    text, Core,
+    tasks, text, Core,
 };
 use offhand_routes::writing;
 use offhand_speech::Lease;
@@ -75,7 +75,7 @@ impl Job {
             })?;
             (raw, config.model, "local".to_owned())
         } else {
-            let r = runtime().block_on(async {
+            let r = tasks::runtime().block_on(async {
                 tokio::select! { biased;
                     _=self.cancel.cancelled()=>Err("Canceled".to_owned()),
                     result=self.session.remote(&self.samples)=>result,
@@ -135,7 +135,7 @@ impl Job {
                     writing::generate(profile, &plan.prompt, &text, plan.context.as_ref()).await
                 }
             };
-            let result = runtime()
+            let result = tasks::runtime()
                 .block_on(async {
                     // The editor still needs its transcript when optional writing stalls.
                     // Explicit actions may wait through grace, but may never insert the raw selection.
@@ -282,7 +282,7 @@ mod tests {
         });
         for lang in ["zh", "en", "zh"] {
             let samples =
-                read_pcm(&std::fs::read(format!("../fixtures/{lang}.wav")).unwrap()).unwrap();
+                read_pcm(&std::fs::read(format!("../../fixtures/{lang}.wav")).unwrap()).unwrap();
             let item = Record::new(&prefs, samples.len(), "dictate");
             let job = Job {
                 session: Session::new(&prefs, Plan::new(&prefs, "dictate", None), None).unwrap(),

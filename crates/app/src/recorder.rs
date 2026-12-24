@@ -1,7 +1,6 @@
 mod native;
 
-pub(crate) use native::runtime;
-pub use native::start;
+pub(crate) use native::start;
 
 use crate::{
     delivery::{timeout, Outcome, Permit, GRACE},

@@ -1,8 +1,9 @@
 use crate::{
-    main_only, policy,
+    policy,
     preferences::Preferences,
     store::{message, read_pcm},
-    State,
+    tasks::spawn_blocking,
+    App,
 };
 use offhand_routes::{files, writing, Model, Profile};
 use serde_json::{json, Value};
@@ -10,15 +11,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tauri::WebviewWindow;
 
-#[tauri::command]
-pub fn active_model(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-) -> Result<Option<Model>, String> {
-    main_only(&window)?;
-    let p = state.core.store.prefs()?;
+pub fn active_model(app: &App) -> Result<Option<Model>, String> {
+    let p = app.core.store.prefs()?;
     if p.work_mode != "cloud_api" {
         return Ok(None);
     }
@@ -27,17 +22,14 @@ pub fn active_model(
         ..c.model
     }))
 }
-#[tauri::command]
 pub async fn test_search(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
+    app: &App,
     key: String,
     profile_id: String,
     preview: bool,
 ) -> Result<Value, String> {
-    main_only(&window)?;
     let key = if preview || key.trim().is_empty() {
-        let p = state.core.store.prefs()?;
+        let p = app.core.store.prefs()?;
         let profile = policy::ask_profile(&p, &profile_id);
         if preview {
             return Ok(profile.map_or(Value::Null, |profile| {
@@ -137,23 +129,20 @@ async fn profile_check_sends_the_configured_language_not_the_clip_language() {
     assert_eq!(result.unwrap().text, "ok");
 }
 
-#[tauri::command]
 pub async fn test_service(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
+    app: &App,
     kind: String,
     profile_id: Option<String>,
     language: Option<String>,
 ) -> Result<Value, String> {
-    main_only(&window)?;
-    let _access = state
+    let _access = app
         .maintenance
         .clone()
         .try_read_owned()
         .map_err(|_| "Please finish the current operation")?;
-    let core = state.core.clone();
+    let core = app.core.clone();
     let (p, lease) = if kind == "local" {
-        state.recognition_settings()?
+        app.recognition_settings()?
     } else {
         (core.store.prefs()?, None)
     };
@@ -168,15 +157,15 @@ pub async fn test_service(
         return Ok(result(text, ai.model, ai.provider));
     }
     let pcm = read_pcm(if lang == "zh" {
-        include_bytes!("../../fixtures/zh.wav")
+        include_bytes!("../../../fixtures/zh.wav")
     } else {
-        include_bytes!("../../fixtures/en.wav")
+        include_bytes!("../../../fixtures/en.wav")
     })?;
     match kind.as_str() {
         "local" => {
             let lease = lease.ok_or("Select local recognition before testing a model")?;
             let name = p.model.clone();
-            let text = tauri::async_runtime::spawn_blocking(move || {
+            let text = spawn_blocking(move || {
                 let config = core.models.config(&p)?;
                 let analysis = offhand_speech::analyze(&pcm).ok();
                 lease.decode(&config, &pcm, analysis.as_ref(), || false)

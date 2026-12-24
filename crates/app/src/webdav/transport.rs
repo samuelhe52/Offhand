@@ -5,7 +5,6 @@ use listing::Entry;
 use reqwest::{header, Client, Method, RequestBuilder, Response, Url};
 use sha2::{Digest, Sha256};
 use std::{path::Path, time::Duration};
-use tauri::AppHandle;
 use tokio::{fs::File, io::AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 
@@ -60,8 +59,9 @@ impl Archive {
     #[cfg(test)]
     pub(crate) fn fixture(status: u16, content: Vec<u8>) -> Self {
         use tokio::io::{AsyncBufReadExt, BufReader};
-        let listener =
-            tauri::async_runtime::block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let listener = crate::tasks::runtime()
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
         let url = format!(
             "http://{}/original/offhand-backup-test.zip",
             listener.local_addr().unwrap()
@@ -73,7 +73,7 @@ impl Archive {
             .get(url)
             .timeout(Duration::from_secs(3));
         let bytes = content.len() as u64;
-        tauri::async_runtime::spawn(async move {
+        crate::tasks::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
             let mut io = BufReader::new(socket);
             let mut line = String::new();
@@ -166,7 +166,7 @@ impl<'a> Remote<'a> {
             }
             body.extend_from_slice(&chunk);
         }
-        tauri::async_runtime::spawn_blocking(move || listing::parse(&body, &base))
+        crate::tasks::spawn_blocking(move || listing::parse(&body, &base))
             .await
             .map_err(|_| "invalidListing")?
     }
@@ -233,7 +233,7 @@ impl<'a> Remote<'a> {
     // No argument can select the source folder for a mutating method.
     pub(super) async fn publish(
         &self,
-        app: &AppHandle,
+        app: &crate::App,
         path: &Path,
         bytes: u64,
         name: &str,

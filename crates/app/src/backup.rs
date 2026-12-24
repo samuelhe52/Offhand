@@ -11,7 +11,8 @@ mod tests;
 use crate::{
     preferences::Preferences,
     store::{message, Store},
-    State,
+    tasks::spawn_blocking,
+    App,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -22,8 +23,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{atomic::Ordering, Mutex},
 };
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 pub use export::{write_zip, Export};
@@ -38,43 +37,39 @@ const ORIGINAL: &str = "original_backup";
 const APP: &str = "offhand";
 const FOLDER_PREFIX: &str = "Clips-";
 
-struct Transfers {
+pub(crate) struct Transfers {
     root: PathBuf,
     pending: Mutex<Option<Ticket>>,
 }
 
-pub fn setup(app: &AppHandle) -> Result<(), String> {
-    let root = app
-        .path()
-        .app_local_data_dir()
-        .map_err(message)?
-        .join("Restored recordings");
-    fs::create_dir_all(&root).map_err(message)?;
-    // An abrupt exit can leave a folder between create and SQL commit. Only
-    // remove directories explicitly marked unfinished and never committed.
-    let state = app.state::<State>();
-    for entry in fs::read_dir(&root).map_err(message)? {
-        let entry = entry.map_err(message)?;
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        if !name.starts_with(FOLDER_PREFIX) || !entry.file_type().map_err(message)?.is_dir() {
-            continue;
-        }
-        let marker = entry.path().join(".incomplete");
-        if marker.is_file() {
-            if state.core.store.get::<bool>(&folder_key(&name))? {
-                fs::remove_file(marker).map_err(message)?;
-            } else {
-                fs::remove_dir_all(entry.path()).map_err(message)?;
+impl Transfers {
+    pub(crate) fn open(dir: &Path, store: &Store) -> Result<Self, String> {
+        let root = dir.join("Restored recordings");
+        fs::create_dir_all(&root).map_err(message)?;
+        // An abrupt exit can leave a folder between create and SQL commit. Only
+        // remove directories explicitly marked unfinished and never committed.
+        for entry in fs::read_dir(&root).map_err(message)? {
+            let entry = entry.map_err(message)?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !name.starts_with(FOLDER_PREFIX) || !entry.file_type().map_err(message)?.is_dir() {
+                continue;
+            }
+            let marker = entry.path().join(".incomplete");
+            if marker.is_file() {
+                if store.get::<bool>(&folder_key(&name))? {
+                    fs::remove_file(marker).map_err(message)?;
+                } else {
+                    fs::remove_dir_all(entry.path()).map_err(message)?;
+                }
             }
         }
+        Ok(Self {
+            root,
+            pending: Mutex::default(),
+        })
     }
-    app.manage(Transfers {
-        root,
-        pending: Mutex::default(),
-    });
-    Ok(())
 }
 
 #[cfg(test)]
@@ -273,26 +268,16 @@ fn stage(
     Ok(preview)
 }
 
-pub fn inspect(app: &AppHandle, path: &Path) -> Result<Value, String> {
-    stage(
-        &app.state::<Transfers>(),
-        &app.state::<State>().core.store,
-        path,
-        None,
-    )
+pub fn inspect(app: &App, path: &Path) -> Result<Value, String> {
+    stage(&app.transfers, &app.core.store, path, None)
 }
 
 pub(crate) fn inspect_remote(
-    app: &AppHandle,
+    app: &App,
     path: &Path,
     source: crate::webdav::Archive,
 ) -> Result<Value, String> {
-    stage(
-        &app.state::<Transfers>(),
-        &app.state::<State>().core.store,
-        path,
-        Some(source),
-    )
+    stage(&app.transfers, &app.core.store, path, Some(source))
 }
 
 impl Ticket {
@@ -304,10 +289,9 @@ impl Ticket {
             Source::File(path) => {
                 copy_source(path, std::io::sink(), MAX_ZIP).map_err(|_| CHANGED)? == self.digest
             }
-            Source::WebDav(remote) => {
-                tauri::async_runtime::block_on(remote.unchanged(&self.digest))
-                    .map_err(|_| CHANGED)?
-            }
+            Source::WebDav(remote) => crate::tasks::runtime()
+                .block_on(remote.unchanged(&self.digest))
+                .map_err(|_| CHANGED)?,
         };
         same.then_some(()).ok_or_else(|| CHANGED.into())
     }
@@ -365,26 +349,18 @@ impl Ticket {
     }
 }
 
-#[tauri::command]
-pub async fn backup_export(
-    window: WebviewWindow,
-    app: AppHandle,
-    path: PathBuf,
-    selection: Export,
-) -> Result<(), String> {
-    crate::main_only(&window)?;
-    let state = app.state::<State>();
-    let guard = state.maintenance.clone().read_owned().await;
-    let core = state.core.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn export_to(app: &App, path: PathBuf, selection: Export) -> Result<(), String> {
+    let guard = app.maintenance.clone().read_owned().await;
+    let app = app.clone();
+    spawn_blocking(move || {
         let _guard = guard;
         export::local(
-            &core.store,
-            &app.state::<Transfers>().root,
+            &app.core.store,
+            &app.transfers.root,
             &path,
             selection,
             |progress| {
-                let _ = app.emit_to("main", "backup-export-progress", progress);
+                app.shell.emit("backup-export-progress", json!(progress));
             },
         )
     })
@@ -392,50 +368,31 @@ pub async fn backup_export(
     .map_err(message)?
 }
 
-#[tauri::command]
-pub async fn backup_inspect(
-    window: WebviewWindow,
-    app: AppHandle,
-    path: PathBuf,
-) -> Result<Value, String> {
-    crate::main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(move || inspect(&app, &path))
+pub async fn inspect_file(app: &App, path: PathBuf) -> Result<Value, String> {
+    let app = app.clone();
+    spawn_blocking(move || inspect(&app, &path))
         .await
         .map_err(message)?
 }
 
-#[tauri::command]
-pub async fn backup_cancel(
-    window: WebviewWindow,
-    app: AppHandle,
-    token: String,
-) -> Result<(), String> {
-    crate::main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _ = app.state::<Transfers>().take(&token);
+pub async fn cancel(app: &App, token: String) -> Result<(), String> {
+    let app = app.clone();
+    spawn_blocking(move || {
+        let _ = app.transfers.take(&token);
     })
     .await
     .map_err(message)
 }
 
-#[tauri::command]
-pub async fn backup_apply(
-    window: WebviewWindow,
-    app: AppHandle,
-    token: String,
-    mic: Option<String>,
-) -> Result<Value, String> {
-    crate::main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let transfers = app.state::<Transfers>();
-        let mut ticket = transfers.take(&token)?;
-        let state = app.state::<State>();
+pub async fn apply(app: &App, token: String, mic: Option<String>) -> Result<Value, String> {
+    let app = app.clone();
+    spawn_blocking(move || {
+        let mut ticket = app.transfers.take(&token)?;
         // Reject stale credentials before attempting any network I/O. Keep only
         // the DAV gate during the request; activate checks the revision again.
-        let dav = app.state::<crate::webdav::Service>();
         let _dav = if matches!(ticket.source, Source::WebDav(_)) {
-            let guard = dav.gate.try_lock().map_err(|_| BUSY)?;
-            if revision(&state.core.store.lock())? != ticket.revision {
+            let guard = app.webdav.gate.try_lock().map_err(|_| BUSY)?;
+            if revision(&app.core.store.lock())? != ticket.revision {
                 return Err(CHANGED.into());
             }
             Some(guard)
@@ -443,62 +400,50 @@ pub async fn backup_apply(
             None
         };
         ticket.verify_source(mic.as_deref())?;
-        let _maintenance = state
+        let _maintenance = app
             .maintenance
             .clone()
             .try_write_owned()
             .map_err(|_| BUSY)?;
-        let _settings = state.settings_lock.lock().unwrap();
-        if state.busy.load(Ordering::Acquire) {
+        let _settings = app.settings_lock.lock().unwrap();
+        if app.busy.load(Ordering::Acquire) {
             return Err(BUSY.into());
         }
-        let folder = ticket.activate(&state.core.store, &transfers.root, |old, next| {
-            crate::apply_runtime(&app, old, next)
+        let folder = ticket.activate(&app.core.store, &app.transfers.root, |old, next| {
+            app.apply_runtime(old, next)
         })?;
         // Identical row IDs can now refer to different WAVs. Notify the
         // player as soon as activation commits, before refreshing settings.
-        let _ = app.emit_to(
-            "main",
+        app.shell.emit(
             "history-changed",
             json!({"replaced": ticket.collections.replaces_history()}),
         );
         // The preview promises absent History is untouched, even if a shorter
         // retention preference is imported. Leave expiry to normal maintenance.
         ticket.old.audio_retention_days = ticket.next.audio_retention_days;
-        crate::after_save(&app, &ticket.old, &ticket.next)?;
-        Ok(json!({"folder":folder, "path":folder.as_ref().map(|name|transfers.root.join(name))}))
+        app.after_save(&ticket.old, &ticket.next)?;
+        Ok(json!({"folder":folder, "path":folder.as_ref().map(|name|app.transfers.root.join(name))}))
     })
     .await
     .map_err(message)?
 }
 
-#[tauri::command]
-pub async fn backup_open_folder(
-    window: WebviewWindow,
-    app: AppHandle,
-    folder: String,
-) -> Result<(), String> {
-    crate::main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn open_folder(app: &App, folder: String) -> Result<(), String> {
+    let app = app.clone();
+    spawn_blocking(move || {
         if !folder.starts_with(FOLDER_PREFIX)
             || !folder
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            || !app
-                .state::<State>()
-                .core
-                .store
-                .get::<bool>(&folder_key(&folder))?
+            || !app.core.store.get::<bool>(&folder_key(&folder))?
         {
             return Err(INVALID.into());
         }
-        let path = app.state::<Transfers>().root.join(folder);
+        let path = app.transfers.root.join(folder);
         if !fs::symlink_metadata(&path).map_err(message)?.is_dir() {
             return Err(INVALID.into());
         }
-        app.opener()
-            .open_path(path.to_string_lossy().into_owned(), None::<&str>)
-            .map_err(message)
+        app.shell.open_path(&path)
     })
     .await
     .map_err(message)?

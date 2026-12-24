@@ -1,48 +1,38 @@
 use super::{Feedback, History, Host, Message, Turn, Update};
-use crate::{panel::View, preferences::Preferences, State};
+use crate::{preferences::Preferences, App, View};
+use serde_json::Value;
 use std::sync::{
     atomic::Ordering,
     mpsc::{Receiver, Sender},
 };
-use tauri::{AppHandle, Emitter, Manager};
-
-// Live capture and synchronous History retries share the desktop executor.
-pub(crate) fn runtime() -> tokio::runtime::Handle {
-    let tauri::async_runtime::RuntimeHandle::Tokio(handle) = tauri::async_runtime::handle();
-    handle
-}
 
 struct Desktop {
-    app: AppHandle,
+    app: App,
     view: View,
 }
 
-pub fn start(app: AppHandle, rx: Receiver<Message>, tx: Sender<Message>) {
-    let state = app.state::<State>();
-    let core = state.core.clone();
-    let maintenance = state.maintenance.clone();
-    let view = View {
-        phase: "idle",
-        ..View::default()
-    };
+pub(crate) fn start(app: App, rx: Receiver<Message>, tx: Sender<Message>) {
+    let core = app.core.clone();
+    let maintenance = app.maintenance.clone();
+    let view = app.session();
     super::spawn(Desktop { app, view }, core, maintenance, rx, tx);
 }
 
 impl Host for Desktop {
     fn recognition_settings(&self) -> Result<(Preferences, Option<offhand_speech::Lease>), String> {
-        self.app.state::<State>().recognition_settings()
+        self.app.recognition_settings()
     }
 
     fn choose_preset(&self, id: &str) -> Result<(), String> {
-        crate::choose_preset(&self.app, id)
+        self.app.choose_preset(id)
     }
 
     fn toggle_ai(&self) -> Result<(), String> {
-        crate::toggle_ai(&self.app)
+        self.app.toggle_ai()
     }
 
     fn copy_result(&self, turn: Turn) -> Result<(), String> {
-        crate::copy_result(self.app.clone(), self.app.state::<State>(), turn)
+        self.app.copy_result(turn)
     }
 
     fn log(&self, level: &str, event: &str) {
@@ -50,23 +40,15 @@ impl Host for Desktop {
     }
 
     fn history(&self, change: History) {
+        let shell = &self.app.shell;
         match change {
-            History::Changed => {
-                let _ = self.app.emit_to("main", "history-changed", ());
-            }
-            History::Removed => {
-                let _ = self.app.emit("history-changed", ());
-            }
+            History::Changed | History::Removed => shell.emit("history-changed", Value::Null),
             History::RecordingFailed => {
                 self.log("error", "storage_error");
-                let _ = self
-                    .app
-                    .emit_to("main", "storage-error", "Could not save this recording");
+                shell.emit("storage-error", "Could not save this recording".into());
             }
             History::ResultFailed => {
-                let _ = self
-                    .app
-                    .emit_to("main", "storage-error", "Could not save the result");
+                shell.emit("storage-error", "Could not save the result".into());
             }
         }
     }
@@ -76,15 +58,14 @@ impl Host for Desktop {
         if !apply(&mut self.view, update) {
             return;
         }
-        let state = self.app.state::<State>();
         let phase = self.view.phase;
         if phase != previous {
-            if let Some(listener) = state.keys.lock().unwrap().as_ref() {
+            if let Some(listener) = self.app.keys.lock().unwrap().as_ref() {
                 listener.set_cleanup_enabled(phase == "recording" && self.view.cleanup.is_some());
                 listener.set_cancel_enabled(phase != "idle");
                 listener.set_copy_enabled(phase == "paste");
             }
-            state.busy.store(
+            self.app.busy.store(
                 matches!(
                     phase,
                     "preparing" | "recording" | "processing" | "grace" | "inserting"
@@ -92,7 +73,8 @@ impl Host for Desktop {
                 Ordering::Release,
             );
         }
-        state.panel.send(&self.app, self.view.clone());
+        *self.app.view.lock().unwrap() = self.view.clone();
+        self.app.shell.present(&self.view);
     }
 }
 

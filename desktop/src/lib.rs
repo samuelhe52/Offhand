@@ -1,392 +1,146 @@
-mod adopt;
-mod backup;
-#[cfg(test)]
-mod contracts;
-mod credentials;
-mod delivery;
-mod models;
 mod panel;
-mod pipeline;
-mod policy;
-mod preferences;
-mod recognition;
-mod recorder;
-mod records;
-mod reports;
-mod services;
-mod store;
-mod styles;
-mod system;
-mod text;
-mod webdav;
 
-use models::Models;
-use offhand_keys::{Edge, Event, Listener};
-use panel::{Panel, View};
-use preferences::Preferences;
-use recorder::Message;
-use serde_json::{json, Map, Value};
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
-    },
-    thread,
-};
-use store::{message, Store};
+use offhand_app::{panel_may, App, Report, Shell, View};
+use panel::Panel;
+use serde_json::Value;
+use std::{path::Path, sync::Mutex};
 use tauri::{
+    ipc::{Invoke, InvokeBody, InvokeResolver, Response},
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WebviewWindow,
+    AppHandle, Emitter, Manager, Wry,
 };
 use tauri_plugin_autostart::ManagerExt as AutoStart;
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
-struct Core {
-    store: Store,
-    models: Models,
-    engine: offhand_speech::Engine,
+fn message(error: impl std::fmt::Display) -> String {
+    error.to_string()
 }
 
-struct State {
-    core: Arc<Core>,
-    keys: Mutex<Option<Listener>>,
-    key_error: Mutex<String>,
-    settings_lock: Mutex<()>,
-    tx: mpsc::Sender<Message>,
+struct Desktop {
+    app: AppHandle,
     panel: Panel,
-    busy: AtomicBool,
-    maintenance: Arc<tokio::sync::RwLock<()>>,
 }
 
-impl State {
-    fn shortcuts(&self, p: &Preferences) -> Result<(), String> {
-        let mut current = self.keys.lock().unwrap();
-        if let Some(listener) = current.as_ref() {
-            return listener.replace(p.bindings());
-        }
-        let (send, keys) = mpsc::channel();
-        let listener = offhand_keys::listen(p.bindings(), send)?;
-        let tx = self.tx.clone();
-        thread::spawn(move || {
-            for key in keys {
-                if tx.send(Message::Key(key)).is_err() {
-                    break;
-                }
-            }
-        });
-        *current = Some(listener);
-        Ok(())
+impl Shell for Desktop {
+    fn emit(&self, event: &str, payload: Value) {
+        let _ = self.app.emit_to("main", event, payload);
     }
-    fn connect(&self, p: &Preferences) {
-        let error = self.shortcuts(p).err().unwrap_or_default();
-        *self.key_error.lock().unwrap() = error;
+    fn present(&self, view: &View) {
+        self.panel.send(&self.app, view);
     }
-    fn send(&self, action: &str) -> Result<(), String> {
-        self.tx
-            .send(Message::Key(Event {
-                action: action.into(),
-                edge: Edge::Down,
-            }))
+    fn copy(&self, text: String) -> Result<(), String> {
+        self.app.clipboard().write_text(text).map_err(message)
+    }
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.app
+            .opener()
+            .open_url(url, None::<&str>)
             .map_err(message)
     }
-}
-
-fn main_only(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == "main" {
-        Ok(())
-    } else {
-        Err("Open Offhand to use this command".into())
+    fn open_path(&self, path: &Path) -> Result<(), String> {
+        self.app
+            .opener()
+            .open_path(path.to_string_lossy(), None::<&str>)
+            .map_err(message)
     }
-}
-
-fn apply_runtime(app: &AppHandle, old: &Preferences, next: &Preferences) -> Result<(), String> {
-    let state = app.state::<State>();
-    next.check()?;
-    let changes = |p: &Preferences| {
-        p.bindings()
-            .into_iter()
-            .map(|b| (b.action, b.shortcut))
-            .collect::<Vec<_>>()
-    };
-    let rebind = changes(old) != changes(next);
-    if rebind && state.keys.lock().unwrap().is_some() {
-        state.shortcuts(next)?
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        self.app.opener().reveal_item_in_dir(path).map_err(message)
     }
-    if old.launch_at_login != next.launch_at_login {
-        let result = if next.launch_at_login {
-            app.autolaunch().enable()
-        } else {
-            app.autolaunch().disable()
-        };
-        if let Err(e) = result {
-            if rebind {
-                state.connect(old)
-            }
-            return Err(message(e));
-        }
+    fn opens_at_login(&self) -> Result<bool, String> {
+        self.app.autolaunch().is_enabled().map_err(message)
     }
-    Ok(())
-}
-fn save(app: &AppHandle, old: &Preferences, next: &Preferences) -> Result<(), String> {
-    apply_runtime(app, old, next)?;
-    if let Err(e) = app.state::<State>().core.store.set("settings", next) {
-        let _ = apply_runtime(app, next, old);
-        return Err(e);
+    fn set_open_at_login(&self, on: bool) -> Result<(), String> {
+        let login = self.app.autolaunch();
+        if on { login.enable() } else { login.disable() }.map_err(message)
     }
-    after_save(app, old, next)
-}
-fn after_save(app: &AppHandle, old: &Preferences, next: &Preferences) -> Result<(), String> {
-    let state = app.state::<State>();
-    let engine = &state.core.engine;
-    engine.set_idle(next.idle);
-    if old.model != next.model
-        || old.device != next.device
-        || old.accelerator != next.accelerator
-        || old.work_mode != next.work_mode
-    {
-        engine.unload();
-    }
-    if old.audio_retention_days != next.audio_retention_days {
-        state.core.store.expire(next.audio_retention_days)?;
-        let _ = app.emit_to("main", "history-changed", ());
-    }
-    if old.locale != next.locale {
+    fn localize(&self, chinese: bool) {
         #[cfg(target_os = "macos")]
-        app.set_menu(application_menu(app, chinese(&next.locale)).map_err(message)?)
-            .map_err(message)?;
-        refresh_tray(app, chinese(&next.locale));
+        if let Ok(menu) = application_menu(&self.app, chinese) {
+            let _ = self.app.set_menu(menu);
+        }
+        refresh_tray(&self.app, chinese);
     }
-    let _ = app.emit_to("main", "preferences-changed", ());
-    Ok(())
-}
-fn choose_preset(app: &AppHandle, id: &str) -> Result<(), String> {
-    let state = app.state::<State>();
-    let _guard = state.settings_lock.lock().unwrap();
-    let prefs = state.core.store.prefs()?;
-    let mut next = prefs.clone();
-    next.extra.insert("activePresetId".into(), json!(id));
-    save(app, &prefs, &next)
-}
-fn toggle_ai(app: &AppHandle) -> Result<(), String> {
-    let state = app.state::<State>();
-    let _guard = state.settings_lock.lock().unwrap();
-    let prefs = state.core.store.prefs()?;
-    let mut next = prefs.clone();
-    next.ai_enabled = !next.ai_enabled;
-    save(app, &prefs, &next)
 }
 
-#[tauri::command]
-fn preferences(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-) -> Result<Preferences, String> {
-    main_only(&window)?;
-    let mut p = state.core.store.prefs()?;
-    if let Ok(registered) = window.app_handle().autolaunch().is_enabled() {
-        p.launch_at_login = registered;
-    }
-    Ok(p.visible())
-}
-#[tauri::command]
-fn configure(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: tauri::State<'_, State>,
-    mut patch: Map<String, Value>,
-) -> Result<Preferences, String> {
-    main_only(&window)?;
-    let _guard = state.settings_lock.lock().unwrap();
-    let mut prefs = state.core.store.prefs()?;
-    if patch.contains_key("launchAtLogin") {
-        prefs.launch_at_login = app.autolaunch().is_enabled().map_err(message)?;
-    }
-    if patch.keys().any(|k| k.starts_with("webdav.")) {
-        return Err("Use WebDAV settings to confirm the backup destination".into());
-    }
-    credentials::resolve(&prefs, &mut patch)?;
-    let mut merged = serde_json::to_value(&prefs).map_err(message)?;
-    merged.as_object_mut().unwrap().extend(patch);
-    let next: Preferences = serde_json::from_value(merged).map_err(message)?;
-    save(&app, &prefs, &next)?;
-    Ok(next.visible())
-}
-#[tauri::command]
-fn session(state: tauri::State<'_, State>) -> View {
-    state.panel.0.lock().unwrap().clone()
-}
-#[tauri::command]
-fn command(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    action: String,
-    turn: Option<u64>,
-) -> Result<(), String> {
-    if !matches!(action.as_str(), "cancel" | "dismiss" | "stop") {
-        main_only(&window)?;
-        if !matches!(
-            action.as_str(),
-            "toggle" | "ask" | "translate" | "toggle-default-ai"
-        ) {
-            return Err("Unknown action".into());
-        }
-    }
-    if let Some(turn) = turn {
-        return state
-            .tx
-            .send(Message::Control(
-                turn,
-                Event {
-                    action,
-                    edge: Edge::Down,
-                },
-            ))
-            .map_err(message);
-    }
-    main_only(&window)?;
-    state.send(&action)
-}
-#[tauri::command]
-fn copy_result(app: AppHandle, state: tauri::State<'_, State>, turn: u64) -> Result<(), String> {
-    let snapshot = state.panel.0.lock().unwrap();
-    if snapshot.turn != turn || snapshot.text.is_empty() {
-        return Err("Result no longer available".into());
-    }
-    let text = snapshot.text.clone();
-    drop(snapshot);
-    app.clipboard().write_text(text).map_err(message)?;
-    state.tx.send(Message::Copied(turn)).map_err(message)
-}
-#[tauri::command]
-fn copy_text(window: WebviewWindow, app: AppHandle, text: String) -> Result<(), String> {
-    main_only(&window)?;
-    app.clipboard().write_text(text).map_err(message)
-}
-#[tauri::command]
-fn shortcut_edit(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    paused: bool,
-) -> Result<(), String> {
-    main_only(&window)?;
-    if let Some(keys) = state.keys.lock().unwrap().as_ref() {
-        keys.set_paused(paused)
+/// Passes a page's request to the core, apart from the few that need a window,
+/// a dialog or raw bytes.
+fn handle(invoke: Invoke<Wry>) -> bool {
+    let Invoke {
+        message: request,
+        resolver,
+        ..
+    } = invoke;
+    let page = request.webview_ref().label().to_owned();
+    let handle = request.webview_ref().app_handle().clone();
+    let Some(app) = handle.try_state::<App>().map(|app| app.inner().clone()) else {
+        resolver.reject("Offhand is still starting");
+        return true;
     };
-    Ok(())
-}
-#[tauri::command]
-fn health(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    prompt: bool,
-    reconnect: bool,
-) -> Result<Value, String> {
-    main_only(&window)?;
-    let permission = offhand_platform::permissions(prompt);
-    if reconnect && permission {
-        state.connect(&state.core.store.prefs()?)
+    let name = request.command();
+    let args = match request.payload() {
+        InvokeBody::Json(args) => args.clone(),
+        InvokeBody::Raw(raw) if page == "main" && name == "diagnostic_report" => {
+            save_report(handle, &app, raw, resolver);
+            return true;
+        }
+        InvokeBody::Raw(_) => {
+            resolver.reject("Unexpected data");
+            return true;
+        }
+    };
+    if page == "overlay" && name == "overlay_hit" {
+        resolver.respond(overlay_hit(&handle, &args).map_err(Into::into));
+    } else if page != "main" && !panel_may(name, &args) {
+        resolver.reject("Open Offhand to use this command");
+    } else if name == "recording" {
+        let id = args["id"].as_str().unwrap_or_default().to_owned();
+        tauri::async_runtime::spawn_blocking(move || {
+            resolver.respond(app.recording(&id).map(Response::new).map_err(Into::into))
+        });
+    } else {
+        app.call(name, args, move |reply| {
+            resolver.respond(reply.map_err(Into::into))
+        });
     }
-    Ok(
-        json!({"permission":permission,"keys":state.keys.lock().unwrap().is_some(),"keyError":*state.key_error.lock().unwrap(),
-        "loaded":state.core.engine.loaded(),"os":std::env::consts::OS,"version":window.app_handle().package_info().version.to_string(),
-        "microphone":system::mic_permission(),"secureInput":system::secure_input(),
-        "controlSettings":offhand_platform::control_settings(),
-        "previousApp":offhand_platform::is_running(adopt::PREVIOUS),
-        "translocated":std::env::current_exe().is_ok_and(|p|p.components().any(|part|part.as_os_str()=="AppTranslocation"))}),
-    )
+    true
 }
-#[tauri::command]
-async fn devices(window: WebviewWindow) -> Result<Vec<offhand_input::Device>, String> {
-    main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(offhand_input::devices)
-        .await
-        .map_err(message)?
+
+fn overlay_hit(app: &AppHandle, args: &Value) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("overlay")
+        .ok_or("The panel is closed")?;
+    let rects = serde_json::from_value(args["rects"].clone()).map_err(message)?;
+    let ratio = args["ratio"].as_f64().unwrap_or(1.);
+    panel::hit(&window, rects, ratio, args["previous"].as_bool()).map_err(message)
 }
-#[tauri::command]
-async fn accelerators(window: WebviewWindow) -> Result<Vec<String>, String> {
-    main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(offhand_speech::devices)
-        .await
-        .map_err(message)
-}
-#[tauri::command]
-fn weights(state: tauri::State<'_, State>) -> Vec<models::Installed> {
-    state.core.models.list()
-}
-#[tauri::command]
-async fn model(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: tauri::State<'_, State>,
-    action: String,
-    id: String,
-) -> Result<(), String> {
-    main_only(&window)?;
-    if action == "load" {
-        return models::preload(&state, &id)?.await.map_err(message)?;
-    }
-    let _guard = state
-        .maintenance
-        .clone()
-        .try_read_owned()
-        .map_err(|_| "Please finish the current operation")?;
-    let core = state.core.clone();
-    let prefs = core.store.prefs()?;
-    match action.as_str() {
-        "download" => {
-            core.models
-                .download(&id, &prefs.source, |bytes, total| {
-                    let _ = app.emit_to(
-                        "main",
-                        "download",
-                        json!({"id":id,"bytes":bytes,"total":total}),
-                    );
-                })
-                .await
-        }
-        "pause" => {
-            core.models.cancel();
-            Ok(())
-        }
-        "unload" => {
-            core.engine.unload();
-            Ok(())
-        }
-        "delete" => {
-            if state.busy.load(Ordering::Acquire) {
-                return Err("Wait until dictation finishes".into());
-            }
-            core.delete_model(&prefs.model, &id)
-        }
-        _ => Err("Unknown model operation".into()),
-    }
-}
-#[tauri::command]
-async fn recording(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    id: String,
-) -> Result<tauri::ipc::Response, String> {
-    main_only(&window)?;
-    state
-        .core
-        .store
-        .recording(&id)
-        .map(tauri::ipc::Response::new)
-}
-#[tauri::command]
-fn remove_record(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    id: String,
-) -> Result<(), String> {
-    main_only(&window)?;
-    let _guard = state
-        .maintenance
-        .try_read()
-        .map_err(|_| "Please finish the current operation")?;
-    state.core.store.delete(&id)
+
+/// Replies false when the save dialog is dismissed.
+fn save_report(handle: AppHandle, app: &App, raw: &[u8], resolver: InvokeResolver<Wry>) {
+    let report = match app.report(raw) {
+        Ok(report) => report,
+        Err(error) => return resolver.reject(error),
+    };
+    let label = if app.in_chinese() {
+        "诊断包"
+    } else {
+        "Diagnostics archive"
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = handle
+            .dialog()
+            .file()
+            .set_file_name(Report::file_name())
+            .add_filter(label, &["zip"])
+            .blocking_save_file();
+        let saved = path.map_or(Ok(false), |path| {
+            let path = path.into_path().map_err(message)?;
+            report.save(&path).map(|()| true)
+        });
+        resolver.respond(saved.map_err(Into::into));
+    });
 }
 
 // The single-instance socket can receive requests while the profile is
@@ -438,12 +192,6 @@ fn reveal(app: &AppHandle) {
         let _ = main.show();
         let _ = main.set_focus();
     }
-}
-/// Whether the interface is in Chinese, following the system when asked to.
-pub(crate) fn chinese(locale: &str) -> bool {
-    locale == "zh-CN"
-        || (locale == "system"
-            && sys_locale::get_locale().is_some_and(|lang| lang.starts_with("zh")))
 }
 #[cfg(target_os = "macos")]
 fn application_menu(app: &AppHandle, zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
@@ -562,7 +310,7 @@ fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
             "open" => reveal(app),
             "quit" => app.exit(0),
             action @ ("toggle" | "toggle-default-ai") => {
-                let _ = app.state::<State>().send(action);
+                let _ = app.state::<App>().command(action, None);
             }
             _ => (),
         })
@@ -584,92 +332,22 @@ fn tray(app: &AppHandle, zh: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-fn stop_native(tx: &mpsc::Sender<Message>, core: &Core) {
-    let (done, rx) = mpsc::channel();
-    if tx.send(Message::Exit(done)).is_ok() {
-        let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
-    }
-    core.engine.shutdown();
-}
-
-#[cfg(target_os = "macos")]
-fn on_terminate(state: &State) {
-    use std::sync::{OnceLock, Weak};
-    static DESKTOP: OnceLock<(mpsc::Sender<Message>, Weak<Core>)> = OnceLock::new();
-    extern "C" fn terminate() {
-        if let Some((tx, core)) = DESKTOP.get() {
-            if let Some(core) = core.upgrade() {
-                stop_native(tx, &core);
-            }
-        }
-    }
-    if DESKTOP
-        .set((state.tx.clone(), Arc::downgrade(&state.core)))
-        .is_ok()
-    {
-        offhand_platform::on_terminate(terminate);
-    }
-}
-
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     if let Some(main) = app.get_webview_window("main") {
         main.set_decorations(false)?;
     }
-    let path = app.path().app_local_data_dir()?;
-    let adopted = adopt::previous_profile(&path)?;
-    let store = Store::open(&path)?;
-    let mut prefs = store.prefs()?;
-    // Reinstalling or disabling the OS login entry must not silently re-enable it.
-    if let Ok(registered) = app.autolaunch().is_enabled() {
-        if registered != prefs.launch_at_login {
-            prefs.launch_at_login = registered;
-            store.set("settings", &prefs)?;
-        }
-    }
-    store.expire(prefs.audio_retention_days)?;
-    let engine = offhand_speech::Engine::new();
-    engine.set_idle(prefs.idle);
-    let root: Option<std::path::PathBuf> = store.get("model_root")?;
-    let core = Arc::new(Core {
-        store,
-        engine,
-        models: Models::new(
-            root.filter(|dir| dir.is_dir())
-                .unwrap_or_else(|| path.join("models")),
-        )?,
-    });
-    let (tx, rx) = mpsc::channel();
-    let state = State {
-        core,
-        keys: Mutex::new(None),
-        key_error: Mutex::new(String::new()),
-        settings_lock: Mutex::new(()),
-        tx: tx.clone(),
-        busy: AtomicBool::new(false),
-        maintenance: Arc::default(),
-        panel: Panel(Mutex::new(View {
-            phase: "idle",
-            ..View::default()
-        })),
-    };
-    if offhand_platform::permissions(false) {
-        state.connect(&prefs)
-    }
-    #[cfg(target_os = "macos")]
-    on_terminate(&state);
-    app.manage(state);
-    backup::setup(app.handle())?;
-    webdav::start(app.handle().clone());
-    reports::log(app.handle(), "info", "startup");
-    if adopted {
-        reports::log(app.handle(), "info", "profile_copied");
-    }
-    recorder::start(app.handle().clone(), rx, tx);
-    drop(models::preload(&app.state::<State>(), &prefs.model));
+    let opened = App::open(
+        app.path().app_local_data_dir()?,
+        Desktop {
+            app: app.handle().clone(),
+            panel: Panel::default(),
+        },
+    )?;
+    app.manage(opened.app);
     #[cfg(target_os = "macos")]
     {
-        app.set_menu(application_menu(app.handle(), chinese(&prefs.locale))?)?;
+        app.set_menu(application_menu(app.handle(), opened.chinese)?)?;
         app.on_menu_event(|app, event| {
             let sheet = match event.id().as_ref() {
                 "app-settings" => "general",
@@ -681,11 +359,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let _ = app.emit_to("main", "open-sheet", sheet);
         });
     }
-    tray(app.handle(), chinese(&prefs.locale))?;
-    // macOS asks for permissions again under the new name, so show the app once.
-    let hidden = !adopted
-        && prefs.onboarding_complete
-        && (prefs.start_hidden || std::env::args().any(|a| a == "--background"));
+    tray(app.handle(), opened.chinese)?;
+    let background = std::env::args().any(|arg| arg == "--background");
+    let hidden = opened.may_hide && (opened.start_hidden || background);
     #[cfg(target_os = "macos")]
     if hidden {
         app.handle()
@@ -727,72 +403,19 @@ pub fn run() {
                         .set_activation_policy(tauri::ActivationPolicy::Accessory);
                 }
                 if matches!(event, tauri::WindowEvent::Focused(false)) {
-                    if let Some(state) = window.try_state::<State>() {
-                        if let Some(keys) = state.keys.lock().unwrap().as_ref() {
-                            keys.set_paused(false)
-                        }
+                    if let Some(app) = window.try_state::<App>() {
+                        app.pause_shortcuts(false)
                     }
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            preferences,
-            configure,
-            session,
-            command,
-            panel::overlay_hit,
-            copy_result,
-            copy_text,
-            shortcut_edit,
-            health,
-            system::grant,
-            system::test_microphone,
-            system::active_app,
-            system::open_link,
-            system::reveal_file_in_folder,
-            system::read_words,
-            system::write_words,
-            system::library,
-            system::catalog,
-            services::active_model,
-            services::test_service,
-            services::test_search,
-            models::model_folder,
-            devices,
-            accelerators,
-            weights,
-            model,
-            records::query_history,
-            records::statistics,
-            records::edit_record,
-            records::retry_record,
-            records::export_records,
-            reports::diagnostic_log,
-            reports::open_log_folder,
-            reports::diagnostic_preview,
-            reports::diagnostic_report,
-            backup::backup_export,
-            backup::backup_inspect,
-            backup::backup_apply,
-            backup::backup_cancel,
-            backup::backup_open_folder,
-            webdav::webdav_configure,
-            webdav::webdav_list,
-            webdav::webdav_restore,
-            webdav::webdav_backup_now,
-            webdav::webdav_progress,
-            recording,
-            remove_record
-        ])
+        .invoke_handler(handle)
         .build(tauri::generate_context!())
         .expect("Cannot start Offhand");
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => request_show(app),
-        tauri::RunEvent::Exit => {
-            let state = app.state::<State>();
-            stop_native(&state.tx, &state.core);
-        }
+        tauri::RunEvent::Exit => app.state::<App>().stop(),
         _ => (),
     });
 }

@@ -3004,6 +3004,23 @@ dependencies = [
 name = "offhand"
 version = "0.4.0"
 dependencies = [
+ "offhand-app",
+ "offhand-platform",
+ "offhand-speech",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "offhand-app"
+version = "0.4.0"
+dependencies = [
  "chrono",
  "csv",
  "futures-util",
@@ -3023,13 +3040,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sys-locale",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
  "tokio-util",

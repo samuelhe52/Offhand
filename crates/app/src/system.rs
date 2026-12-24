@@ -1,12 +1,10 @@
-use crate::{main_only, store::message, State};
+use crate::{store::message, tasks::spawn_blocking, App};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, WebviewWindow};
-use tauri_plugin_opener::OpenerExt;
 
 pub fn mic_permission() -> &'static str {
     #[cfg(target_os = "macos")]
@@ -28,9 +26,7 @@ pub fn secure_input() -> bool {
     false
 }
 
-#[tauri::command]
-pub async fn grant(window: WebviewWindow, app: AppHandle, kind: String) -> Result<(), String> {
-    main_only(&window)?;
+pub async fn grant(app: &App, kind: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let pane = match kind.as_str() {
@@ -43,7 +39,7 @@ pub async fn grant(window: WebviewWindow, app: AppHandle, kind: String) -> Resul
             "microphone" => match mic_permission() {
                 "authorized" => return Ok(()),
                 "not_determined" => {
-                    return tauri::async_runtime::spawn_blocking(offhand_input::authorize)
+                    return spawn_blocking(offhand_input::authorize)
                         .await
                         .map_err(message)?
                 }
@@ -51,32 +47,22 @@ pub async fn grant(window: WebviewWindow, app: AppHandle, kind: String) -> Resul
             },
             _ => return Err("Unknown permission".into()),
         };
-        app.opener()
-            .open_url(
-                format!("x-apple.systempreferences:com.apple.preference.security?Privacy_{pane}"),
-                None::<&str>,
-            )
-            .map_err(message)
+        app.shell.open_url(&format!(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_{pane}"
+        ))
     }
     #[cfg(not(target_os = "macos"))]
     {
         if kind != "microphone" {
             return Err("No such permission".into());
         }
-        app.opener()
-            .open_url("ms-settings:privacy-microphone", None::<&str>)
-            .map_err(message)
+        app.shell.open_url("ms-settings:privacy-microphone")
     }
 }
 
-#[tauri::command]
-pub async fn test_microphone(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-) -> Result<f32, String> {
-    main_only(&window)?;
-    let p = state.core.store.prefs()?;
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn test_microphone(app: &App) -> Result<f32, String> {
+    let p = app.core.store.prefs()?;
+    spawn_blocking(move || {
         let (tx, rx) = mpsc::channel();
         let _stream = offhand_input::open(&p.selected_mic, p.mic_noise_suppression, tx)?;
         let end = Instant::now() + Duration::from_secs(3);
@@ -98,10 +84,8 @@ pub async fn test_microphone(
     .map_err(message)?
 }
 
-#[tauri::command]
-pub async fn active_app(window: WebviewWindow) -> Result<Option<Value>, String> {
-    main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn active_app() -> Result<Option<Value>, String> {
+    spawn_blocking(|| {
         offhand_platform::target(offhand_platform::TextRead::None)
             .ok()
             .map(|t| json!({"processName":t.process,"bundleId":t.bundle_id,"windowTitle":t.title}))
@@ -110,46 +94,23 @@ pub async fn active_app(window: WebviewWindow) -> Result<Option<Value>, String> 
     .map_err(message)
 }
 
-#[tauri::command]
-pub fn open_link(app: AppHandle, url: String) -> Result<(), String> {
-    let uri = reqwest::Url::parse(&url).map_err(message)?;
+pub fn open_link(app: &App, url: &str) -> Result<(), String> {
+    let uri = reqwest::Url::parse(url).map_err(message)?;
     if uri.scheme() != "https" || !uri.username().is_empty() || uri.password().is_some() {
         return Err("Open HTTPS links only".into());
     }
-    app.opener()
-        .open_url(uri.as_str(), None::<&str>)
-        .map_err(message)
+    app.shell.open_url(uri.as_str())
 }
 
-#[tauri::command]
-pub fn reveal_file_in_folder(
-    window: WebviewWindow,
-    app: AppHandle,
-    file_path: PathBuf,
-) -> Result<(), String> {
-    main_only(&window)?;
-    app.opener().reveal_item_in_dir(file_path).map_err(message)
-}
-
-#[tauri::command]
-pub fn read_words(window: WebviewWindow, path: PathBuf) -> Result<String, String> {
-    main_only(&window)?;
+pub fn read_words(path: PathBuf) -> Result<String, String> {
     let m = path.metadata().map_err(message)?;
     if !m.is_file() || m.len() > 2_097_152 {
         return Err("Choose a text file under 2 MB".into());
     }
     std::fs::read_to_string(path).map_err(message)
 }
-#[tauri::command]
-pub fn write_words(window: WebviewWindow, path: PathBuf, text: String) -> Result<(), String> {
-    main_only(&window)?;
+pub fn write_words(path: PathBuf, text: String) -> Result<(), String> {
     std::fs::write(path, text).map_err(message)
-}
-
-#[tauri::command]
-pub fn library(window: WebviewWindow) -> Result<Value, String> {
-    main_only(&window)?;
-    Ok(content().clone())
 }
 
 pub fn content() -> &'static Value {
@@ -169,7 +130,6 @@ pub fn content() -> &'static Value {
     &LIBRARY
 }
 
-#[tauri::command]
 pub fn catalog() -> Value {
     json!({"asr":offhand_routes::catalog::models(),"ai":offhand_routes::writing::services()})
 }

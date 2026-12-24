@@ -3,9 +3,9 @@ mod export;
 mod tests;
 
 use crate::{
-    main_only,
     store::{message, now, read_pcm, Record, Store},
-    State,
+    tasks::spawn_blocking,
+    App,
 };
 use chrono::{DateTime, Local, Timelike};
 use regex::RegexBuilder;
@@ -17,7 +17,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
-use tauri::{async_runtime::spawn_blocking, Emitter, Manager, WebviewWindow};
 
 const CHANGED: &str = "This record changed or was deleted. Reopen it before continuing. / 记录已更改或删除，请重新打开。";
 const BUSY: &str = "Wait for the current operation to finish. / 请等待当前操作完成。";
@@ -133,17 +132,14 @@ impl Filter {
     }
 }
 
-#[tauri::command]
 pub async fn query_history(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
+    app: &App,
     limit: u32,
     offset: u32,
     keyword: Option<String>,
     favorite_only: Option<bool>,
 ) -> Result<Vec<Record>, String> {
-    main_only(&window)?;
-    let core = state.core.clone();
+    let core = app.core.clone();
     spawn_blocking(move || {
         let mut records = Vec::new();
         Filter::new(keyword, favorite_only).visit(
@@ -243,14 +239,8 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
     Ok(result)
 }
 
-#[tauri::command]
-pub async fn statistics(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    since: Option<i64>,
-) -> Result<Statistics, String> {
-    main_only(&window)?;
-    let core = state.core.clone();
+pub async fn statistics(app: &App, since: Option<i64>) -> Result<Statistics, String> {
+    let core = app.core.clone();
     spawn_blocking(move || totals(&reader(&core.store)?, since))
         .await
         .map_err(message)?
@@ -328,27 +318,16 @@ fn edit(store: &Store, id: &str, patch: Patch) -> Result<(), String> {
     replace(&db, &before, &record)
 }
 
-#[tauri::command]
-pub async fn edit_record(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    id: String,
-    patch: Patch,
-) -> Result<(), String> {
-    main_only(&window)?;
-    let core = state.core.clone();
-    let guard = state
-        .maintenance
-        .clone()
-        .try_read_owned()
-        .map_err(|_| BUSY)?;
+pub async fn edit_record(app: &App, id: String, patch: Patch) -> Result<(), String> {
+    let core = app.core.clone();
+    let guard = app.maintenance.clone().try_read_owned().map_err(|_| BUSY)?;
     spawn_blocking(move || {
         let _guard = guard;
         edit(&core.store, &id, patch)
     })
     .await
     .map_err(message)??;
-    let _ = window.emit_to("main", "history-changed", ());
+    app.shell.emit("history-changed", Value::Null);
     Ok(())
 }
 
@@ -400,56 +379,42 @@ fn retry(
     replace(&store.lock(), &before, &result)
 }
 
-#[tauri::command]
-pub async fn retry_record(
-    window: WebviewWindow,
-    state: tauri::State<'_, State>,
-    id: String,
-) -> Result<(), String> {
-    main_only(&window)?;
-    let guard = state
+pub async fn retry_record(app: &App, id: String) -> Result<(), String> {
+    let guard = app
         .maintenance
         .clone()
         .try_write_owned()
         .map_err(|_| BUSY)?;
-    let app = window.app_handle().clone();
+    let handle = app.clone();
     spawn_blocking(move || {
         let _guard = guard;
-        let state = app.state::<State>();
-        state
+        handle
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| BUSY)?;
-        let _busy = Busy(&state.busy);
-        let core = &state.core;
-        let (prefs, lease) = state.recognition_settings()?;
+        let _busy = Busy(&handle.busy);
+        let core = &handle.core;
+        let (prefs, lease) = handle.recognition_settings()?;
         retry(&core.store, &id, |record, pcm| {
             crate::pipeline::retry(core, prefs, lease, record, pcm)
         })
     })
     .await
     .map_err(message)??;
-    let _ = window.emit_to("main", "history-changed", ());
+    app.shell.emit("history-changed", Value::Null);
     Ok(())
 }
 
-#[tauri::command]
 pub async fn export_records(
-    window: WebviewWindow,
+    app: &App,
     path: PathBuf,
     format: export::Format,
     id: Option<String>,
     keyword: Option<String>,
     favorite_only: Option<bool>,
 ) -> Result<(), String> {
-    main_only(&window)?;
-    let state = window.state::<State>();
-    let core = state.core.clone();
-    let guard = state
-        .maintenance
-        .clone()
-        .try_read_owned()
-        .map_err(|_| BUSY)?;
+    let core = app.core.clone();
+    let guard = app.maintenance.clone().try_read_owned().map_err(|_| BUSY)?;
     spawn_blocking(move || {
         let _guard = guard;
         export::save(
