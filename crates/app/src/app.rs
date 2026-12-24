@@ -346,9 +346,13 @@ impl App {
         self.core.store.delete(id)
     }
 
-    /// The stored audio of one recording, as a WAV file.
+    /// The stored audio of one recording, as a WAV file. `clip-en` and
+    /// `clip-zh` are the built-in clips of the speech test.
     pub fn recording(&self, id: &str) -> Result<Vec<u8>, String> {
-        self.core.store.recording(id)
+        match id.strip_prefix("clip-") {
+            Some(language) => Ok(crate::services::clip(language).to_vec()),
+            None => self.core.store.recording(id),
+        }
     }
 }
 
