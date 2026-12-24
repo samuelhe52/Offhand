@@ -210,11 +210,14 @@ fn count_words(text: &str) -> (u64, f64) {
 fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
     let mut result = Statistics::default();
     // Every attempt counts as one. Only those with a text say how long the
-    // person talked and waited.
+    // person talked and waited. An edit of selected text counts by what was
+    // said, because the person had written the rest before.
     let mut statement = db.prepare("SELECT timestamp,
         CASE WHEN NOT coalesce(json_extract(data,'$.isEmpty'),0)
              AND coalesce(json_extract(data,'$.status'),'')!='processing'
-             THEN coalesce(nullif(json_extract(data,'$.llmText'),''),json_extract(data,'$.asrText'),'') ELSE '' END,
+             THEN coalesce(CASE WHEN json_extract(data,'$.action')='selection' THEN NULL
+                           ELSE nullif(json_extract(data,'$.llmText'),'') END,
+                           json_extract(data,'$.asrText'),'') ELSE '' END,
         coalesce(nullif(json_extract(data,'$.durationSec'),0),nullif(json_extract(data,'$.asrDurationSec'),0),json_extract(data,'$.audioDurationSec'),0),
         coalesce(json_extract(data,'$.asrMs'),0)+coalesce(json_extract(data,'$.llmMs'),0),
         coalesce(nullif(json_extract(data,'$.appName'),''),json_extract(data,'$.appId')),

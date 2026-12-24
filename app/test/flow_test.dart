@@ -714,6 +714,25 @@ void main() {
     await settle(tester);
   });
 
+  testApp('an import goes on while another tab is looked at', (tester) async {
+    final core = filled();
+    final done = Completer<Object?>();
+    core.replies['backup_inspect'] = (_) => done.future;
+    await openApp(tester, core);
+    answer(tester, 'offhand/files', (_) => ['/tmp/backup.zip']);
+    await openPage(tester, AppPage.data);
+    await tap(tester, find.text('Import').last);
+    expect(find.byType(ActivityIndicator), findsOneWidget);
+    await openPage(tester, AppPage.help);
+    await openPage(tester, AppPage.data);
+    expect(find.byType(ActivityIndicator), findsOneWidget);
+    done.completeError(const CoreError('The disk went away.'));
+    await settle(tester);
+    // In its place on the page.
+    expect(find.textContaining('disk went away').hitTestable(), findsOneWidget);
+    expect(find.byType(ActivityIndicator), findsNothing);
+  });
+
   testApp('a backup that cannot be read is told without its page', (
     tester,
   ) async {

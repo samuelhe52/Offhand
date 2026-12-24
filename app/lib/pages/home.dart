@@ -170,7 +170,8 @@ class _Status extends StatelessWidget {
                   ? null
                   : unready
                   ? () => desktop.open(AppPage.speech)
-                  : () => desktop.command('toggle'),
+                  // Stopping also ends one that a held key began.
+                  : () => desktop.command(listening ? 'stop' : 'toggle'),
             ),
           ],
         ),

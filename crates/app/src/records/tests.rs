@@ -126,6 +126,17 @@ fn usage_counts_failed_attempts_but_not_their_duration_as_dictation() {
 }
 
 #[test]
+fn an_edit_of_selected_text_counts_only_what_was_said() {
+    let (_dir, store) = profile();
+    let mut edit = add(&store, "make this shorter");
+    edit.llm_text = "A long passage that the person had written before".into();
+    edit.meta.insert("action".into(), json!("selection"));
+    store.finish(&edit).unwrap();
+    let days = totals(&reader(&store).unwrap(), None).unwrap().days;
+    assert_eq!(days.values().map(|day| day.words).collect::<Vec<_>>(), [3]);
+}
+
+#[test]
 fn words_are_counted_as_a_word_processor_does() {
     for (text, words, typed) in [
         ("", 0, 0.),

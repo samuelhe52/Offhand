@@ -380,7 +380,13 @@ class _ReportCardState extends State<ReportCard> {
       (text('summary'), _summaryText(desktop)),
       (
         l('workMode.title'),
-        l(settings['workMode'] == 'cloud_api' ? 'mode.cloudApi' : 'mode.local'),
+        l(
+          settings['workMode'] == 'cloud_api'
+              ? 'mode.cloudApi'
+              : desktop.health.mac
+              ? 'mode.localMac'
+              : 'mode.local',
+        ),
       ),
       (l('titleBar.aiCleanup'), flag('aiEnabled')),
       (t('Minimum speech', '最短说话时长'), '$seconds s'),

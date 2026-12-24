@@ -711,6 +711,37 @@ void main() {
       expect(desktop.builtInGroups.single.words, contains('Offhand'));
     });
 
+    testApp('a click elsewhere leaves a word that is being composed', (
+      tester,
+    ) async {
+      final desktop = await openApp(tester, FakeCore());
+      await openPage(tester, AppPage.words);
+      final before = desktop.builtInGroups.single.words;
+      final field = find.byType(TextField).first;
+      await tester.showKeyboard(field);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'ni hao',
+          selection: TextSelection.collapsed(offset: 6),
+          composing: TextRange(start: 0, end: 6),
+        ),
+      );
+      await tester.pump();
+      await tap(tester, find.text('Words'));
+      expect(desktop.builtInGroups.single.words, before);
+      expect(tester.widget<TextField>(field).controller!.text, 'ni hao');
+    });
+
+    testApp('Tab adds what is typed', (tester) async {
+      final desktop = await openApp(tester, FakeCore());
+      await openPage(tester, AppPage.words);
+      await tester.enterText(find.byType(TextField).first, 'Offhand');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await settle(tester);
+      expect(desktop.builtInGroups.single.words, contains('Offhand'));
+    });
+
     testApp('words go in and out through files', (tester) async {
       final core = FakeCore(prefs: _full(chinese: false));
       final desktop = await openApp(tester, core);

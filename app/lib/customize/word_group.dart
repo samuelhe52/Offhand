@@ -306,8 +306,16 @@ class _Adder extends StatefulWidget {
   State<_Adder> createState() => _AdderState();
 }
 
-class _AdderState extends State<_Adder> {
-  final _text = TextEditingController();
+class _AdderState extends State<_Adder> with AutomaticKeepAliveClientMixin {
+  late final _text = TextEditingController()..addListener(updateKeepAlive);
+
+  /// Scrolling away must not lose what was typed.
+  @override
+  bool get wantKeepAlive => _text.text.isNotEmpty;
+
+  /// The person is still choosing the characters.
+  bool get _composing =>
+      _text.value.isComposingRangeValid && !_text.value.composing.isCollapsed;
 
   @override
   void dispose() {
@@ -331,11 +339,12 @@ class _AdderState extends State<_Adder> {
     final enter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
-    // Return also ends a word of Chinese that is being composed.
-    if (!enter ||
-        HardwareKeyboard.instance.isShiftPressed ||
-        (_text.value.isComposingRangeValid &&
-            !_text.value.composing.isCollapsed)) {
+    // These keys also choose among characters.
+    if (_composing) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.tab && event is KeyDownEvent) {
+      _add(desktop);
+    }
+    if (!enter || HardwareKeyboard.instance.isShiftPressed) {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent) _add(desktop);
@@ -344,6 +353,7 @@ class _AdderState extends State<_Adder> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final desktop = Desktop.of(context);
     return SizedBox(
       width: _Adder.width,
@@ -365,8 +375,9 @@ class _AdderState extends State<_Adder> {
             maxLines: 6,
             // Clicking away must not lose what was typed.
             onTapOutside: (_) {
+              // Letters of pinyin are not a word yet.
+              if (!_composing) _add(desktop);
               FocusManager.instance.primaryFocus?.unfocus();
-              _add(desktop);
             },
             style: AppTextStyle.subheadline.of(context),
             decoration: InputDecoration(

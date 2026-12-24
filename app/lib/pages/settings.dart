@@ -22,8 +22,13 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   ValueNotifier<AppPage>? _page;
 
+  static const _fade = Duration(milliseconds: 180);
+
   /// Stays while another place is in front.
   AppPage _tab = AppPage.general;
+
+  /// Backups were looked at. They go on while another tab is.
+  bool _data = false;
 
   @override
   void didChangeDependencies() {
@@ -41,7 +46,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _follow() {
     final page = _page!.value;
-    if (page.isTab && page != _tab) setState(() => _tab = page);
+    if (!page.isTab || page == _tab) return;
+    setState(() {
+      _tab = page;
+      _data = _data || page == AppPage.data;
+    });
   }
 
   @override
@@ -58,20 +67,28 @@ class _SettingsPageState extends State<SettingsPage> {
               child: TopInsetScope(
                 inset: 16,
                 child: FadedTop(
-                  child: AnimatedSwitcher(
-                    duration: context.motionDuration(
-                      const Duration(milliseconds: 180),
-                    ),
-                    layoutBuilder: swapsAt(Alignment.topCenter),
-                    child: KeyedSubtree(
-                      key: ValueKey(_tab),
-                      child: switch (_tab) {
-                        AppPage.appearance => const AppearancePage(),
-                        AppPage.data => const DataPage(),
-                        AppPage.help => const HelpPage(),
-                        _ => const GeneralPage(),
-                      },
-                    ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: context.motionDuration(_fade),
+                        layoutBuilder: swapsAt(Alignment.topCenter),
+                        child: KeyedSubtree(
+                          key: ValueKey(_tab),
+                          child: switch (_tab) {
+                            AppPage.appearance => const AppearancePage(),
+                            AppPage.data => const SizedBox.expand(),
+                            AppPage.help => const HelpPage(),
+                            _ => const GeneralPage(),
+                          },
+                        ),
+                      ),
+                      if (_data)
+                        _Kept(
+                          shown: _tab == AppPage.data,
+                          child: const DataPage(),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -102,4 +119,29 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+/// Fades like the other tabs, but keeps its state while it is out of sight.
+class _Kept extends StatelessWidget {
+  const _Kept({required this.shown, required this.child});
+
+  final bool shown;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: shown ? 1 : 0),
+    duration: context.motionDuration(_SettingsPageState._fade),
+    builder: (_, opacity, child) => Offstage(
+      offstage: opacity == 0,
+      child: Opacity(opacity: opacity, child: child),
+    ),
+    child: ExcludeFocus(
+      excluding: !shown,
+      child: IgnorePointer(
+        ignoring: !shown,
+        child: TickerMode(enabled: shown, child: child),
+      ),
+    ),
+  );
 }

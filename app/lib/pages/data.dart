@@ -105,6 +105,11 @@ class _Kept extends StatelessWidget {
   }
 }
 
+/// The page shows a [problem] itself, but only to someone who looks at it.
+void _tellElsewhere(Desktop desktop, String problem) {
+  if (desktop.page.value != AppPage.data) desktop.error(problem);
+}
+
 /// Settings and whole backups as files on this computer.
 class _LocalBackup extends StatefulWidget {
   const _LocalBackup({required this.onImporting});
@@ -155,8 +160,7 @@ class _LocalBackupState extends State<_LocalBackup> {
       _problem = l('backup.exportFailed', {
         'message': transferError(desktop, failure),
       });
-      // The person has closed the page in the meantime.
-      if (!mounted) desktop.error(_problem);
+      _tellElsewhere(desktop, _problem);
     } finally {
       unawaited(progress?.cancel());
       desktop.export.value = null;
@@ -185,7 +189,7 @@ class _LocalBackupState extends State<_LocalBackup> {
       _problem = l('backup.importFailed', {
         'message': transferError(desktop, failure),
       });
-      if (!mounted) desktop.error(_problem);
+      _tellElsewhere(desktop, _problem);
     } finally {
       _task = '';
       if (mounted) {
@@ -329,6 +333,7 @@ class _DavBackupState extends State<_DavBackup> {
       }
     } catch (failure) {
       _problem = davError(desktop, failure, settings.url);
+      _tellElsewhere(desktop, _problem);
     }
     if (mounted) setState(() => _action = '');
   }

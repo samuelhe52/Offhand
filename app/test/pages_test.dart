@@ -95,7 +95,8 @@ void main() {
     expect(find.text('Listening'), findsOneWidget);
     await shoot(tester, 'home-listening');
     await tap(tester, find.bySemanticsLabel('Stop'));
-    expect(asked(), ['toggle', 'toggle']);
+    // Also ends one that a held key began.
+    expect(asked(), ['toggle', 'stop']);
     phase('processing', busy: true);
     await settle(tester);
     expect(find.text('Writing'), findsOneWidget);
