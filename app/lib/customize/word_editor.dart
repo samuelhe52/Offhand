@@ -95,7 +95,11 @@ Future<void> importWords(BuildContext context) async {
         .last
         .replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '');
     if (context.mounted) {
-      await showPanel<void>(context, TransferEditor(name: name, words: words));
+      await showPanel<void>(
+        context,
+        TransferEditor(name: name, words: words),
+        stays: true,
+      );
     }
   } catch (failure) {
     desktop.error(failure);
@@ -184,6 +188,7 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
       return EditorPanel(
         title: action,
         busy: busy,
+        dirty: imported != null && _name.text != widget.name,
         save: action,
         onSave: !ready
             ? null

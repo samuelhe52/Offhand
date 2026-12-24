@@ -484,7 +484,11 @@ class ToggleRow extends StatelessWidget {
       hint: hint,
       subtitle: subtitle,
       trailingInset: Switch.edgeInset,
-      trailing: Switch(value: value, onChanged: onChanged),
+      trailing: Switch(
+        value: value,
+        semanticLabel: title,
+        onChanged: onChanged,
+      ),
       onTap: onChanged == null ? null : () => onChanged(!value),
     );
   }

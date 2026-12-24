@@ -153,6 +153,18 @@ void main() {
     });
   });
 
+  testApp('only another color or mode fades the whole window', (tester) async {
+    final desktop = await openApp(tester, filled());
+    ThemeData theme() => Theme.of(tester.element(find.byType(Sidebar)));
+    final before = theme();
+    await desktop.save({'sidebarCollapsed': true});
+    await settle(tester);
+    expect(theme(), same(before));
+    await desktop.save({'accentColor': '#1f9d6b'});
+    await settle(tester);
+    expect(theme(), isNot(same(before)));
+  });
+
   testApp('AI cleanup can be switched in every place', (tester) async {
     final core = filled(prefs: {'aiEnabled': true});
     await openApp(tester, core);

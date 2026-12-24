@@ -207,7 +207,8 @@ class _WindowState extends State<_Window> {
     _page.value = page;
   }
 
-  /// Closes the panels of [place], and says whether all of them did.
+  /// Closes the panels of [place], and says whether all of them did. One that
+  /// stays after a click beside it stays here too.
   Future<bool> _close(AppPage place) async {
     final navigator = _navigators[place]!.currentState;
     while (navigator != null && navigator.canPop()) {
@@ -216,6 +217,7 @@ class _WindowState extends State<_Window> {
         top = route;
         return true;
       });
+      if (top case PanelRoute(stays: true)) return false;
       await navigator.maybePop();
       if (top.isCurrent) return false;
     }

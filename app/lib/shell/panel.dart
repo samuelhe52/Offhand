@@ -14,8 +14,8 @@ import 'free_space.dart';
 const pageBarHeight = 72.0;
 
 /// Opens [panel] from the right, over the page or panel that [context] is in.
-/// The sidebar stays in use. A click beside the panel closes it, unless it
-/// [stays].
+/// The sidebar stays in use. A click beside the panel or on its place closes
+/// it, unless it [stays].
 Future<T?> showPanel<T>(
   BuildContext context,
   Widget panel, {
