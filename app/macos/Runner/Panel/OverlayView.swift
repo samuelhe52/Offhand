@@ -50,8 +50,11 @@ struct OverlayView: View {
             if state.isHidden {
                 EmptyView()
             } else if state.isCard {
+                Issue(text: model.issue)
                 ResultCard(model: model)
                     .modifier(Appear())
+                    // Before the spacer, so a long answer gets all the height.
+                    .layoutPriority(1)
                     .id("\(state.turn)-\(state.phase)")
             } else {
                 Indicator(model: model)
@@ -61,19 +64,26 @@ struct OverlayView: View {
         }
         .padding([.horizontal, .bottom], 8)
         .frame(width: PanelController.size.width, height: PanelController.size.height)
-        .overlay(alignment: .top) {
-            if !model.issue.isEmpty, !state.isHidden {
-                Text(model.issue)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: "#fca5a5"))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Color.panel, in: .rect(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.hairline) }
-                    .padding(.top, 2)
-            }
-        }
         .foregroundStyle(.white)
+    }
+}
+
+/// Why the last button press did nothing.
+private struct Issue: View {
+    let text: String
+
+    var body: some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(hex: "#fca5a5"))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(Color.panel, in: .rect(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.hairline) }
+                .layoutPriority(2)
+        }
     }
 }
 
@@ -115,6 +125,7 @@ private struct Indicator: View {
         // coming and going can never move the pill.
         .overlay(alignment: .top) {
             VStack(spacing: 5) {
+                Issue(text: model.issue)
                 if let mode, recording || state.isWorking {
                     Label(mode, systemImage: "sparkles")
                         .font(.system(size: 12, weight: .medium))

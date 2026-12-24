@@ -7,6 +7,7 @@ import '../glyphs.dart';
 import '../look.dart';
 import '../rows.dart';
 import '../wave_preview.dart';
+import '../window.dart';
 
 const _waves = [
   ('black-white', 'blackWhite'),
@@ -67,7 +68,12 @@ class _AppearancePageState extends State<AppearancePage> {
                 (ThemeMode.dark, l('theme.dark')),
               ],
               value: look.mode,
-              onChanged: (mode) => desktop.save({'theme': mode.name}),
+              onChanged: (mode) => desktop.save({
+                'theme': mode.name,
+                // The old warm theme was also a color, which would be lost.
+                if (prefs.text('theme') == 'claude')
+                  'accentColor': prefs.text('accentColor', Look.warm),
+              }),
             ),
             SettingRow(
               glyph: AppGlyphs.palette,
@@ -314,10 +320,10 @@ class _ColorRowState extends State<_ColorRow> {
         mainAxisSize: MainAxisSize.min,
         spacing: 10,
         children: [
-          Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: shown),
+          _ColorWell(
+            value: widget.value,
+            shown: shown,
+            onChanged: widget.onChanged,
           ),
           SizedBox(
             width: 110,
@@ -334,6 +340,82 @@ class _ColorRowState extends State<_ColorRow> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Opens the system's color panel.
+class _ColorWell extends StatefulWidget {
+  const _ColorWell({
+    required this.value,
+    required this.shown,
+    required this.onChanged,
+  });
+
+  final String value;
+  final Color shown;
+  final Future<bool> Function(String color) onChanged;
+
+  @override
+  State<_ColorWell> createState() => _ColorWellState();
+}
+
+class _ColorWellState extends State<_ColorWell> {
+  String? _next;
+  bool _saving = false;
+
+  /// Colors arrive faster than they are saved, so only the newest one waits.
+  Future<void> _changed(String color) async {
+    _next = color;
+    if (_saving) return;
+    _saving = true;
+    while (mounted && _next != null) {
+      final color = _next!;
+      _next = null;
+      if (!await widget.onChanged(color)) _next = null;
+    }
+    _saving = false;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled) AppWindow.endPicking(_changed);
+  }
+
+  @override
+  void dispose() {
+    AppWindow.endPicking(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Desktop.of(context).t('Choose a color', '选择颜色');
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => AppWindow.pickColor(widget.value, _changed),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: widget.shown,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

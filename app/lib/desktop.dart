@@ -30,6 +30,10 @@ class Desktop extends ChangeNotifier {
   List<Json> recent = const [];
   List<Json> mics = const [];
 
+  /// A dictation could not be saved. It stays until the person has read it,
+  /// because most dictations happen while the window is closed.
+  String unsaved = '';
+
   /// The latest frame of the recording panel. It changes many times a second,
   /// so it has its own listeners; [busy] tells everyone else.
   final session = ValueNotifier<Json>(const {});
@@ -95,7 +99,9 @@ class Desktop extends ChangeNotifier {
       case 'history-changed':
         unawaited(refreshHistory().catchError(error));
       case 'storage-error':
-        error('${event.payload}');
+        unsaved = '${event.payload}';
+        error(unsaved);
+        notifyListeners();
     }
   }
 
@@ -121,6 +127,11 @@ class Desktop extends ChangeNotifier {
     final language = prefs.text('ui.language');
     prefs = Prefs(next);
     if (prefs.text('ui.language') != language) _translate();
+    notifyListeners();
+  }
+
+  void dismissUnsaved() {
+    unsaved = '';
     notifyListeners();
   }
 

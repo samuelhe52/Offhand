@@ -39,6 +39,7 @@ final class PanelModel {
     private(set) var recorded = false
     /// Why the last button press did nothing.
     var issue = ""
+    private var problem: String?
 
     func apply(_ next: PanelState) {
         if next.turn != state.turn { recorded = false }
@@ -53,25 +54,30 @@ final class PanelModel {
 
     /// Cancel, dismiss or stop the turn on screen.
     func send(_ action: String) {
-        request("command", ["action": action, "turn": state.turn])
+        request("command", ["action": action, "turn": state.turn], nil)
     }
 
     func copyResult() {
-        request("copy_result", ["turn": state.turn])
+        request("copy_result", ["turn": state.turn], Strings.l("overlay.copyFailedHint"))
     }
 
     func open(_ link: String) {
-        request("open_link", ["url": link])
+        request("open_link", ["url": link], Strings.t("Could not open the link.", "无法打开链接。"))
     }
 
-    private func request(_ name: String, _ arguments: [String: Any]) {
+    /// A failure shows as `problem`, or else in the core's own words.
+    private func request(_ name: String, _ arguments: [String: Any], _ problem: String?) {
         issue = ""
+        self.problem = problem
         let json = (try? JSONSerialization.data(withJSONObject: arguments)) ?? Data()
         oh_panel(name, String(decoding: json, as: UTF8.self)) { error in
             guard let error else { return }
             let text = String(cString: error)
             oh_free(error)
-            DispatchQueue.main.async { PanelController.shared.model.issue = text }
+            DispatchQueue.main.async {
+                let model = PanelController.shared.model
+                model.issue = model.problem ?? text
+            }
         }
     }
 }

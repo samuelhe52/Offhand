@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offhand/look.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'app.dart';
@@ -219,6 +220,79 @@ void main() {
       expect(core.argsOf('shortcut_edit').last, {'paused': false});
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     });
+  });
+
+  testApp('a dictation that was not saved stays on Home until it is read', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await openApp(tester, core);
+    core.send('storage-error', 'Could not save this recording');
+    // The banner about it is gone by then.
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Could not save this recording'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    expect(find.text('Could not save this recording'), findsNothing);
+  });
+
+  testApp('leaving the old warm theme keeps its color', (tester) async {
+    final core = FakeCore(prefs: {'theme': 'claude'});
+    await openApp(tester, core);
+    await openPage(tester, 'Appearance');
+    await tester.tap(find.text('Dark'));
+    await tester.pump();
+    expect(core.argsOf('configure').single, {
+      'patch': {'theme': 'dark', 'accentColor': Look.warm},
+    });
+  });
+
+  testApp('the color panel changes the color while it is open', (tester) async {
+    final core = FakeCore(
+      prefs: {
+        'overlayWaveTheme': 'custom',
+        'overlayWaveCustom': {
+          'mode': 'solid',
+          'from': '#112233',
+          'to': '#445566',
+        },
+      },
+    );
+    await openApp(tester, core);
+    final asked = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('offhand/window'),
+      (call) async {
+        if (call.method == 'color') asked.add(call.arguments);
+        return null;
+      },
+    );
+    await openPage(tester, 'Appearance');
+    await tester.scrollUntilVisible(
+      find.byTooltip('Choose a color'),
+      200,
+      scrollable: find.byType(Scrollable).hitTestable().last,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Choose a color'));
+    expect(asked, ['#112233']);
+    Future<void> choose(String color) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'offhand/window',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('color', color),
+          ),
+          null,
+        );
+    await choose('#aa0000');
+    await choose('#bb0000');
+    await choose('#cc0000');
+    await tester.pump(const Duration(seconds: 1));
+    final last = core.argsOf('configure').last['patch']! as Map;
+    expect((last['overlayWaveCustom'] as Map)['from'], '#cc0000');
+    await openPage(tester, 'Home');
+    expect(asked, ['#112233', null]);
   });
 
   testApp('one side of a gradient changes without the other', (tester) async {

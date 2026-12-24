@@ -14,6 +14,22 @@ abstract final class AppWindow {
   /// Presses of the Fn key, which Flutter does not report.
   static Stream<bool> get fnKey => _fn.stream;
 
+  static ValueChanged<String>? _onColor;
+
+  /// Opens the system's color panel. [onChanged] hears every color on the way,
+  /// until another caller opens the panel.
+  static void pickColor(String hex, ValueChanged<String> onChanged) {
+    _onColor = onChanged;
+    unawaited(_channel.invokeMethod('color', hex));
+  }
+
+  /// Closes the color panel, if [onChanged] is what it was opened for.
+  static void endPicking(ValueChanged<String> onChanged) {
+    if (_onColor != onChanged) return;
+    _onColor = null;
+    unawaited(_channel.invokeMethod('color'));
+  }
+
   static Future<void> connect() async {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -21,6 +37,8 @@ abstract final class AppWindow {
           _pages.add(call.arguments as String);
         case 'fn':
           _fn.add(call.arguments as bool);
+        case 'color':
+          _onColor?.call(call.arguments as String);
       }
     });
     // A menu can open the window before anything here is listening.

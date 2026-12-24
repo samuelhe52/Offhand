@@ -1,6 +1,7 @@
 import Carbon
 import Cocoa
 import FlutterMacOS
+import SwiftUI
 
 class MainFlutterWindow: NSWindow, NSWindowDelegate {
     private(set) var start: Core.Start!
@@ -48,6 +49,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
                 default: NSApp.appearance = nil
                 }
                 result(nil)
+            case "color":
+                self?.pickColor(call.arguments as? String)
+                result(nil)
             case "page":
                 result(self?.requestedPage)
                 self?.requestedPage = nil
@@ -90,6 +94,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     }
 
     private func hide() {
+        pickColor(nil)
         orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
     }
@@ -97,6 +102,30 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     /// The page pauses shortcuts while it records a new one. Leaving the window
     /// must always give them back.
     func windowDidResignKey(_ notification: Notification) { oh_pause_shortcuts(false) }
+
+    /// Shows the system's color panel on one color, or closes it.
+    private func pickColor(_ hex: String?) {
+        guard let hex else {
+            if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }
+            return
+        }
+        let panel = NSColorPanel.shared
+        // Setting the color would report it as a choice.
+        panel.setTarget(nil)
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.color = NSColor(Color(hex: hex))
+        panel.setAction(#selector(colorChanged))
+        panel.setTarget(self)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func colorChanged(_ panel: NSColorPanel) {
+        guard let color = panel.color.usingColorSpace(.sRGB) else { return }
+        let parts = [color.redComponent, color.greenComponent, color.blueComponent]
+        let hex = parts.map { String(format: "%02x", Int((min(max($0, 0), 1) * 255).rounded())) }.joined()
+        channel?.invokeMethod("color", arguments: "#" + hex)
+    }
 
     private var swallowMouseUp = false
 
@@ -107,6 +136,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         if event.type == .flagsChanged, event.keyCode == kVK_Function {
             channel?.invokeMethod("fn", arguments: event.modifierFlags.contains(.function))
         }
+        if event.type == .leftMouseDown { swallowMouseUp = false }
         if event.type == .leftMouseUp, swallowMouseUp {
             swallowMouseUp = false
             return
