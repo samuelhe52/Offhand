@@ -7,6 +7,7 @@
 - One Rust test: `cargo test --locked -p offhand-app <name>`
 - One Flutter test: `cd app && flutter test test/flow_test.dart --plain-name "<name>"`
 - `make samples`: after changing settings, models or core commands, because the Flutter tests use this data
+- `make licenses`: after changing Rust dependencies
 - `make bench` spends real credit. Start with `--dry-run`, state the cost and check the balance before a real run.
 
 ## Architecture

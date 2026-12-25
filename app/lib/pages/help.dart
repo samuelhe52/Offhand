@@ -9,6 +9,7 @@ import '../core.dart';
 import '../desktop.dart';
 import '../glyphs.dart';
 import '../permission_rows.dart';
+import '../reports/licenses.dart';
 import '../reports/log.dart';
 import '../reports/report.dart';
 import '../reports/status.dart';
@@ -96,6 +97,11 @@ class _HelpPageState extends State<HelpPage> {
                     desktop.openLink('https://github.com/samuelhe52/Offhand'),
                 child: Text(t('Source code', '源代码')),
               ),
+            ),
+            SettingRow(
+              title: t('Licenses', '许可证'),
+              end: Glyphs.chevronForward,
+              onTap: () => showLicenses(context),
             ),
           ],
         ),

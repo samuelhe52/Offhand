@@ -14,8 +14,11 @@ export function checkReleases(releases, version, commit) {
   const tag = `v${version}`;
   const matches = releases.filter(r => r.tag_name === tag);
   const [draft] = matches;
-  if (matches.length > 1 || (draft && (!draft.draft || draft.target_commitish !== commit || draft.prerelease))) {
+  if (matches.length > 1 || (draft && (!draft.draft || draft.prerelease))) {
     throw new Error(`Conflicting release for ${tag}`);
+  }
+  if (draft && draft.target_commitish !== commit) {
+    throw new Error(`Conflicting draft: ${tag} is for ${draft.target_commitish}. Continue from that commit or delete the draft`);
   }
   for (const r of releases) {
     if (!r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name)) {
@@ -26,9 +29,13 @@ export function checkReleases(releases, version, commit) {
 }
 
 function preflight(version, commit) {
-  if (read('git', 'branch', '--show-current') !== 'main' || read('git', 'status', '--porcelain') ||
-      read('git', 'rev-parse', 'HEAD') !== commit || api('git/ref/heads/main').object.sha !== commit) {
-    throw new Error('Release from a clean main at the current GitHub commit');
+  if (read('git', 'status', '--porcelain') || read('git', 'rev-parse', 'HEAD') !== commit) {
+    throw new Error(`Release from a clean checkout of ${commit}`);
+  }
+  // Other work may land on main during CI and notarization.
+  read('git', 'fetch', '--quiet', 'origin', 'main');
+  if (read('git', 'rev-list', '--count', 'origin/main..HEAD') !== '0') {
+    throw new Error(`${commit} is not on main at GitHub`);
   }
   const tag = `v${version}`;
   if (read('git', 'tag', '--list', tag) ||
@@ -91,7 +98,7 @@ function main() {
   const { folder, hashes } = prepare(version, commit, artifact);
   console.log(`Prepared ${tag} from ${commit} in ${folder}`);
 
-  // Notarization can take long enough for main or the CI run to change.
+  // Notarization can take long enough for the checkout, releases or CI run to change.
   let draft = preflight(version, commit);
   if (windowsBuild(commit).digest !== artifact.digest) throw new Error('The Windows build changed');
   if (dryRun) return;

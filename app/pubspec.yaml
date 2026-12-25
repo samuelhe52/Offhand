@@ -26,3 +26,6 @@ dev_dependencies:
 flutter:
   assets:
     - assets/icon.png
+  # Of the app and its Rust and C++ parts, from `make licenses`.
+  licenses:
+    - licenses.txt

@@ -15,9 +15,10 @@ test('only a stable draft for this exact commit can be resumed', () => {
   const draft = { tag_name: 'v1.0.0', draft: true, target_commitish: 'abc' };
   const check = releases => checkReleases(releases, '1.0.0', 'abc');
   assert.equal(check([draft, { tag_name: 'v0.9.0' }]), draft);
-  for (const change of [{ draft: false }, { target_commitish: 'main' }, { prerelease: true }]) {
+  for (const change of [{ draft: false }, { prerelease: true }]) {
     assert.throws(() => check([{ ...draft, ...change }]), /Conflicting/);
   }
+  assert.throws(() => check([{ ...draft, target_commitish: 'def' }]), /draft: v1.0.0 is for def/);
   assert.throws(() => check([draft, draft]), /Conflicting/);
   assert.throws(() => check([{ tag_name: 'v1.0.1' }]), /newer/);
 });
