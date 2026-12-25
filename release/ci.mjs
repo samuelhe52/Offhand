@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 const panel = /^crates\/app\/src\/(app|commands|delivery|pipeline|policy|preferences|recorder|shell|view)(\/|\.rs$)/;
 const shared = /^crates\/(app|input|keys|platform|routes|speech)\/src\/.+\.rs$/;
 const widgets = /^app\/(lib\/(backup|customize|engines|pages|records|reports|shell)|test)\/.+\.dart$/;
+const windowsTest = 'test/windows_test.dart';
 
 export function scope(paths) {
   const full = { mac: 'full', windows: 'full' };
@@ -19,8 +20,12 @@ export function scope(paths) {
         path === 'crates/platform/native/windows.cpp') {
       windows = 'full';
     } else if (widgets.test(path)) {
+      // The Mac suite includes the Windows variant. Only its test and the
+      // platform-specific font setup need a second run on a Windows host.
       mac ??= 'widgets';
-      windows ??= 'widgets';
+      if (path === `app/${windowsTest}` || path === 'app/test/flutter_test_config.dart') {
+        windows ??= 'widgets';
+      }
     } else if (shared.test(path) && !panel.test(path)) {
       mac = 'full';
       if (windows !== 'full') windows = 'build';
@@ -48,6 +53,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { mac, windows } = scope(changedPaths(process.env.BASE));
   const jobs = [];
   if (mac) jobs.push({ name: 'macOS', os: 'macos-latest', level: mac, tests: 'test' });
-  if (windows) jobs.push({ name: 'Windows', os: 'windows-latest', level: windows, tests: 'test/windows_test.dart' });
+  if (windows) jobs.push({ name: 'Windows', os: 'windows-latest', level: windows, tests: windowsTest });
   console.log(`matrix=${JSON.stringify(jobs)}`);
 }
