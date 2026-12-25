@@ -5,24 +5,46 @@ on:
     paths-ignore: ['**.md']
   push:
     branches: [main]
+    paths-ignore: ['**.md']
+  schedule:
+    - cron: '23 19 * * 0'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Runs on main save the build cache that pull requests use, so let them finish.
+  # Releases require successful push CI for the exact commit, even if main moves on.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: release
+          fetch-depth: 0
+      - run: node --test release/ci.test.mjs
+      - id: select
+        # Compare the PR merge tree with its base, or all commits in a push.
+        # Manual and weekly runs have no base and always get both full jobs.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node release/ci.mjs >> "$GITHUB_OUTPUT"
+
   test:
+    needs: scope
+    if: needs.scope.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: macOS, os: macos-latest }
-          - { name: Windows, os: windows-latest }
+        include: ${{ fromJSON(needs.scope.outputs.matrix) }}
     name: Test on ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -31,62 +53,48 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: node --test release/*.test.mjs
+        with:
+          native: ${{ matrix.level != 'widgets' }}
+      - if: runner.os == 'macOS'
+        run: make check
+      - if: runner.os == 'Windows' && matrix.level != 'widgets'
+        run: cargo fmt --all --check
+      - name: Test Flutter and, for native builds, the core and packaging
         shell: bash
-      - run: cargo test --locked --workspace --no-fail-fast
-      - name: Test and build the app
-        if: runner.os == 'macOS'
         run: |
-          make check
+          if [[ '${{ matrix.level }}' != widgets ]]; then
+            cargo test --locked --workspace --no-fail-fast &
+            rust=$!
+            node --test release/*.test.mjs
+          fi
+          cd app
+          flutter test --no-pub "${{ matrix.tests }}"
+          if [[ -n ${rust:-} ]]; then wait "$rust"; fi
+      - name: Build the Mac app
+        if: runner.os == 'macOS' && matrix.level == 'full'
+        run: |
           cargo build --locked -p offhand-bridge
           cd app
-          flutter test
-          flutter build macos --debug
-      # The other Flutter tests are about the Mac app.
-      - name: Test and build the app
-        if: runner.os == 'Windows'
+          flutter build macos --debug --no-pub
+      - name: Build the Windows app
+        if: runner.os == 'Windows' && matrix.level != 'widgets'
         shell: bash
         run: |
           cargo rustc --locked -p offhand-bridge --crate-type cdylib
           cd app
-          flutter test test/windows_test.dart
-          flutter build windows --debug
+          flutter build windows --debug --no-pub
       - name: Start the app
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.level == 'full'
         run: python app/windows/smoke.py app/build/windows/x64/runner/Debug screenshots
       - name: Try the recording pill and the result card
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.level == 'full'
         shell: bash
         run: |
           cmake --build app/build/windows/x64 --config Debug --target runner_test
           app/build/windows/x64/runner/Debug/runner_test.exe screenshots/pill \
             "$LOCALAPPDATA/io.github.samuelhe52.offhand.dev"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && runner.os == 'Windows'
+        if: always() && runner.os == 'Windows' && matrix.level == 'full'
         with:
           name: Screenshots from Windows
           path: screenshots
-
-  windows:
-    name: Build the app for Windows
-    # The release build is slow, and the tests already build the app for Windows.
-    if: github.event_name != 'pull_request'
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - shell: bash
-        run: |
-          cargo rustc --locked --release -p offhand-bridge --crate-type cdylib
-          cd app
-          flutter build windows --release
-      - run: python app/windows/smoke.py app/build/windows/x64/runner/Release screenshots
-      # It has no installer: people unzip the folder and start Offhand.exe.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Offhand for Windows (untested)
-          path: app/build/windows/x64/runner/Release
-          if-no-files-found: error

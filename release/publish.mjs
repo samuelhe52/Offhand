@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { currentVersion, requireNewer } from './version.mjs';
-import { downloadWindows, sha256, windowsArtifact } from './windows.mjs';
+import { downloadWindows, requirePushCI, sha256, windowsArtifact, windowsRun } from './windows.mjs';
 
 const repository = 'samuelhe52/Offhand';
 const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
@@ -42,27 +42,38 @@ function preflight(version, commit) {
       api(`git/matching-refs/tags/${tag}`).some(r => r.ref === `refs/tags/${tag}`)) {
     throw new Error(`Tag ${tag} already exists`);
   }
+  const [run] = api(`actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${commit}&per_page=1`).workflow_runs;
+  requirePushCI(run, commit);
   return checkReleases(api('releases?per_page=100', '--paginate', '--slurp').flat(), version, commit);
 }
 
-function windowsBuild(commit) {
-  const [run] = api(`actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${commit}&per_page=1`).workflow_runs;
-  const artifacts = run ? api(`actions/runs/${run.id}/artifacts`).artifacts : [];
+function startWindowsBuild(commit) {
+  const { workflow_run_id: id, html_url } = api('actions/workflows/windows.yml/dispatches',
+    '-H', 'X-GitHub-Api-Version: 2026-03-10', '-f', 'ref=main', '-f', `inputs[commit]=${commit}`);
+  console.log(`Windows release build: ${html_url}`);
+  return id;
+}
+
+function windowsBuild(id, commit) {
+  const run = api(`actions/runs/${id}`);
+  const { artifacts } = api(`actions/runs/${id}/artifacts`);
   return windowsArtifact(run, artifacts, commit);
 }
 
-function prepare(version, commit, artifact) {
-  const folder = join('.local/releases', commit);
-  mkdirSync(folder, { recursive: true });
+function prepare(folder, version, commit, id) {
   const mac = `Offhand-${version}-macos-arm64.dmg`;
   const windows = `Offhand-${version}-windows-x64.zip`;
   const manifest = join(folder, 'SHA256SUMS');
   // A retry must reuse the exact notarized bytes, not sign a second build.
   const resume = existsSync(manifest);
   if (!resume) {
-    downloadWindows(repository, artifact, join(folder, windows));
+    // Notarize locally while the Windows runner builds the same revision.
     execFileSync(process.execPath, ['release/local-mac.mjs', 'dist', folder], { stdio: 'inherit' });
+    execFileSync('gh', ['run', 'watch', String(id), '--repo', repository, '--exit-status', '--compact'],
+      { stdio: 'inherit' });
   }
+  const artifact = windowsBuild(id, commit);
+  if (!resume) downloadWindows(repository, artifact, join(folder, windows));
   const hashes = new Map([[mac, sha256(join(folder, mac))], [windows, artifact.digest.slice(7)]]);
   const sums = Array.from(hashes, ([name, digest]) => `${digest}  ${name}\n`).join('');
   if (resume) {
@@ -73,7 +84,7 @@ function prepare(version, commit, artifact) {
     writeFileSync(manifest, sums);
   }
   hashes.set('SHA256SUMS', sha256(manifest));
-  return { folder, hashes };
+  return { hashes, digest: artifact.digest };
 }
 
 export function missingAssets(assets, hashes) {
@@ -93,14 +104,19 @@ function main() {
   const { NOTES: notes, DRY_RUN: dryRun } = process.env;
   if (dryRun && dryRun !== '1') throw new Error('Use DRY_RUN=1 or omit it');
   if (notes && !readFileSync(notes, 'utf8').trim()) throw new Error('Empty release notes');
-  preflight(version, commit);
-  const artifact = windowsBuild(commit);
-  const { folder, hashes } = prepare(version, commit, artifact);
+  const existing = preflight(version, commit);
+  const folder = join('.local/releases', commit);
+  if (existing && !existsSync(join(folder, 'SHA256SUMS'))) {
+    throw new Error(`Resume the draft from the original release files in ${folder}`);
+  }
+  mkdirSync(folder, { recursive: true });
+  const id = windowsRun(folder, () => startWindowsBuild(commit));
+  const { hashes, digest } = prepare(folder, version, commit, id);
   console.log(`Prepared ${tag} from ${commit} in ${folder}`);
 
   // Notarization can take long enough for the checkout, releases or CI run to change.
   let draft = preflight(version, commit);
-  if (windowsBuild(commit).digest !== artifact.digest) throw new Error('The Windows build changed');
+  if (windowsBuild(id, commit).digest !== digest) throw new Error('The Windows build changed');
   if (dryRun) return;
   if (!draft) {
     release('create', tag, '--draft', '--target', commit, '--title', `Offhand ${version}`,

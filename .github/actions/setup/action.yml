@@ -1,11 +1,16 @@
 name: Setup
 description: Install what every build of Offhand needs, after the checkout
+inputs:
+  native:
+    description: Set up the Rust core and its native dependencies
+    default: 'true'
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/vulkan
-      if: runner.os == 'Windows'
+      if: inputs.native == 'true' && runner.os == 'Windows'
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.native == 'true'
       with:
         save-if: ${{ github.ref == 'refs/heads/main' }}
     - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0

@@ -14,7 +14,7 @@ help:
 	@echo 'make verify   Check the installed macOS signature and entitlements'
 	@echo 'make version VERSION=X.Y.Z  Bump the app and Rust workspace together'
 	@echo 'make dist     Build a signed and notarized Mac DMG (NOTARY_PROFILE required)'
-	@echo 'make publish  Prepare a GitHub draft from main (NOTES=file, DRY_RUN=1 for local assets only)'
+	@echo 'make publish  Build on Windows CI and this Mac, then prepare a draft (NOTES=file, DRY_RUN=1 skips the draft)'
 
 setup:
 	cd app && flutter pub get --enforce-lockfile

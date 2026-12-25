@@ -17,3 +17,4 @@ Why the app works the way it does. Each entry has a plan, written before the cha
 | 029 · Flutter app | Implemented | [Plan](029-flutter/000-plan.md) | [Action](029-flutter/001-action.md) |
 | 030 · Interface | Implemented | [Plan](030-interface/000-plan.md) | [Action](030-interface/001-action.md) |
 | 031 · GitHub Releases | Implemented | [Plan](031-releases/000-plan.md) | [Action](031-releases/001-action.md) |
+| 032 · CI time | Implemented | [Plan](032-ci/000-plan.md) | [Action](032-ci/001-action.md) |

@@ -1,8 +1,11 @@
 import { strict as assert } from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkReleases, missingAssets } from './publish.mjs';
 import { requireNewer } from './version.mjs';
-import { windowsArtifact } from './windows.mjs';
+import { requirePushCI, windowsArtifact, windowsRun } from './windows.mjs';
 
 test('compares version components numerically and rejects invalid Windows versions', () => {
   requireNewer('1.10.0', '1.9.9');
@@ -32,14 +35,39 @@ test('resume skips matching uploads but never overwrites or ignores a conflictin
   }
 });
 
-test('a green PR, another commit, or an expired Windows artifact cannot supply a release', () => {
-  const run = { id: 5, head_sha: 'abc', head_branch: 'main', event: 'push', conclusion: 'success' };
-  const file = { name: 'Offhand for Windows (untested)', workflow_run: run, digest: `sha256:${'a'.repeat(64)}` };
-  assert.equal(windowsArtifact(run, [{ name: 'Screenshots' }, file], 'abc'), file);
-  for (const change of [{ event: 'pull_request' }, { head_sha: 'def' }, { conclusion: 'failure' }]) {
-    assert.throws(() => windowsArtifact({ ...run, ...change }, [file], 'abc'), /successful push/);
+test('a release still needs successful push CI for the exact commit', () => {
+  const run = { head_sha: 'abc', head_branch: 'main', event: 'push', conclusion: 'success' };
+  requirePushCI(run, 'abc');
+  for (const change of [{ event: 'pull_request' }, { event: 'workflow_dispatch' }, { head_branch: 'dev' },
+    { head_sha: 'def' }, { conclusion: 'failure' }]) {
+    assert.throws(() => requirePushCI({ ...run, ...change }, 'abc'), /successful push/);
   }
-  for (const change of [{ expired: true }, { digest: null }, { workflow_run: { ...run, id: 6 } }]) {
+  assert.throws(() => requirePushCI(undefined, 'abc'), /successful push/);
+});
+
+test('a retry reuses the original run and cannot replace a prepared Windows build', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'offhand-release-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const unexpected = () => assert.fail('dispatched a second build');
+  windowsRun(folder, () => 51809541144);
+  assert.equal(windowsRun(folder, unexpected), 51809541144);
+  writeFileSync(join(folder, 'SHA256SUMS'), 'prepared');
+  assert.equal(windowsRun(folder, unexpected), 51809541144);
+  rmSync(join(folder, 'windows-run'));
+  assert.throws(() => windowsRun(folder, unexpected), /Missing/);
+});
+
+test('a Windows dispatch after main moves must still supply the approved revision', () => {
+  const run = { id: 5, path: '.github/workflows/windows.yml', head_sha: 'new-tip',
+    head_branch: 'main', event: 'workflow_dispatch', conclusion: 'success' };
+  const file = { name: 'Offhand-Windows-abc', workflow_run: run, digest: `sha256:${'a'.repeat(64)}` };
+  assert.equal(windowsArtifact(run, [file], 'abc'), file);
+  for (const change of [{ event: 'push' }, { head_branch: 'other' }, { path: '.github/workflows/ci.yml' },
+    { conclusion: 'failure' }]) {
+    assert.throws(() => windowsArtifact({ ...run, ...change }, [file], 'abc'), /successful Windows/);
+  }
+  for (const change of [{ name: 'Offhand-Windows-new-tip' }, { expired: true }, { digest: null },
+    { workflow_run: { ...run, id: 6 } }, { workflow_run: { ...run, head_sha: 'abc' } }]) {
     assert.throws(() => windowsArtifact(run, [{ ...file, ...change }], 'abc'), /Windows artifact/);
   }
 });
