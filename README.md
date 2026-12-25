@@ -17,7 +17,11 @@ The interface is in English and Chinese.
 
 ## Install
 
-There is no download yet, so you build Offhand yourself. You need a Mac with Apple silicon and macOS 14 or later, [Xcode](https://developer.apple.com/xcode/) 26 or later, [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
+You need a Mac with Apple silicon and macOS 14 or later. Download the `.dmg` from the [latest release](https://github.com/samuelhe52/Offhand/releases/latest), open it and drag Offhand to Applications. Offhand does not look for updates, so come back to that page for new versions.
+
+### Building it yourself
+
+You need [Xcode](https://developer.apple.com/xcode/) 26 or later, [stable Rust](https://rustup.rs), [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later, CMake and Node.js.
 
 ```sh
 git clone https://github.com/samuelhe52/Offhand.git
@@ -79,7 +83,7 @@ Your settings, API keys, history and recordings are in `~/Library/Application Su
 
 Offhand builds for Windows and its automatic tests pass there, but nobody has used it on a real PC yet. Expect bugs; reports are welcome. Recording shows in a small floating pill, as on the Mac, and answers, or text that could not be typed, in a small floating card.
 
-To try it, sign in to GitHub, open the latest successful [CI run](https://github.com/samuelhe52/Offhand/actions/workflows/ci.yml?query=branch%3Amain) and download **Offhand for Windows** under **Artifacts**. There is no installer: unzip the folder where you want to keep it and start `Offhand.exe`. It isn't signed, so Windows will warn you. It needs Windows 10 version 1903 or later. If you installed an earlier version of Offhand, uninstall it first and keep its data, because both would use the same profile.
+To try it, download the Windows `.zip` from the [latest release](https://github.com/samuelhe52/Offhand/releases/latest). There is no installer: unzip it where you want to keep it and start `Offhand.exe`. It isn't signed, so Windows will warn you. It needs 64-bit Windows 10 version 1903 or later. If you installed an earlier version of Offhand, uninstall it first and keep its data, because both would use the same profile.
 
 To build it yourself, install Flutter 3.50.4, Visual Studio with C++ for desktop, and the Vulkan SDK. Then run:
 
