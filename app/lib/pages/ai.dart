@@ -29,17 +29,23 @@ class AiPage extends StatelessWidget {
         stylesSection(context),
         const FormattingSection(key: ValueKey('formatting')),
         SettingSection(
+          key: const ValueKey('context'),
+          footer: l('settings.contextAware.footer'),
+          rows: [
+            NeedsCleanup(
+              'contextAwareWritingEnabled',
+              title: l('settings.contextAware.title'),
+            ),
+            if (prefs.flag('contextAwareWritingEnabled'))
+              const PageRow(AppPage.selection, key: ValueKey('selection')),
+          ],
+        ),
+        SettingSection(
           key: const ValueKey('more'),
           rows: [
             PageRow(
               AppPage.rules,
               subtitle: rules == 0 ? null : t('$rules on', '已打开 $rules 个'),
-            ),
-            PageRow(
-              AppPage.selection,
-              subtitle: prefs.flag('contextAwareWritingEnabled')
-                  ? t('On', '已打开')
-                  : null,
             ),
             PageRow(
               AppPage.translate,

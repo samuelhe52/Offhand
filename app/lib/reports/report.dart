@@ -25,8 +25,42 @@ const _issues = {
 };
 
 /// Opens a form that saves a file for a bug report. Nothing is sent anywhere.
-Future<void> showReport(BuildContext context) =>
-    showPanel<void>(context, ReportCard(desktop: Desktop.of(context)));
+Future<void> showReport(BuildContext context) async {
+  final root = Navigator.of(context, rootNavigator: true);
+  final path = await showPanel<String>(
+    context,
+    ReportCard(desktop: Desktop.of(context)),
+  );
+  if (path == null || !root.mounted) return;
+  await showFloatingDialog<void>(
+    context: root.context,
+    child: Builder(
+      builder: (context) {
+        final desktop = Desktop.of(context);
+        return AlertDialog(
+          title: desktop.l('diagnosticsReport.saved'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(desktop.t('Done', '完成')),
+            ),
+            TextButton(
+              onPressed: () => desktop.reveal(path),
+              child: Text(desktop.l('history.show')),
+            ),
+            TextButton(
+              onPressed: () => desktop.openLink(
+                'https://github.com/samuelhe52/Offhand/issues/new',
+              ),
+              child: Text(desktop.l('diagnosticsReport.openIssue')),
+            ),
+          ],
+          child: Text(desktop.l('diagnosticsReport.sendToSupport')),
+        );
+      },
+    ),
+  );
+}
 
 class ReportCard extends StatefulWidget {
   const ReportCard({super.key, required this.desktop});
@@ -50,9 +84,6 @@ class _ReportCardState extends State<ReportCard> {
   /// `pictures` or `save` while that runs.
   String _task = '';
   String _problem = '';
-
-  /// Where the report was saved.
-  String? _saved;
 
   Json? _summary;
   int _asked = 0;
@@ -135,6 +166,7 @@ class _ReportCardState extends State<ReportCard> {
     final Desktop(:core, :l, :t) = desktop;
     if (_task.isNotEmpty) return;
     _edit(() => _task = 'save');
+    String? saved;
     try {
       final path = await Files.save(
         title: l('diagnosticsReport.title'),
@@ -150,7 +182,7 @@ class _ReportCardState extends State<ReportCard> {
           }, _pictures),
           path,
         );
-        _saved = path;
+        saved = path;
       }
     } catch (failure) {
       _problem = switch ('$failure') {
@@ -159,7 +191,9 @@ class _ReportCardState extends State<ReportCard> {
         _ => t('The report could not be saved there.', '无法保存到这个位置。'),
       };
     }
-    if (mounted) setState(() => _task = '');
+    if (!mounted) return;
+    if (saved != null) return Navigator.of(context).pop(saved);
+    setState(() => _task = '');
   }
 
   @override
@@ -167,25 +201,6 @@ class _ReportCardState extends State<ReportCard> {
     final desktop = Desktop.of(context);
     String text(String key, [Map<String, Object> values = const {}]) =>
         desktop.l('diagnosticsReport.$key', values);
-    if (_saved case final path?) {
-      return EditorPanel(
-        title: text('saved'),
-        description: text('sendToSupport'),
-        phase: 'saved',
-        actions: [
-          TextButton(
-            onPressed: () => desktop.reveal(path),
-            child: Text(desktop.l('history.show')),
-          ),
-        ],
-        save: text('openIssue'),
-        onSave: () {
-          desktop.openLink('https://github.com/samuelhe52/Offhand/issues/new');
-          Navigator.of(context).pop();
-        },
-        children: const [],
-      );
-    }
     final free = _task.isEmpty;
     return EditorPanel(
       title: text('title'),

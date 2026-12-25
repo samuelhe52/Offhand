@@ -108,6 +108,14 @@ Future<void> _report(WidgetTester tester, Desktop desktop) async => tap(
   await reach(tester, find.text('${desktop.l('diagnosticsReport.title')}…')),
 );
 
+Future<void> _dismissWarning(WidgetTester tester, Desktop desktop) => tap(
+  tester,
+  find.descendant(
+    of: inPanel(find.byType(WarningRow)),
+    matching: find.byTooltip(desktop.l('common.close')),
+  ),
+);
+
 /// Goes through what happens to a chosen picture without the page.
 Future<Object> _add(
   Desktop desktop,
@@ -161,6 +169,17 @@ void main() {
         form.jumpTo(form.maxScrollExtent);
         await settle(tester);
         await shoot(tester, 'report-$name-1');
+        await _dismissWarning(tester, desktop);
+        await tester.enterText(find.byType(TextField).last, 'No text');
+        await settle(tester);
+        answer(tester, 'offhand/files', (_) => '/tmp/report.zip');
+        await _tapText(tester, l('diagnosticsReport.download'));
+        expect(
+          find.text(l('diagnosticsReport.openIssue')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.text(l('history.show')).hitTestable(), findsOneWidget);
+        await shoot(tester, 'report-saved-$name');
       });
     }
   }
@@ -286,13 +305,7 @@ void main() {
     // A picture that was not added has to be noticed first.
     await _choose(tester, desktop, [file('b.png', utf8.encode('text'))]);
     expect(ready(), isFalse);
-    await tap(
-      tester,
-      find.descendant(
-        of: find.byType(WarningRow),
-        matching: find.byTooltip(l('common.close')),
-      ),
-    );
+    await _dismissWarning(tester, desktop);
     expect(ready(), isTrue);
 
     // Closing the dialog changes nothing.
@@ -327,11 +340,20 @@ void main() {
       ],
     });
     expect(report.sublist(end + 1), icon);
+    expect(find.byType(EditorPanel), findsNothing);
     expect(find.text(l('diagnosticsReport.saved')), findsOneWidget);
+    expect(find.text(l('diagnosticsReport.sendToSupport')), findsOneWidget);
+    await tap(tester, find.text(l('diagnosticsReport.openIssue')));
+    expect(core.argsOf('open_link').single, {
+      'url': 'https://github.com/samuelhe52/Offhand/issues/new',
+    });
     await tap(tester, find.text(l('history.show')));
     expect(core.argsOf('reveal_file_in_folder').single, {
       'filePath': '/tmp/report.zip',
     });
+    await tap(tester, find.text('Done'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(EditorPanel), findsNothing);
   });
 
   testApp('a report that could not be saved stays in the form', (tester) async {

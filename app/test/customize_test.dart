@@ -142,7 +142,6 @@ void main() {
         }
         final page = tester.element(list);
         final [custom, ...] = desktop.appRules;
-        final [team, ...] = desktop.ownGroups;
         final replacements = identified(
           desktop.prefs.list('textReplacements'),
           'replace',
@@ -156,8 +155,6 @@ void main() {
           ReplacementEditor(rule: replacements.last),
           const BulkEditor(),
           const NewGroup(),
-          TransferEditor(name: 'Another', words: team.words),
-          const TransferEditor(),
         ].indexed) {
           unawaited(showPanel<void>(page, editor));
           await settle(tester);
@@ -165,6 +162,15 @@ void main() {
           await closePanel(tester);
           expect(find.byType(EditorPanel), findsNothing);
         }
+
+        core.replies['read_words'] = (_) => 'Fern\nMoss';
+        answer(tester, 'offhand/files', (_) => ['/tmp/Plants.txt']);
+        final importButton = _button(desktop.t('Import words', '导入词语'));
+        await tap(tester, await reach(tester, importButton));
+        await shoot(tester, 'words-$name-import');
+        await tap(tester, find.text(desktop.l('common.cancel')));
+        await tap(tester, _button(desktop.t('Export words', '导出词语')));
+        await shoot(tester, 'words-$name-export');
       });
     }
   }
@@ -761,7 +767,7 @@ void main() {
       });
       expect(find.text('Tools'), findsOneWidget);
       await shoot(tester, 'editor-import');
-      await tap(tester, find.widgetWithText(FilledButton, 'Import words'));
+      await tap(tester, find.widgetWithText(TextButton, 'Import'));
       expect(desktop.ownGroups.first.name, 'Tools');
       expect(desktop.ownGroups.first.words, ['Flutter', 'Dart', 'Colleague 1']);
       expect(desktop.ownGroups.first.active, isTrue);
@@ -770,15 +776,101 @@ void main() {
       // The file is named like the group it went into before.
       await tap(tester, find.text('Tools (3)').last);
       await tap(tester, find.textContaining('former colleagues (260)').last);
-      await tap(tester, find.widgetWithText(FilledButton, 'Import words'));
+      await shoot(tester, 'words-import-existing');
+      await tap(tester, find.widgetWithText(TextButton, 'Import'));
       expect(desktop.ownGroups[1].words, hasLength(262));
       expect(desktop.ownGroups[1].active, isTrue);
 
       await tap(tester, _button('Export words'));
-      await tap(tester, find.widgetWithText(FilledButton, 'Export words'));
+      await tap(tester, find.text('All active words'));
       expect(core.argsOf('write_words').single, {
         'path': '/Users/someone/Desktop/words.txt',
         'text': '${desktop.activeWords.join('\n')}\n',
+      });
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testApp('a new group needs a distinct name and survives a failed import', (
+      tester,
+    ) async {
+      final core = FakeCore(
+        prefs: {
+          'customHotwordThemes': [
+            {
+              'id': 'garden',
+              'name': 'Garden',
+              'words': ['Fern'],
+            },
+          ],
+        },
+      )..replies['read_words'] = (_) => 'Moss';
+      final desktop = await openApp(tester, core);
+      await openPage(tester, AppPage.words);
+      answer(tester, 'offhand/files', (_) => ['/tmp/Plants.txt']);
+      await tap(tester, _button('Import words'));
+      final name = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      final submit = find.widgetWithText(TextButton, 'Import');
+      await tester.enterText(name, '   ');
+      await tester.pump();
+      expect(tester.widget<TextButton>(submit).onPressed, isNull);
+      await tester.enterText(name, ' garden ');
+      await settle(tester);
+      expect(
+        find.text('There is a group with this name already'),
+        findsOneWidget,
+      );
+      await shoot(tester, 'words-import-duplicate');
+      expect(tester.widget<TextButton>(submit).onPressed, isNull);
+      await tester.enterText(name, 'Woods');
+      await settle(tester);
+      await tap(tester, find.text('Cancel'));
+      expect(find.text('Discard your changes?'), findsOneWidget);
+      await tap(tester, find.text('Cancel').last);
+      expect(find.text('Woods'), findsOneWidget);
+      core.failures['configure'] = 'Not saved';
+      await tap(tester, submit);
+      expect(find.text('Not saved'), findsOneWidget);
+      expect(find.text('Woods'), findsOneWidget);
+      expect(desktop.hasGroupNamed('Woods'), isFalse);
+      await tap(tester, submit);
+      expect(desktop.ownGroups.first.name, 'Woods');
+      expect(desktop.ownGroups.first.words, ['Moss']);
+      expect(core.argsOf('read_words'), hasLength(1));
+    });
+
+    testApp('an inactive built-in group can be exported on its own', (
+      tester,
+    ) async {
+      final core = FakeCore(
+        prefs: {
+          'customHotwordThemes': [
+            {'id': 'empty', 'name': 'Empty', 'words': <String>[]},
+          ],
+        },
+      );
+      final desktop = await openApp(tester, core);
+      final builtIn = desktop.builtInGroups.single;
+      await openPage(tester, AppPage.words);
+      String? path;
+      answer(tester, 'offhand/files', (_) => path);
+      final menu = find.byType(PopupMenu);
+      Finder item(String label) =>
+          find.descendant(of: menu, matching: find.text(label));
+      await tap(tester, _button('Export words'));
+      expect(item('Empty'), findsNothing);
+      await tap(tester, item('All active words'));
+      expect(menu, findsOneWidget);
+      await tap(tester, item(builtIn.name));
+      expect(core.argsOf('write_words'), isEmpty);
+      path = '/tmp/Words.txt';
+      await tap(tester, _button('Export words'));
+      await tap(tester, item(builtIn.name));
+      expect(core.argsOf('write_words').single, {
+        'path': path,
+        'text': '${builtIn.words.join('\n')}\n',
       });
       await tester.pump(const Duration(seconds: 10));
     });

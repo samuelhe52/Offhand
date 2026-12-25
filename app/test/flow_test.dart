@@ -99,6 +99,65 @@ void main() {
       expect(_question, findsNothing);
     });
 
+    testApp('cursor context is opt-in before selection editing is offered', (
+      tester,
+    ) async {
+      final core = filled(
+        prefs: {
+          'aiEnabled': false,
+          'contextAwareWritingEnabled': false,
+          'contextSelectionEditPrompt': 'Preserve spelling',
+        },
+      );
+      final desktop = await openApp(tester, core);
+      await openPage(tester, AppPage.ai);
+      final toggle = find.text(desktop.l('settings.contextAware.title'));
+      final edit = wayTo(desktop, AppPage.selection);
+      await reach(tester, toggle);
+      await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+      await settle(tester);
+      expect(
+        find.text(desktop.l('settings.contextAware.footer')),
+        findsOneWidget,
+      );
+      expect(edit, findsNothing);
+      await shoot(tester, 'cursor-off');
+      await tap(tester, toggle);
+      expect(desktop.prefs.flag('contextAwareWritingEnabled'), isTrue);
+      expect(find.byType(Panel), findsNothing);
+      expect(find.text('Waits for AI cleanup, which is off'), findsWidgets);
+      await shoot(tester, 'cursor-on');
+      await tap(tester, edit);
+      expect(
+        inPanel(find.text(desktop.l('settings.contextAware.model'))),
+        findsOneWidget,
+      );
+      expect(inPanel(find.text('Preserve spelling')), findsOneWidget);
+      await closePanel(tester);
+      await tap(tester, toggle);
+      expect(edit, findsNothing);
+      expect(
+        desktop.prefs.text('contextSelectionEditPrompt'),
+        'Preserve spelling',
+      );
+    });
+
+    testApp('restoring settings can turn off a panel left open in AI', (
+      tester,
+    ) async {
+      final core = filled();
+      final desktop = await openApp(tester, core);
+      await openPage(tester, AppPage.selection);
+      await openPage(tester, AppPage.data);
+      core.prefs['contextAwareWritingEnabled'] = false;
+      core.send('preferences-changed', null);
+      await settle(tester);
+      await tap(tester, placeButton(desktop, AppPage.ai));
+      expect(desktop.page.value, AppPage.ai);
+      expect(find.byType(Panel), findsNothing);
+      expect(wayTo(desktop, AppPage.selection), findsNothing);
+    });
+
     testApp('a menu inside a panel takes the first Escape', (tester) async {
       await openApp(tester, filled());
       await openPage(tester, AppPage.translate);

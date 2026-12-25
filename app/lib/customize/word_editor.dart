@@ -1,11 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
 import '../editor.dart';
+import '../fields.dart';
 import '../files.dart';
 import '../rows.dart';
-import 'words.dart';
 import '../shell/panel.dart';
+import 'words.dart';
 
 const _files = ['txt'];
 
@@ -74,9 +77,29 @@ class _NewGroupState extends State<NewGroup> with SavesAndCloses {
   );
 }
 
+/// Saves the words chosen in the export menu, one per line.
+Future<void> exportWords(Desktop desktop, Iterable<String> words) async {
+  try {
+    final path = await Files.save(
+      title: desktop.t('Export words', '导出词语'),
+      name: 'offhand-hotwords.txt',
+      extensions: _files,
+    );
+    if (path == null) return;
+    await desktop.core.call('write_words', {
+      'path': path,
+      'text': '${words.join('\n')}\n',
+    });
+    desktop.saved(path);
+  } catch (failure) {
+    desktop.error(failure);
+  }
+}
+
 /// Asks for a file, and then where its words go.
 Future<void> importWords(BuildContext context) async {
   final desktop = Desktop.of(context);
+  final root = Navigator.of(context, rootNavigator: true).context;
   final Desktop(:core, :t) = desktop;
   try {
     final path = (await Files.open(
@@ -94,11 +117,11 @@ Future<void> importWords(BuildContext context) async {
         .split(RegExp(r'[\\/]'))
         .last
         .replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '');
-    if (context.mounted) {
-      await showPanel<void>(
-        context,
-        TransferEditor(name: name, words: words),
-        stays: true,
+    if (root.mounted) {
+      await showFloatingDialog<void>(
+        context: root,
+        dismissible: false,
+        child: _ImportDialog(name: name, words: words),
       );
     }
   } catch (failure) {
@@ -106,32 +129,39 @@ Future<void> importWords(BuildContext context) async {
   }
 }
 
-/// Puts imported [words] into a group, or exports a group when there are none.
-class TransferEditor extends StatefulWidget {
-  const TransferEditor({super.key, this.name = '', this.words});
+class _ImportDialog extends StatefulWidget {
+  const _ImportDialog({required this.name, required this.words});
 
   final String name;
-  final List<String>? words;
+  final List<String> words;
 
   @override
-  State<TransferEditor> createState() => _TransferEditorState();
+  State<_ImportDialog> createState() => _ImportDialogState();
 }
 
-class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
+class _ImportDialogState extends State<_ImportDialog> with SavesAndCloses {
   late final _name = TextEditingController(text: widget.name);
 
-  /// The key of a group. Empty means a new one, or all active words.
+  /// A file named after one of the person's groups goes there by default.
+  /// The empty key is a new group.
   String? _chosen;
-  String get _group => _chosen ?? '';
+  late List<(String, String)> _options;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // A file named after a group belongs in it.
-    _chosen ??= Desktop.of(context).ownGroups
-        .where((group) => group.name == widget.name)
-        .firstOrNull
-        ?.key;
+    final Desktop(:t, :ownGroups, :builtInGroups) = Desktop.of(context);
+    _chosen ??=
+        ownGroups
+            .where((group) => group.name == widget.name)
+            .firstOrNull
+            ?.key ??
+        '';
+    _options = [
+      ('', t('New group', '新建分组')),
+      for (final group in ownGroups.followedBy(builtInGroups))
+        (group.key, '${group.name} (${group.words.length})'),
+    ];
   }
 
   @override
@@ -140,97 +170,103 @@ class _TransferEditorState extends State<TransferEditor> with SavesAndCloses {
     super.dispose();
   }
 
-  Future<bool> _import(Desktop desktop, List<String> words) async =>
-      _group.isEmpty
-      ? await desktop.createGroup(_name.text, words) != null
-      : await desktop.changeWords(
-          _group,
-          (old) => uniqueWords([...old, ...words]),
-        );
-
-  Future<bool> _export(Desktop desktop, Iterable<String> words) async {
-    try {
-      final path = await Files.save(
-        title: desktop.t('Export words', '导出词语'),
-        name: 'offhand-hotwords.txt',
-        extensions: _files,
-      );
-      if (path == null) return false;
-      await desktop.core.call('write_words', {
-        'path': path,
-        'text': '${words.join('\n')}\n',
-      });
-      desktop.saved(path);
-      return true;
-    } catch (failure) {
-      desktop.error(failure);
-      return false;
-    }
-  }
+  Future<void> _save(Desktop desktop, String group) => saveAndClose(
+    () async => group.isEmpty
+        ? await desktop.createGroup(_name.text, widget.words) != null
+        : await desktop.changeWords(
+            group,
+            (old) => uniqueWords([...old, ...widget.words]),
+          ),
+  );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _name,
-    builder: (context, _) {
-      final desktop = Desktop.of(context);
-      final Desktop(:l, :t, :ownGroups, :builtInGroups) = desktop;
-      final imported = widget.words;
-      final problem = busy ? '' : _named(desktop, _name.text);
-      final exported =
-          desktop.wordGroup(_group)?.words ?? desktop.activeWords.toList();
-      final ready = imported == null
-          ? exported.isNotEmpty
-          : _group.isNotEmpty ||
-                (_name.text.trim().isNotEmpty && problem.isEmpty);
-      final action = imported == null
-          ? t('Export words', '导出词语')
-          : t('Import words', '导入词语');
-      return EditorPanel(
-        title: action,
-        busy: busy,
-        dirty: imported != null && _name.text != widget.name,
-        save: action,
-        onSave: !ready
-            ? null
-            : () => saveAndClose(
-                () => imported == null
-                    ? _export(desktop, exported)
-                    : _import(desktop, imported),
-              ),
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    final Desktop(:t, :l) = desktop;
+    final group = _chosen!;
+    final problem = group.isEmpty && !busy ? _named(desktop, _name.text) : '';
+    final save =
+        group.isEmpty && (_name.text.trim().isEmpty || problem.isNotEmpty)
+        ? null
+        : () => _save(desktop, group);
+    void cancel() => Navigator.of(context).maybePop();
+
+    final dialog = AlertDialog(
+      title: t('Import words', '导入词语'),
+      hasFields: true,
+      actions: [
+        TextButton(onPressed: cancel, child: Text(l('common.cancel'))),
+        TextButton(onPressed: save, child: Text(t('Import', '导入'))),
+      ],
+      child: Column(
+        spacing: 12,
         children: [
-          SettingSection(
-            footer: imported == null
-                ? null
-                : t(
-                    '${imported.length} words. Duplicates are skipped.',
-                    '共 ${imported.length} 个词，自动跳过重复的。',
-                  ),
-            rows: [
-              OptionsRow(
-                title: t('Group', '分组'),
-                options: [
-                  (
-                    '',
-                    imported == null
-                        ? t('All that are on', '所有已打开的')
-                        : t('New group', '新建分组'),
-                  ),
-                  for (final group in [...ownGroups, ...builtInGroups])
-                    (group.key, '${group.name} (${group.words.length})'),
-                ],
-                value: _group,
-                onChanged: (group) => setState(() => _chosen = group),
-              ),
-            ],
+          Text(
+            t(
+              '${countedWords(desktop, widget.words.length)}. Duplicates are skipped.',
+              '共 ${widget.words.length} 个词，自动跳过重复的。',
+            ),
+            textAlign: TextAlign.center,
           ),
-          if (imported != null && _group.isEmpty)
-            NamedField(
-              text: _name,
-              hint: l('dict.newCategoryPlaceholder'),
-              error: problem.isEmpty ? null : problem,
+          ItemPositionProvider(
+            position: ItemPosition.startAndEnd,
+            child: OptionsRow(
+              title: t('Group', '分组'),
+              options: _options,
+              value: group,
+              onChanged: (key) => setState(() => _chosen = key),
+            ),
+          ),
+          if (group.isEmpty)
+            Semantics(
+              label: l('promptPreset.name'),
+              child: TextField(
+                controller: _name,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => save?.call(),
+                decoration: InputDecoration(
+                  hintText: l('dict.newCategoryPlaceholder'),
+                  errorText: problem.isEmpty ? null : problem,
+                  errorMaxLines: 3,
+                ),
+              ),
             ),
         ],
-      );
-    },
-  );
+      ),
+    );
+
+    return PopScope(
+      canPop: !busy && _name.text == widget.name,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped || busy) return;
+        if (await confirmDiscard(context) && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): unlessComposing(
+            cancel,
+          ),
+          if (save != null)
+            for (final meta in const [true, false])
+              SingleActivator(
+                LogicalKeyboardKey.enter,
+                meta: meta,
+                control: !meta,
+              ): unlessComposing(
+                save,
+              ),
+        },
+        child: FocusScope(
+          autofocus: true,
+          child: AbsorbPointer(
+            absorbing: busy,
+            child: ExcludeFocus(excluding: busy, child: dialog),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -99,3 +99,4 @@ All shortcuts are on one list, including the one that switches AI cleanup. A sho
 - Updated 2026-12-25: no fade of the whole window while the sidebar moves, panels that stay — see [004-one-motion.md](004-one-motion.md)
 - Updated 2026-12-25: the Mac pill opens into a result card — see [005-result-card.md](005-result-card.md)
 - Updated 2026-12-25: keep the pill visible through paste and the card dark — see [006-paste-transition.md](006-paste-transition.md)
+- Updated 2026-12-25: what needs a panel and what can stay on the page — see [007-small-decisions.md](007-small-decisions.md)

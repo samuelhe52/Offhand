@@ -189,7 +189,22 @@ void main() {
         await tester.tap(find.text(l('backup.import')).last);
         await settle(tester);
         await _scroll(tester, 'review-$name');
-        await closePanel(tester);
+        core.replies['backup_apply'] = (_) => {
+          'folder': 'Clips-20261224',
+          'path':
+              '/Users/Me/Library/Application Support/Offhand/Clips-20261224',
+        };
+        await _press(
+          tester,
+          desktop.t('Delete recordings older than 30 days', '删除超过 30 天的录音'),
+        );
+        await _press(tester, l('configTransfer.overwriteImport'));
+        expect(
+          find.text(desktop.t('Open folder', '打开文件夹')).hitTestable(),
+          findsOneWidget,
+        );
+        await shoot(tester, 'recovery-$name');
+        await _press(tester, desktop.t('Done', '完成'));
 
         core.replies['webdav_list'] = (_) => [
           {'name': _name, 'size': 123456789},
@@ -306,6 +321,26 @@ void main() {
     expect(core.argsOf('backup_apply'), isEmpty);
   });
 
+  testApp('an import with no recordings to recover leaves a message', (
+    tester,
+  ) async {
+    final core = FakeCore()..replies['backup_inspect'] = (_) => _backup();
+    core.replies['backup_apply'] = (_) => {'folder': null, 'path': null};
+    final desktop = await openApp(tester, core);
+    final l = desktop.l;
+    await openPage(tester, AppPage.data);
+    await _read(tester, desktop);
+    core.health['keys'] = false;
+    await _press(tester, l('configTransfer.overwriteImport'));
+    expect(find.byType(ReviewSheet), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text(l('configTransfer.importDone')), findsOneWidget);
+    expect(core.argsOf('backup_cancel'), isEmpty);
+    expect(desktop.health.keys, isFalse);
+    await settle(tester);
+    expect(find.text(l('configTransfer.importDone')), findsNothing);
+  });
+
   testApp('importing waits for the agreement and runs once', (tester) async {
     final core = FakeCore()..replies['backup_inspect'] = (_) => _everything();
     final applied = Completer<Json>();
@@ -342,10 +377,33 @@ void main() {
 
     applied.complete({'folder': 'f1', 'path': '/Users/me/Recordings'});
     await settle(tester);
-    await _press(tester, 'Recordings without a dictation');
-    expect(core.argsOf('backup_open_folder').single, {'folder': 'f1'});
-    await _press(tester, 'Done');
     expect(find.byType(ReviewSheet), findsNothing);
+    expect(find.text(l('configTransfer.importDone')), findsOneWidget);
+    expect(find.text('Recordings without a dictation'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 100));
+    await settle(tester);
+    expect(find.text('/Users/me/Recordings'), findsOneWidget);
+
+    core.failures['backup_open_folder'] = 'Folder unavailable';
+    await tap(tester, find.text('Open folder'));
+    expect(find.text('Folder unavailable'), findsOneWidget);
+    expect(find.text('/Users/me/Recordings'), findsOneWidget);
+    final opened = Completer<void>();
+    core.replies['backup_open_folder'] = (_) => opened.future;
+    await tester.tap(find.text('Open folder'));
+    await tester.tap(find.text('Open folder'));
+    await settle(tester);
+    opened.complete();
+    await settle(tester);
+    expect(find.text('Folder unavailable'), findsNothing);
+    expect(core.argsOf('backup_open_folder'), [
+      {'folder': 'f1'},
+      {'folder': 'f1'},
+    ]);
+    expect(find.text('/Users/me/Recordings'), findsOneWidget);
+    await tap(tester, find.text('Done'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(core.argsOf('backup_apply'), hasLength(1));
     expect(core.argsOf('backup_cancel'), isEmpty);
   });
 

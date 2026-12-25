@@ -68,7 +68,25 @@ class _WordsPageState extends State<WordsPage> {
         IconButtonData(
           glyph: AppGlyphs.exportFile,
           tooltip: t('Export words', '导出词语'),
-          onPressed: () => showPanel<void>(context, const TransferEditor()),
+          onPressed: null,
+          menuItems: !groups.any((group) => group.words.isNotEmpty)
+              ? null
+              : () => [
+                  PopupMenuItem(
+                    label: t('All active words', '所有已启用的词语'),
+                    detail: '${activeWords.length}',
+                    onPressed: activeWords.isEmpty
+                        ? null
+                        : () => exportWords(desktop, activeWords),
+                  ),
+                  for (final group in groups)
+                    if (group.words.isNotEmpty)
+                      PopupMenuItem(
+                        label: group.name,
+                        detail: '${group.words.length}',
+                        onPressed: () => exportWords(desktop, group.words),
+                      ),
+                ],
         ),
         IconButtonData(
           glyph: AppGlyphs.add,

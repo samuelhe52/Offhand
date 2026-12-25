@@ -1,10 +1,10 @@
 import 'dart:ui' show Tristate, CheckedState;
 
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
-import 'package:offhand/customize/word_editor.dart';
 import 'package:offhand/customize/words.dart';
 
 import 'app.dart';
@@ -82,7 +82,7 @@ void main() {
     handle.dispose();
   });
 
-  testApp('a chosen file stays until the panel itself is closed', (
+  testApp('a chosen file survives clicks outside, but Escape cancels', (
     tester,
   ) async {
     final core = filled()..replies['read_words'] = (_) => 'Fern\nMoss';
@@ -90,14 +90,19 @@ void main() {
     await openPage(tester, AppPage.words);
     answer(tester, 'offhand/files', (_) => ['/tmp/Plants.txt']);
     await tap(tester, find.byTooltip('Import words'));
-    expect(find.byType(TransferEditor), findsOneWidget);
-    await tester.tapAt(const Offset(400, 400));
+    expect(find.text('Plants'), findsOneWidget);
+    await tester.tapAt(const Offset(300, 400));
     await settle(tester);
-    expect(find.byType(TransferEditor), findsOneWidget);
-    await tester.tap(placeButton(desktop, AppPage.words));
+    expect(find.text('Plants'), findsOneWidget);
+    for (final place in [AppPage.words, AppPage.home]) {
+      await tester.tapAt(tester.getCenter(placeButton(desktop, place)));
+      await settle(tester);
+      expect(desktop.page.value, AppPage.words);
+      expect(find.text('Plants'), findsOneWidget);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(find.byType(TransferEditor), findsOneWidget);
-    await closePanel(tester);
-    expect(find.byType(TransferEditor), findsNothing);
+    expect(find.text('Plants'), findsNothing);
+    expect(desktop.hasGroupNamed('Plants'), isFalse);
   });
 }

@@ -186,19 +186,28 @@ class _WindowState extends State<_Window> {
     }
   }
 
+  /// A backup restored in Settings may have turned off cursor context while
+  /// its panel was open in AI.
+  AppPage _available(AppPage page) =>
+      page == AppPage.selection &&
+          !_desktop!.prefs.flag('contextAwareWritingEnabled')
+      ? AppPage.ai
+      : page;
+
   /// Another place comes back as it was left. The one that is already in front
   /// closes its panels.
   void _choose(AppPage place) {
     if (_page.value.place == place) {
       _close(place);
     } else {
-      _page.value = _open[place] ?? place;
+      _page.value = _available(_open[place] ?? place);
     }
   }
 
-  /// Shows [page], unless a panel in its place holds text that is not saved.
+  /// Shows [requested], unless a panel in its place holds unsaved text.
   /// The person then sees that one, and is asked about it.
-  Future<void> _goTo(AppPage page) async {
+  Future<void> _goTo(AppPage requested) async {
+    final page = _available(requested);
     final place = page.place;
     if (_open[place] != page && !await _close(place)) {
       _page.value = _open[place] ?? place;

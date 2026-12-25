@@ -7,7 +7,6 @@ import 'package:prism_ui/prism_ui.dart';
 import '../core.dart';
 import '../customize/words.dart';
 import '../desktop.dart';
-import '../glyphs.dart';
 import '../rows.dart';
 import '../shortcuts.dart';
 import '../editor.dart';
@@ -24,12 +23,97 @@ Future<void> cancelBackup(Desktop desktop, Json backup) => desktop.core
 /// would change, and imports it when the person agrees. The card stays when
 /// somebody clicks beside it, because the download may have taken long and the
 /// click may only have brought the window back.
-Future<void> reviewBackup(BuildContext context, Desktop desktop, Json backup) =>
-    showPanel<void>(
-      context,
-      ReviewSheet(desktop: desktop, backup: backup),
-      stays: true,
+Future<void> reviewBackup(
+  BuildContext context,
+  Desktop desktop,
+  Json backup,
+) async {
+  final root = Navigator.of(context, rootNavigator: true);
+  final done = await showPanel<Json>(
+    context,
+    ReviewSheet(desktop: desktop, backup: backup),
+    stays: true,
+  );
+  if (done == null || !root.mounted) return;
+  final folder = done['folder'] as String?;
+  if (folder == null) {
+    desktop.inform(desktop.l('configTransfer.importDone'));
+    return;
+  }
+  await showFloatingDialog<void>(
+    context: root.context,
+    dismissible: false,
+    child: _RecoveryFolder(folder: folder, path: done['path']! as String),
+  );
+}
+
+/// Recordings that belong to no dictation in the backup.
+String _apart(Desktop desktop) =>
+    desktop.t('Recordings without a dictation', '没有对应听写的录音');
+
+class _RecoveryFolder extends StatefulWidget {
+  const _RecoveryFolder({required this.folder, required this.path});
+
+  final String folder;
+  final String path;
+
+  @override
+  State<_RecoveryFolder> createState() => _RecoveryFolderState();
+}
+
+class _RecoveryFolderState extends State<_RecoveryFolder> {
+  bool _opening = false;
+  String _problem = '';
+
+  Future<void> _open(Desktop desktop) async {
+    if (_opening) return;
+    setState(() {
+      _opening = true;
+      _problem = '';
+    });
+    try {
+      await desktop.core.call('backup_open_folder', {'folder': widget.folder});
+    } catch (failure) {
+      _problem = transferError(desktop, failure);
+    }
+    if (mounted) setState(() => _opening = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = Desktop.of(context);
+    return AlertDialog(
+      title: desktop.l('configTransfer.importDone'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(desktop.t('Done', '完成')),
+        ),
+        TextButton(
+          key: ValueKey(_opening),
+          onPressed: _opening ? null : () => _open(desktop),
+          child: Text(desktop.t('Open folder', '打开文件夹')),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Text(_apart(desktop)),
+          if (_problem.isNotEmpty)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _problem,
+                style: TextStyle(color: context.colorScheme.onWarningContainer),
+              ),
+            ),
+          Text(widget.path),
+        ],
+      ),
     );
+  }
+}
 
 class ReviewSheet extends StatefulWidget {
   const ReviewSheet({super.key, required this.desktop, required this.backup});
@@ -45,7 +129,6 @@ class _ReviewSheetState extends State<ReviewSheet> {
   bool _used = false;
   bool _busy = false;
   bool _acceptExpiry = false;
-  Json? _done;
   String _problem = '';
 
   /// The days after which recordings go, when that is sooner than now.
@@ -59,44 +142,35 @@ class _ReviewSheetState extends State<ReviewSheet> {
   }
 
   Future<void> _apply() async {
-    final Desktop(:core, :l) = widget.desktop;
-    if (_used || widget.desktop.busy || !_agreed) return;
+    final desktop = widget.desktop;
+    if (_used || desktop.busy || !_agreed) return;
     // The core takes a backup once, whether that succeeds or not.
     setState(() => _used = _busy = true);
+    final Json done;
     try {
-      _done = await core.call('backup_apply', {
+      done = await desktop.core.call('backup_apply', {
         'token': widget.backup['token'],
         // The microphone in use stays. The core only wants to hear which.
         'mic': widget.backup['mic'],
       }) as Json;
     } catch (failure) {
-      _problem = l('backup.importFailed', {
-        'message': transferError(widget.desktop, failure),
-      });
-    }
-    _busy = false;
-    if (mounted) setState(() {});
-    if (_done != null) {
-      await widget.desktop.refreshHealth().catchError(widget.desktop.error);
-    }
-  }
-
-  Future<void> _openFolder() async {
-    try {
-      await widget.desktop.core.call('backup_open_folder', {
-        'folder': _done!['folder'],
-      });
-    } catch (failure) {
       if (!mounted) return;
-      setState(() => _problem = transferError(widget.desktop, failure));
+      setState(() {
+        _busy = false;
+        _problem = desktop.l('backup.importFailed', {
+          'message': transferError(desktop, failure),
+        });
+      });
+      return;
     }
+    if (mounted) Navigator.of(context).pop(done);
+    await desktop.refreshHealth().catchError(desktop.error);
   }
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l, :t) = desktop;
-    if (_done case final done?) return _finished(desktop, done);
     final kind = widget.backup['kind'];
     final selected = kind == 'selected';
     return EditorPanel(
@@ -156,35 +230,6 @@ class _ReviewSheetState extends State<ReviewSheet> {
       ],
     );
   }
-
-  Widget _finished(Desktop desktop, Json done) {
-    final Desktop(:l, :t) = desktop;
-    return EditorPanel(
-      title: l('configTransfer.importDone'),
-      phase: 'done',
-      status: _problem,
-      failed: true,
-      save: t('Done', '完成'),
-      onSave: () => Navigator.of(context).pop(),
-      children: [
-        if (done['folder'] != null)
-          SettingSection(
-            rows: [
-              SettingRow(
-                title: _apart(desktop),
-                subtitle: '${done['path']}',
-                end: AppGlyphs.openExternal,
-                onTap: _openFolder,
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  /// Recordings that belong to no dictation in the backup.
-  String _apart(Desktop desktop) =>
-      desktop.t('Recordings without a dictation', '没有对应听写的录音');
 
   /// Where the backup is from, and when it was made.
   String _source(Desktop desktop) {

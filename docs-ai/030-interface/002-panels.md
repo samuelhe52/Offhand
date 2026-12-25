@@ -14,7 +14,7 @@ The maintainer used the first version and found that it had gone too far in plac
 
 | Choice | Reason |
 | --- | --- |
-| Everything with details opens as a panel from the right: the pages behind a place, and every form. Settings became tabs in [003](003-dashboard.md). | One movement for all of it. The page behind stays in sight, so the person knows where they are, and a click on it goes back. FlClash uses the same side sheets on desktops. Rows that expand were the alternative, but some details are too long for that, and mixing both on one page looks arbitrary. |
+| Everything with details opens as a panel from the right: the pages behind a place, and every form. Settings became tabs in [003](003-dashboard.md). Superseded for small decisions by [007](007-small-decisions.md). | One movement for all of it. The page behind stays in sight, so the person knows where they are, and a click on it goes back. FlClash uses the same side sheets on desktops. Rows that expand were the alternative, but some details are too long for that, and mixing both on one page looks arbitrary. |
 | `PanelRoute` is not a `PopupRoute`. | The window closes menus and other `PopupRoute`s when the person goes to another place, and a half-written prompt would be lost with them. A panel stays with its place, and the sidebar works beside it. |
 | Everything that leads to a page calls `Desktop.open`, and never sets `Desktop.page` itself. | A page can be replaced while a panel over it holds text that is not saved. The window then shows that panel and asks. |
 | Choosing a local model loads it. There are no buttons for loading and unloading. | How long a model stays in memory is a setting. |
