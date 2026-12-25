@@ -91,7 +91,6 @@ private struct Indicator: View {
     let model: PanelModel
     // A disappearing pill can still be measured as the next phase arrives.
     let state: PanelState
-    @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mode: String? {
@@ -110,6 +109,7 @@ private struct Indicator: View {
     }
 
     var body: some View {
+        let hovering = model.overIndicator
         let recording = state.kind == .recording
         let cleaning = recording && state.cleanup == true
         let notice = state.kind == .notice || state.kind == .warning
@@ -127,7 +127,9 @@ private struct Indicator: View {
                 .opacity(hovering && recording ? 1 : 0)
                 .disabled(!recording)
         }
-        .onHover { hovering = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+            PanelController.shared.positionIndicator(frame)
+        }
         .animation(.easeOut(duration: 0.09), value: hovering)
         // Hung above the pill rather than stacked with it, so that captions
         // coming and going can never move the pill.
@@ -168,9 +170,10 @@ private struct RoundButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .bold))
-                .frame(width: 26, height: 26)
+                .frame(width: PanelController.buttonSize, height: PanelController.buttonSize)
                 .background(hovering ? Color(white: 0.22) : .panel, in: .circle)
                 .overlay { Circle().strokeBorder(Color.hairline) }
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
