@@ -35,6 +35,8 @@ Json _full({required bool chinese}) => {
   'shortcutToggleAi': 'ControlLeft+AltLeft+KeyA',
   'ai.builtinPromptLanguage': chinese ? 'zh-CN' : 'en',
   'activePresetId': 'mail',
+  'aiPromptAppend':
+      'Use British spelling.\n\nKeep product names in English. ' * 6,
   'presetShortcuts': {
     'mail': 'ControlLeft+AltLeft+ShiftLeft+Digit1',
     'light': 'F13',
@@ -150,6 +152,7 @@ void main() {
           StyleEditor(style: desktop.styles[1]),
           StyleEditor(style: desktop.styles[4]),
           const StyleEditor(),
+          const EveryStyleEditor(),
           RuleEditor(rule: custom),
           RuleEditor(rule: desktop.appRules[1]),
           ReplacementEditor(rule: replacements.last),
@@ -228,6 +231,29 @@ void main() {
       await tap(tester, find.text('Save'));
       expect(core.prefs['promptPresets'], isEmpty);
       expect(clean().prompt, chinese);
+    });
+
+    testApp('instructions for every style can be written and cleared', (
+      tester,
+    ) async {
+      final core = FakeCore();
+      await openApp(tester, core);
+      await openPage(tester, AppPage.ai);
+      final edit = _button('Edit For every style');
+      await tap(tester, await reach(tester, edit));
+      await tester.enterText(_fields, ' British spelling.\nNo emoji. ');
+      await tester.pump();
+      await tap(tester, find.text('Save'));
+      expect(find.byType(EditorPanel), findsNothing);
+      expect(core.prefs['aiPromptAppend'], 'British spelling.\nNo emoji.');
+      expect(find.text('British spelling. No emoji.'), findsOneWidget);
+
+      await tap(tester, edit);
+      await tester.enterText(_fields, '');
+      await tester.pump();
+      await tap(tester, find.text('Save'));
+      expect(core.prefs['aiPromptAppend'], '');
+      expect(find.text('British spelling. No emoji.'), findsNothing);
     });
 
     testApp('saving a prompt again settles an update of ours', (tester) async {

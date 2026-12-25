@@ -32,3 +32,4 @@ Open a 0.3.0 profile that used server mode, and one that did not. Restore a 0.3.
 ## Amendments
 
 - Updated 2026-12-24: a repeatable test of the cleanup prompts, with its first results — see [002-cleanup-benchmark.md](002-cleanup-benchmark.md)
+- Updated 2026-12-25: instructions for every style, a clearer layout for coding agents and numbers in digits — see [003-instructions-layout-numbers.md](003-instructions-layout-numbers.md)

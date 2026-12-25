@@ -421,6 +421,23 @@ mod tests {
     }
 
     #[test]
+    fn instructions_for_every_style_follow_each_of_them() {
+        let mut p = Preferences::default();
+        p.extra
+            .insert("aiPromptAppend".into(), " Use British spelling. ".into());
+        for style in ["light", "coding"] {
+            p.extra.insert("activePresetId".into(), style.into());
+            let prompt = Plan::new(&p, "dictate", None).prompt;
+            assert!(prompt.contains("<asr_text>"));
+            assert!(prompt.ends_with("\n\nUse British spelling."), "{style}");
+        }
+        for action in ["translate", "ask"] {
+            let prompt = Plan::new(&p, action, None).prompt;
+            assert!(!prompt.contains("British"), "{action}");
+        }
+    }
+
+    #[test]
     fn ask_only_reads_an_explicitly_shared_selection() {
         let mut p = Preferences {
             ai_enabled: true,

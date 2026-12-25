@@ -63,7 +63,7 @@ Failed runs on the tuning texts, old wording against new:
 
 The maintainer found that the coding style sometimes changed what they meant. In their own saved dictations it had replaced 2.7 of 100 words and dropped 3.0, and in 6 of 52 texts a hedge or a negation had changed. The prompt itself asked for that: it told the model to write limits and conditions out as separate points, to be exact about details, and what to do with unclear words.
 
-Those lines are gone, and the first line asks for the speaker's own words, order and tone. A list is written only if the speaker dictated one. Rules against each fault were the alternative, but a longer prompt gives the model more to act on.
+Those lines are gone, and the first line asks for the speaker's own words, order and tone. A list is written only if the speaker dictated one (superseded by [003](003-instructions-layout-numbers.md)). Rules against each fault were the alternative, but a longer prompt gives the model more to act on.
 
 Eight invented cases (`mean-1` to `mean-8`) check that hedges, doubts and unclear words survive. Failed texts, English prompt, through OpenRouter, two runs each on 2026-12-24:
 
