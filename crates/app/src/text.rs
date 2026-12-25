@@ -1,3 +1,4 @@
+mod english;
 mod numbers;
 
 use crate::preferences::Preferences;
@@ -205,10 +206,32 @@ fn paragraphs(text: String) -> String {
     result
 }
 
+/// Applies `convert` to everything except addresses.
+fn prose(text: &str, mut convert: impl FnMut(&str, &mut String)) -> String {
+    let mut out = String::with_capacity(text.len());
+    spans(text, |s, protected| {
+        if protected {
+            out.push_str(s)
+        } else {
+            convert(s, &mut out)
+        }
+    });
+    out
+}
+
 fn normalize(text: &str, segment: bool, numbers: bool) -> String {
-    if text.is_ascii() {
-        return text.to_owned();
+    let mut out = if text.is_ascii() {
+        text.to_owned()
+    } else {
+        chinese(text, segment, numbers)
+    };
+    if numbers {
+        out = prose(&out, |s, out| out.push_str(&english::convert(s)));
     }
+    out
+}
+
+fn chinese(text: &str, segment: bool, numbers: bool) -> String {
     let mut out = String::with_capacity(text.len());
     spans(text, |s, protected| {
         if protected {
@@ -232,15 +255,7 @@ fn normalize(text: &str, segment: bool, numbers: bool) -> String {
         out = paragraphs(out);
     }
     if numbers && out.contains(['点', '十', '百', '千', '万', '亿', '分']) {
-        let mut result = String::with_capacity(out.len());
-        spans(&out, |s, protected| {
-            if protected {
-                result.push_str(s)
-            } else {
-                numbers::convert(s, &mut result)
-            }
-        });
-        result
+        prose(&out, numbers::convert)
     } else {
         out
     }

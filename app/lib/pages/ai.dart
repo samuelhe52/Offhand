@@ -27,6 +27,10 @@ class AiPage extends StatelessWidget {
         // Also while cleanup is off: its shortcut and the title bar can turn it
         // on for the next dictation.
         stylesSection(context),
+        const SettingSection(
+          key: ValueKey('every-style'),
+          rows: [EveryStyleRow()],
+        ),
         const FormattingSection(key: ValueKey('formatting')),
         SettingSection(
           key: const ValueKey('context'),

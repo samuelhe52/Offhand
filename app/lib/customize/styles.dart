@@ -82,6 +82,91 @@ SortableSection stylesSection(BuildContext context) {
   );
 }
 
+/// What the person wants from AI in every style.
+class EveryStyleRow extends StatelessWidget {
+  const EveryStyleRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final Desktop(:prefs, :l) = Desktop.of(context);
+    return SettingRow(
+      title: l('promptPreset.always'),
+      subtitle: prefs
+          .text('aiPromptAppend')
+          .trim()
+          .replaceAll(RegExp(r'\s+'), ' '),
+      subtitleLines: 1,
+      trailing: IconButton(
+        tooltip: '${l('common.edit')} ${l('promptPreset.always')}',
+        onPressed: () => _open(context),
+        icon: const GlyphIcon(AppGlyphs.edit),
+      ),
+      trailingInset: blankAfterButton(context, AppGlyphs.edit),
+      onTap: () => _open(context),
+    );
+  }
+
+  void _open(BuildContext context) =>
+      showPanel<void>(context, const EveryStyleEditor());
+}
+
+class EveryStyleEditor extends StatefulWidget {
+  const EveryStyleEditor({super.key});
+
+  @override
+  State<EveryStyleEditor> createState() => _EveryStyleEditorState();
+}
+
+class _EveryStyleEditorState extends State<EveryStyleEditor>
+    with SavesAndCloses {
+  late final Desktop _desktop;
+  late final String _start;
+  late final TextEditingController _text;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _desktop = Desktop.of(context);
+    _start = _desktop.prefs.text('aiPromptAppend');
+    _text = TextEditingController(text: _start);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _text,
+    builder: (context, _) {
+      final l = Desktop.of(context).l;
+      return EditorPanel(
+        title: l('promptPreset.always'),
+        busy: busy,
+        dirty: _text.text != _start,
+        save: l('common.save'),
+        onSave: () => saveAndClose(
+          () => _desktop.save({'aiPromptAppend': _text.text.trim()}),
+        ),
+        children: [
+          NamedField(
+            name: l('promptPreset.alwaysField'),
+            text: _text,
+            hint: l('promptPreset.alwaysPlaceholder'),
+            autofocus: true,
+            lines: 8,
+          ),
+        ],
+      );
+    },
+  );
+}
+
 /// Writes a new style, or changes [style].
 class StyleEditor extends StatefulWidget {
   const StyleEditor({super.key, this.style});

@@ -28,6 +28,99 @@ fn explicit_numbers_and_colloquial_quantities() {
 }
 
 #[test]
+fn english_numbers_become_digits() {
+    let p = Preferences::default();
+    for (spoken, written) in [
+        (
+            "the archive holds forty-two thousand photos",
+            "the archive holds 42,000 photos",
+        ),
+        (
+            "set the opacity to zero point six",
+            "set the opacity to 0.6",
+        ),
+        (
+            "see chapter three point two question five for details",
+            "see chapter 3.2 question 5 for details",
+        ),
+        ("at six p.m. or six thirty PM", "at 6 p.m. or 6:30 PM"),
+        (
+            "five oh five am, not five oh five",
+            "5:05 am, not five oh five",
+        ),
+        (
+            "a hundred and fifty of three thousand two hundred and six",
+            "150 of 3206",
+        ),
+        (
+            "one point five million, two million, two million and one",
+            "1.5 million, 2 million, 2,000,001",
+        ),
+        ("fifty percent, one hundred per cent", "50%, 100%"),
+        ("version one point two point oh", "version 1.2.0"),
+        ("firmware seven point one point o.", "firmware 7.1.0."),
+        (
+            "in twenty twenty-six and nineteen ninety",
+            "in 2026 and 1990",
+        ),
+        ("points three and four, step two", "points 3 and 4, step 2"),
+        (
+            "she skipped point six and seven",
+            "she skipped point 6 and 7",
+        ),
+        (
+            "questions one, two, and three are done",
+            "questions 1, 2, and 3 are done",
+        ),
+        (
+            "five to ten minutes, between five and twelve",
+            "5 to 10 minutes, between 5 and 12",
+        ),
+        (
+            "within five seconds, a two hour call",
+            "within 5 seconds, a 2 hour call",
+        ),
+        (
+            "a thirty second timeout for the job",
+            "a 30 second timeout for the job",
+        ),
+        ("TWELVE people，还有 twenty 个", "12 people，还有 20 个"),
+        ("Chapter one. Page two", "Chapter 1. Page 2"),
+    ] {
+        assert_eq!(finish(spoken, &p, true), written, "{spoken}");
+    }
+}
+
+#[test]
+fn unclear_english_numbers_and_small_counts_stay() {
+    let mut p = Preferences::default();
+    for text in [
+        "the two buttons, one of them, no one, all three",
+        "count one, two, and three",
+        "one or two of us, one second, one minute",
+        "two fifty, twenty four seven, fifty-fifty, nine eleven",
+        "twenty thirty people",
+        "a hundred times, several hundred thousand, hundreds, a thousand and one",
+        "the twenty first, may twenty second, the twenty-second of June",
+        "one hundred and first",
+        "at one point five people left, at this point two people came, point one or two things out",
+        "the question one has to ask, option one of them",
+        "on my own two feet, two second opinions",
+        "to jest ten dom",
+        "src/ten.rs, part_twelve, twelve_x, https://example.org/twenty",
+        "someone often wrote twentieth",
+    ] {
+        let expected = text.replace("a thousand and one", "1001");
+        assert_eq!(finish(text, &p, true), expected, "{text}");
+    }
+    p.extra
+        .insert("textPostProcess".into(), json!({"normalizeNumbers":false}));
+    assert_eq!(finish("twelve people", &p, true), "twelve people");
+    let p = Preferences::default();
+    assert_eq!(finish("twelve people", &p, false), "twelve people");
+}
+
+#[test]
 fn formatting_only_applies_to_raw_recognition() {
     let mut p = Preferences::default();
     p.extra.insert(
