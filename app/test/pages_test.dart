@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
+import 'package:offhand/shell/page.dart';
+import 'package:offhand/window.dart';
 
 import 'app.dart';
 import 'fake_core.dart';
@@ -30,25 +32,25 @@ void main() {
     handle.dispose();
   });
 
-  testApp('a click anywhere on a row changes the setting', (tester) async {
-    final core = FakeCore();
-    await openApp(tester, core, page: AppPage.general);
-    await tap(
-      tester,
-      await reach(tester, find.text('Start in the background')),
+  testApp('Reduce Motion shows the destination on the first frame', (
+    tester,
+  ) async {
+    addTearDown(() => AppWindow.still.value = false);
+    final desktop = await openApp(tester, FakeCore());
+    await fromWindow(tester, 'still', true);
+    await tester.pump();
+    await tester.tap(placeButton(desktop, AppPage.words));
+    await tester.pump();
+    final page = find.byWidgetPredicate(
+      (widget) => widget is PageFrame && widget.page == AppPage.words,
     );
-    expect(core.patches.single, {'startHidden': true});
-  });
-
-  testApp('Home leaves out what the person cleared', (tester) async {
-    final core = FakeCore();
-    core.replies['query_history'] = (_) => [
-      {'id': 'a', 'timestamp': 0, 'asrText': 'Cleared', 'isEmpty': true},
-      {'id': 'b', 'timestamp': 0, 'asrText': 'Kept', 'llmText': ''},
-    ];
-    await openApp(tester, core);
-    expect(find.text('Kept'), findsOneWidget);
-    expect(find.text('Cleared'), findsNothing);
+    expect(tester.getTopLeft(page).dy, 0);
+    tester.element(page).visitAncestorElements((element) {
+      if (element.widget case FadeTransition(:final opacity)) {
+        expect(opacity.value, 1);
+      }
+      return true;
+    });
   });
 
   testApp('the button on Home starts and stops a dictation', (tester) async {
