@@ -38,7 +38,7 @@ Changed behavior beyond the look:
 
 ## Evidence
 
-- `app/test/motion_test.dart` compares every place frame by frame: all arrive alike, and with less motion at once.
+- The original tests compared every place frame by frame. [033](../033-flutter-tests/000-plan.md) keeps a first-frame check for Reduce Motion.
 - A test that is gone since measured on rendered pages where each row's title starts and where the last thing in it ends. It found most of the misaligned controls. The kit places an icon by its box, but people see the shape inside it.
 - A build with its own profile and an invisible window received real mouse and key events. The controls in the title bar react over their whole height, a double click in the empty space beside the title still zooms the window, and the input window for Chinese opens at the text cursor.
 

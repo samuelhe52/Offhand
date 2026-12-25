@@ -30,7 +30,7 @@ The maintainer used the first version and found that it had gone too far in plac
 ## Evidence
 
 - `app/test/flow_test.dart` holds the rules for panels, and for work that goes on while its page is closed.
-- The pages, forms and records are laid out by the tests in Chinese at 1.0 in the usual window, and in English at 1.4 in the smallest one. An earlier run at more sizes found rows whose controls did not fit at 1.4.
+- An earlier run at several sizes found rows whose controls did not fit at 1.4. [033](../033-flutter-tests/000-plan.md) keeps the page sweep at 1.4 in English in the smallest window, and checks the switch to Chinese on Home.
 
 ## Open issues
 
