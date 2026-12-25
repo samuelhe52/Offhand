@@ -121,11 +121,14 @@ class FakeCore implements Core {
     };
   }
 
+  static final _strings = <bool, Map<String, String>>{};
+
   @override
-  Map<String, String> strings({required bool chinese}) => (jsonDecode(
-    File('../crates/bridge/strings/${chinese ? 'zh-CN' : 'en'}.json')
-        .readAsStringSync(),
-  ) as Json).cast<String, String>();
+  Map<String, String> strings({required bool chinese}) =>
+      _strings[chinese] ??= (jsonDecode(
+        File('../crates/bridge/strings/${chinese ? 'zh-CN' : 'en'}.json')
+            .readAsStringSync(),
+      ) as Json).cast<String, String>();
 
   /// The problem reports written so far, by path.
   final reports = <String, Uint8List>{};
@@ -159,9 +162,8 @@ class FakeCore implements Core {
   }
 }
 
-/// A profile in use: services with results, a model, words, styles, rules and
-/// a history. An empty one hides most of the interface.
-FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
+/// A working profile. An empty one hides much of the interface.
+FakeCore filled({Json prefs = const {}}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   Json service(
     String id,
@@ -179,7 +181,6 @@ FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
     ...more,
   };
   final core = FakeCore(
-    inChinese: inChinese,
     prefs: {
       'workMode': 'cloud_api',
       'contextAwareWritingEnabled': true,
@@ -251,86 +252,13 @@ FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
       ...prefs,
     },
   );
-  final models = [
-    for (final row in FakeCore.samples['weights']! as List) {...row as Json},
-  ];
-  models[0]['installed'] = true;
-  models[1]['partial'] = 120000000;
-  core.replies['weights'] = (_) => models;
-  final start = DateTime.now();
-  final history = [
-    for (final (index, (text, raw, app)) in const [
-      (
-        'Could you move our call to Thursday and send me the notes before then?',
-        'um could you move our call to thursday and send me the notes before then',
-        'Mail',
-      ),
-      ('Remember to renew the passport.', 'remember to renew the passport', ''),
-      (
-        'The build fails on Windows because the window keeps the keyboard. I '
-            'would rather fix the cause than add another delay, so let us look '
-            'at what takes the focus first, then decide whether the test or '
-            'the code is wrong.',
-        'the build fails on windows because the window keeps the keyboard',
-        'Zed',
-      ),
-      ('把周四的会议改到下午三点，然后把上次的记录发给大家。', '把周四的会议改到下午三点然后把上次的记录发给大家', '微信'),
-      ('Two coffees, one with oat milk.', 'two coffees one with oat milk', ''),
-      ('See you at the station at six.', 'see you at the station at six', ''),
-    ].indexed)
-      <String, Object?>{
-        'id': 'h$index',
-        'timestamp': start
-            .subtract(Duration(minutes: 7, hours: index < 3 ? 0 : 26 * index))
-            .millisecondsSinceEpoch,
-        'asrText': raw,
-        'llmText': text,
-        'durationSec': 6.4 + index,
-        'charCount': text.length,
-        'workMode': 'cloud_api',
-        'asrModel': 'Doubao-Seed-ASR-2.0',
-        'asrMs': 640,
-        'llmMs': 820,
-        'llmModel': 'deepseek-flash',
-        'speechMs': 5200,
-        'favorite': index == 1,
-        'status': 'done',
-        'hasAudio': true,
-        'appName': app,
-      },
-  ];
-  core.replies['query_history'] = (args) => search(history, args);
-  core.replies['statistics'] = (_) => usage(90);
-  core.replies['accelerators'] = (_) => ['Apple M3 Max'];
-  core.replies['model_folder'] = (_) => {
-    'current': '/Users/me/Library/Application Support/Offhand/models',
-    'default': '/Users/me/Library/Application Support/Offhand/models',
-  };
-  core.replies['diagnostic_log'] = (_) => {
-    'text': [
-      for (var line = 0; line < 40; line++)
-        '2026-12-24 09:3${line % 10}:12 '
-            '[${line % 9 == 4 ? 'WARN' : 'INFO'}] recorder: turn $line done',
-    ].join('\n'),
-  };
+  core.replies['statistics'] = (_) => _usage;
   return core;
 }
 
-/// What `query_history` answers when these are the dictations.
-List<Json> search(List<Json> history, Json args) {
-  final keyword = '${args['keyword'] ?? ''}'.toLowerCase();
-  return [
-    for (final entry in history)
-      if ('${entry['llmText']}'.toLowerCase().contains(keyword) &&
-          (args['favoriteOnly'] != true || entry['favorite'] == true))
-        {...entry},
-  ].take(args['limit']! as int).toList();
-}
-
-/// What `statistics` answers after dictating in the last [days].
-Json usage(int days) => {
+final _usage = {
   'days': {
-    for (final (index, day) in lastDays(days).indexed)
+    for (final (index, day) in lastDays(14).indexed)
       // Nothing on some days.
       if (index % 6 != 4)
         '$day'.substring(0, 10): {

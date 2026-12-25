@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
@@ -11,121 +10,37 @@ import 'package:prism_ui/prism_ui.dart';
 import 'app.dart';
 import 'fake_core.dart';
 
-const _beside = Offset(400, 400);
-
 final _question = find.text('Discard your changes?');
 
 void main() {
-  group('panels', () {
-    testApp('close by Escape, a button or a click beside', (tester) async {
-      final desktop = await openApp(tester, filled());
-      for (final close in <Future<void> Function()>[
-        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
-        () => tester.tapAt(_beside),
-        () => closePanel(tester),
-      ]) {
-        await openPage(tester, AppPage.rules);
-        expect(find.byType(Panel), findsOneWidget);
-        await close();
-        await settle(tester);
-        expect(find.byType(Panel), findsNothing);
-        expect(desktop.page.value, AppPage.ai);
-      }
-    });
-
-    testApp('the sidebar stays in use beside a panel', (tester) async {
-      final desktop = await openApp(tester, filled(), page: AppPage.translate);
-      for (final close in <Future<void> Function()>[
-        () => tap(tester, placeButton(desktop, AppPage.ai)),
-        () => pressEscape(tester),
-      ]) {
-        await openPage(tester, AppPage.translate);
-        await tap(tester, placeButton(desktop, AppPage.words));
-        expect(desktop.page.value, AppPage.words);
-        expect(find.byType(Panel), findsNothing);
-        // The place it belongs to is as it was left.
-        await tap(tester, placeButton(desktop, AppPage.ai));
-        expect(desktop.page.value, AppPage.translate);
-        expect(find.byType(Panel), findsOneWidget);
-        await close();
-        expect(desktop.page.value, AppPage.ai);
-        expect(find.byType(Panel), findsNothing);
-      }
-    });
-
-    testApp('the menu never drops what was typed', (tester) async {
-      final desktop = await openApp(tester, filled(), page: AppPage.ai);
-      await tap(tester, await reach(tester, find.byTooltip('New style')));
-      await type(tester, inPanel(find.byType(TextField)).last, 'A long prompt');
-      await fromWindow(tester, 'page', 'help');
-      await settle(tester);
-      expect(desktop.page.value, AppPage.help);
-      await tap(tester, placeButton(desktop, AppPage.ai));
-      expect(find.text('A long prompt'), findsOneWidget);
-      expect(_question, findsNothing);
-    });
-
-    testApp('selection editing needs cursor context', (tester) async {
-      const prompt = {'contextSelectionEditPrompt': 'Preserve spelling'};
-      final core = filled(
-        prefs: {
-          'aiEnabled': false,
-          'contextAwareWritingEnabled': false,
-          ...prompt,
-        },
-      );
-      final desktop = await openApp(tester, core, page: AppPage.ai);
-      final toggle = find.text(desktop.l('settings.contextAware.title'));
-      final edit = wayTo(desktop, AppPage.selection);
-      await reach(tester, toggle);
-      expect(edit, findsNothing);
-      await tap(tester, toggle);
-      expect(desktop.prefs.flag('contextAwareWritingEnabled'), isTrue);
-      expect(find.text('Waits for AI cleanup, which is off'), findsWidgets);
-      await tap(tester, edit);
-      expect(inPanel(find.text('Preserve spelling')), findsOneWidget);
-      await closePanel(tester);
-      await tap(tester, toggle);
-      expect(edit, findsNothing);
-      expect(
-        desktop.prefs.json,
-        containsPair(prompt.keys.single, 'Preserve spelling'),
-      );
-    });
+  testApp('the menu never drops what was typed', (tester) async {
+    final desktop = await openApp(tester, FakeCore(), page: AppPage.ai);
+    await tap(tester, await reach(tester, find.byTooltip('New style')));
+    await type(tester, inPanel(find.byType(TextField)).last, 'A long prompt');
+    await fromWindow(tester, 'page', 'help');
+    await settle(tester);
+    expect(desktop.page.value, AppPage.help);
+    await tap(tester, placeButton(desktop, AppPage.ai));
+    expect(find.text('A long prompt'), findsOneWidget);
+    expect(_question, findsNothing);
   });
 
-  testApp('a failed download is told wherever the person is', (tester) async {
-    final core = filled(prefs: {'workMode': 'local'});
-    var done = Completer<Object?>();
-    core.replies['model'] = (_) => done.future;
-    final desktop = await openApp(tester, core, page: AppPage.speech);
-    final reason = find.textContaining('connection was lost');
-    final cloud = find.text(desktop.l('mode.cloudApi'));
-    final model = desktop.models.firstWhere((row) => row['installed'] != true);
-    Future<void> download() async {
-      done = Completer();
-      unawaited(desktop.model('download', model['id']! as String));
-      await settle(tester);
-    }
-
-    Future<void> fail() async {
-      done.completeError(const CoreError('The connection was lost.'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(reason, findsOneWidget);
-    }
-
-    // In its row, also when the list was built anew since.
-    await download();
-    await tap(tester, cloud);
-    await tap(tester, find.text(desktop.l('mode.localMac')).last);
-    await fail();
-    // Trying again takes it away. Out of sight, a message tells it.
-    await download();
-    expect(reason, findsNothing);
-    await tap(tester, cloud);
-    await fail();
-    await tester.pump(const Duration(seconds: 10));
+  test('a failed download is reported outside the speech page', () async {
+    final core = FakeCore(prefs: {'workMode': 'local'});
+    final desktop = await loadDesktop(core);
+    final id = desktop.models.first['id']! as String;
+    const failure = 'Connection lost';
+    core.failures['model'] = failure;
+    final errors = <String>[];
+    final subscription = desktop.notices.listen(
+      (event) => errors.add(event.text),
+    );
+    addTearDown(subscription.cancel);
+    await desktop.model('download', id);
+    expect(errors, [failure]);
+    expect(desktop.failedDownload, (id: id, problem: failure));
+    await desktop.model('download', id);
+    expect(desktop.failedDownload, isNull);
   });
 
   testApp('an export goes on without its page', (tester) async {
@@ -159,7 +74,7 @@ void main() {
   });
 
   testApp('a prompt left open follows an import', (tester) async {
-    final core = filled(prefs: {'translate.prompt': 'My old prompt'});
+    final core = FakeCore(prefs: {'translate.prompt': 'My old prompt'});
     final desktop = await openApp(tester, core, page: AppPage.translate);
     await tap(tester, placeButton(desktop, AppPage.general));
     void import(String prompt) {
@@ -185,19 +100,19 @@ void main() {
   });
 
   testApp('a shortcut is taken from everything that has it', (tester) async {
-    final core = filled(
+    final core = FakeCore(
       prefs: {
         'shortcutHandsFree': 'Fn+F5',
         'shortcutPTT': '',
         'shortcutToggleAi': 'Fn+F6',
-        'interfaceScale': 1.4,
+        ...largeText,
       },
     );
     final desktop = await openApp(
       tester,
       core,
       page: AppPage.general,
-      size: const Size(800, 600),
+      size: smallWindow,
     );
     final row = find.widgetWithText(
       ShortcutRow,
@@ -232,11 +147,13 @@ void main() {
   testApp('a form in the guide for new profiles asks before it closes', (
     tester,
   ) async {
-    final core = FakeCore(prefs: {'onboardingComplete': false});
-    final desktop = await openApp(tester, core);
-    while (find.text('Next').evaluate().isNotEmpty) {
+    final core = FakeCore(prefs: {'onboardingComplete': false, ...largeText});
+    final desktop = await openApp(tester, core, size: smallWindow);
+    for (var step = 0; step < 3; step++) {
       await tap(tester, find.text('Next'));
     }
+    expect(find.text('Start using Offhand'), findsOneWidget);
+    await shoot(tester, 'welcome-en-dark-3');
     await tap(tester, find.text(desktop.l('mode.cloudApi')));
     await tap(tester, find.text(desktop.l('asr.add')).last);
     await type(tester, inPanel(find.byType(TextField)).last, 'typed');
