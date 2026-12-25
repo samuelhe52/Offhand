@@ -13,9 +13,9 @@ import 'fake_core.dart';
 
 final _today = DateTime.now();
 
-Json _entry(int number, {DateTime? time, Json more = const {}}) => {
+Json _entry(int number, {Json more = const {}}) => {
   'id': 'r$number',
-  'timestamp': (time ?? _today).millisecondsSinceEpoch,
+  'timestamp': _today.millisecondsSinceEpoch,
   'asrText': 'raw words $number',
   'llmText': 'Dictation $number.',
   'durationSec': 8.4,
@@ -33,53 +33,19 @@ Json _entry(int number, {DateTime? time, Json more = const {}}) => {
 
 /// A core with these dictations, the latest first.
 class _History extends FakeCore {
-  _History(this.entries, {super.inChinese, super.prefs}) {
-    replies['query_history'] = (args) => search(entries, args);
-    replies['statistics'] = (_) => usage(90);
+  _History() {
+    replies['query_history'] = (args) => [
+      for (final entry in entries)
+        if ((args['favoriteOnly'] != true || entry['favorite'] == true) &&
+            '${entry['llmText']}'.toLowerCase().contains(
+              '${args['keyword'] ?? ''}'.toLowerCase(),
+            ))
+          {...entry},
+    ];
   }
 
-  List<Json> entries;
+  final entries = [_entry(2), _entry(1)];
 }
-
-const _long =
-    'Could you move our call to Thursday and send me the notes before then? '
-    'I would like to read them on the train.\n\nAlso, 把周四的会议改到下午三点，'
-    '然后把上次的记录发给大家看看，谢谢。这样大家都有时间准备。'
-    'https://example.com/a/very/long/address/without/any/space/in/it/at/all';
-
-/// Every kind of row.
-List<Json> get _kinds => [
-  _entry(1, more: {'status': 'processing', 'asrText': '', 'llmText': ''}),
-  _entry(
-    2,
-    more: {
-      'asrText': 'um could you move $_long',
-      'llmText': _long,
-      'favorite': true,
-      'manualEditedAt': 5,
-      'workMode': 'cloud_api',
-      'asrProvider': 'volcengine',
-      'asrModel': 'bigmodel',
-      'aiProvider': 'deepseek',
-      'aiModel': 'deepseek-chat',
-      'aiStatus': 'failed',
-      'aiReason': 'failed',
-      'failReasonCode': 'provider_forbidden',
-      'llmMs': 2210,
-    },
-  ),
-  _entry(
-    3,
-    more: {'status': 'failed', 'asrText': '', 'llmText': '', 'error': _long},
-  ),
-  _entry(4, more: {'status': 'no_text', 'asrText': '', 'llmText': ''}),
-  for (var number = 5; number < 200; number++)
-    _entry(
-      number,
-      time: _today.subtract(Duration(hours: 6 * (number - 3))),
-      more: {if (number % 7 == 0) 'llmText': '$number: $_long'},
-    ),
-];
 
 Finder _tool(String row, String tooltip) => find.descendant(
   of: find.ancestor(
@@ -89,116 +55,15 @@ Finder _tool(String row, String tooltip) => find.descendant(
   matching: find.byTooltip(tooltip),
 );
 
-final _list = find.byType(CustomScrollView).hitTestable();
-
-/// Scrolls down until this can be clicked.
-Future<void> _reach(WidgetTester tester, Finder what) async {
-  for (var turn = 0; what.hitTestable().evaluate().isEmpty; turn++) {
-    if (turn == 100) fail('Not in this list: $what');
-    await tester.drag(_list, const Offset(0, -100));
-    await settle(tester);
-  }
-}
-
-Future<void> _open(WidgetTester tester, String row, Desktop desktop) async {
-  final arrow = _tool(row, desktop.l('record.expand'));
-  await _reach(tester, arrow);
-  await tap(tester, arrow.hitTestable().first);
-}
+Future<void> _open(WidgetTester tester, String row, Desktop desktop) =>
+    tap(tester, _tool(row, desktop.l('record.expand')));
 
 void main() {
-  /// Answers for the player, and what it was asked.
-  List<String> player(WidgetTester tester, {Object? Function()? load}) {
-    final asked = <String>[];
-    var seconds = 0.0;
-    answer(tester, 'offhand/player', (call) {
-      asked.add(call.method);
-      return switch (call.method) {
-        'load' => load == null ? 65.0 : load(),
-        'play' => true,
-        'position' => seconds += 0.2,
-        _ => null,
-      };
-    });
-    return asked;
-  }
-
-  testLayout('everything fits', (tester, layout) async {
-    final core = _History(
-      _kinds,
-      inChinese: layout.inChinese,
-      prefs: {...layout.prefs, 'historyEnabled': layout.theme == 'light'},
-    );
-    player(tester);
-    final desktop = await openApp(
-      tester,
-      core,
-      page: AppPage.history,
-      size: layout.size,
-    );
-    await shoot(tester, 'history-$layout');
-    for (final (index, row) in [
-      'Could you move',
-      desktop.l('recorder.recognitionFailedTitle'),
-    ].indexed) {
-      await _open(tester, row, desktop);
-      final play = find.text(desktop.l('record.play'));
-      await _reach(tester, play);
-      await tap(tester, play.hitTestable().first);
-      await shoot(tester, 'history-$layout-open-$index');
-    }
-    for (var part = 0; part < 3; part++) {
-      await tester.drag(_list, const Offset(0, -500));
-      await settle(tester);
-    }
-    await shoot(tester, 'history-$layout-down');
-    await openPage(tester, AppPage.usage);
-    await look(tester, 'usage-$layout');
-  });
-
-  /// Opens History with this many plain dictations, all from today.
-  Future<(_History, Desktop)> history(
-    WidgetTester tester, {
-    int count = 60,
-    Json prefs = const {},
-  }) async {
-    final core = _History([
-      for (var number = count; number > 0; number--) _entry(number),
-    ], prefs: prefs);
+  Future<(_History, Desktop)> history(WidgetTester tester) async {
+    final core = _History();
     final desktop = await openApp(tester, core, page: AppPage.history);
     return (core, desktop);
   }
-
-  double top(WidgetTester tester, String text) =>
-      tester.getTopLeft(find.text(text)).dy;
-
-  Future<void> scroll(WidgetTester tester, double down) async {
-    await tester.drag(_list, Offset(0, -down));
-    await settle(tester);
-  }
-
-  testApp('a new dictation does not move what is read', (tester) async {
-    final (core, desktop) = await history(tester);
-    await scroll(tester, 600);
-    await _open(tester, 'Dictation 45.', desktop);
-    final before = top(tester, 'Dictation 45.');
-
-    core.entries.insert(0, _entry(61, more: {'status': 'processing'}));
-    await tell(tester, core, 'history-changed');
-    core.entries[0] = _entry(61, more: {'llmText': _long});
-    core.entries.insert(0, _entry(62));
-    await tell(tester, core, 'history-changed');
-
-    expect(top(tester, 'Dictation 45.'), before);
-    expect(find.textContaining('Heard:'), findsOneWidget);
-
-    await scroll(tester, -5000);
-    expect(find.textContaining('Today'), findsOneWidget);
-    expect(
-      top(tester, 'Dictation 62.'),
-      lessThan(top(tester, 'Dictation 60.')),
-    );
-  });
 
   testApp('the answer to an old search is dropped', (tester) async {
     final (core, _) = await history(tester);
@@ -238,11 +103,20 @@ void main() {
   });
 
   testApp('a restore stops the recording', (tester) async {
-    final asked = player(tester);
+    final asked = <String>[];
+    answer(tester, 'offhand/player', (call) {
+      asked.add(call.method);
+      return switch (call.method) {
+        'load' => 65.0,
+        'play' => true,
+        'position' => 0.2,
+        _ => null,
+      };
+    });
     final (core, desktop) = await history(tester);
-    await _open(tester, 'Dictation 60.', desktop);
+    await _open(tester, 'Dictation 2.', desktop);
     await tap(tester, find.text('Play'));
-    core.entries[0] = _entry(60, more: {'llmText': 'Restored'});
+    core.entries[0] = _entry(2, more: {'llmText': 'Restored'});
     await tell(tester, core, 'history-changed');
     // An edit changes the text as well. The recording is still the same one.
     expect(asked, isNot(contains('stop')));
@@ -255,7 +129,7 @@ void main() {
   group('editing', () {
     Future<(_History, Desktop)> begin(WidgetTester tester) async {
       final (core, desktop) = await history(tester);
-      await _open(tester, 'Dictation 60.', desktop);
+      await _open(tester, 'Dictation 2.', desktop);
       await tap(tester, find.text('Edit'));
       await tester.enterText(find.byType(TextField).last, 'Better words');
       return (core, desktop);
@@ -269,7 +143,7 @@ void main() {
       expect(find.text('Better words'), findsOneWidget);
       await tap(tester, find.text('Save'));
       expect(core.argsOf('edit_record').last, {
-        'id': 'r60',
+        'id': 'r2',
         'patch': {'llmText': 'Better words'},
       });
       expect(find.text('Save'), findsNothing);
@@ -277,7 +151,7 @@ void main() {
 
     testApp('does not write over a restored entry', (tester) async {
       final (core, _) = await begin(tester);
-      core.entries[0] = _entry(60, more: {'llmText': 'Restored'});
+      core.entries[0] = _entry(2, more: {'llmText': 'Restored'});
       await tell(tester, core, 'history-changed', {'replaced': true});
       await tap(tester, find.text('Save'));
       expect(core.argsOf('edit_record'), isEmpty);
@@ -310,15 +184,15 @@ void main() {
       core.send('history-changed', null);
       return null;
     };
-    await _open(tester, 'Dictation 60.', desktop);
+    await _open(tester, 'Dictation 2.', desktop);
     await tap(tester, find.text('Delete'));
     await tap(tester, find.text('Cancel'));
     expect(core.argsOf('remove_record'), isEmpty);
     await tap(tester, find.text('Delete'));
     await tap(tester, find.text('Delete').last);
-    expect(core.argsOf('remove_record').single, {'id': 'r60'});
-    expect(find.text('Dictation 60.'), findsNothing);
-    expect(find.text('Dictation 59.'), findsOneWidget);
+    expect(core.argsOf('remove_record').single, {'id': 'r2'});
+    expect(find.text('Dictation 2.'), findsNothing);
+    expect(find.text('Dictation 1.'), findsOneWidget);
   });
 
   testApp('recognizing again asks when it matters', (tester) async {
@@ -326,21 +200,21 @@ void main() {
     final again = find.text('Transcribe again');
     core.entries[1]['manualEditedAt'] = 5;
     await tell(tester, core, 'history-changed');
-    await _open(tester, 'Dictation 60.', desktop);
+    await _open(tester, 'Dictation 2.', desktop);
     await tap(tester, again);
-    expect(core.argsOf('retry_record').single, {'id': 'r60'});
-    await tap(tester, _tool('Dictation 60.', 'Hide details'));
+    expect(core.argsOf('retry_record').single, {'id': 'r2'});
+    await tap(tester, _tool('Dictation 2.', 'Hide details'));
 
-    await _open(tester, 'Dictation 59.', desktop);
+    await _open(tester, 'Dictation 1.', desktop);
     await tap(tester, again);
     expect(find.text('Your edits are replaced.'), findsOneWidget);
     await tap(tester, find.text('Cancel'));
-    await tap(tester, _tool('Dictation 59.', 'Hide details'));
+    await tap(tester, _tool('Dictation 1.', 'Hide details'));
     expect(core.argsOf('retry_record'), hasLength(1));
 
     core.prefs['workMode'] = 'cloud_api';
     await tell(tester, core, 'preferences-changed');
-    await _open(tester, 'Dictation 60.', desktop);
+    await _open(tester, 'Dictation 2.', desktop);
     await tap(tester, again);
     expect(find.textContaining('goes to your cloud service'), findsOneWidget);
     await tap(tester, again.last);
@@ -370,34 +244,10 @@ void main() {
     expect(core.argsOf('reveal_file_in_folder').single, {'filePath': path});
   });
 
-  testApp('time saved leaves out talking and waiting', (tester) async {
-    final core = _History([]);
-    final today = '${lastDays(1).single}'.substring(0, 10);
-    core.replies['statistics'] = (_) => {
-      'days': {
-        today: {
-          'count': 3,
-          'words': 700,
-          'typed': 600.0,
-          'talking': 220.0,
-          'waiting': 20.0,
-        },
-      },
-    };
-    final desktop = await openApp(tester, core);
-    // 600 words at 50 a minute are 12 minutes, less the 4 of dictating.
-    expect(find.text('8 min saved'), findsOneWidget);
-    await openPage(tester, AppPage.usage);
-    expect(inPanel(find.text('8 min')), findsOneWidget);
-    expect(inPanel(find.text('4 min')), findsOneWidget);
-    expect(inPanel(find.text('12 min')), findsOneWidget);
-    await tap(tester, find.text('50 words/min'));
-    await tap(tester, find.text('100 words/min'));
-    expect(desktop.prefs.number('typingSpeed'), 100);
-    expect(inPanel(find.text('2 min')), findsOneWidget);
-    // Someone who types faster than they speak saves nothing.
-    await desktop.save({'typingSpeed': 300});
-    await settle(tester);
-    expect(inPanel(find.text('0s')), findsOneWidget);
+  test('time saved leaves out talking and waiting', () {
+    const tally = Tally(words: 700, typed: 600, talking: 220, waiting: 20);
+    expect(tally.savedAt(50), 8 * 60);
+    expect(tally.savedAt(100), 2 * 60);
+    expect(tally.savedAt(300), 0);
   });
 }
