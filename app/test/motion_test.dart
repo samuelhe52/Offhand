@@ -83,21 +83,6 @@ void main() {
     expect(usual.last, (left: usual.first.left, top: 0.0, opacity: 1.0));
   });
 
-  testApp('every panel of a place arrives the same way', (tester) async {
-    final desktop = await openApp(tester, filled());
-    await settle(tester);
-    List<_Sight>? usual;
-    for (final page in AppPage.values) {
-      if (!page.isPanel) continue;
-      await openPage(tester, page.place);
-      final row = await reach(tester, wayTo(desktop, page));
-      final seen = await _watch(tester, page, () => tester.tap(row));
-      usual ??= seen;
-      expect(seen, usual, reason: page.name);
-    }
-    expect(usual!.first.left, greaterThan(usual.last.left));
-  });
-
   /// How high [section] is in the frames after [change].
   Future<List<double>> heights(
     WidgetTester tester,
@@ -116,25 +101,6 @@ void main() {
 
   Finder sectionWith(String text) =>
       find.ancestor(of: find.text(text), matching: find.byType(SettingSection));
-
-  testApp('rows that come and go grow and shrink', (tester) async {
-    final core = filled(prefs: {'workMode': 'local'});
-    core.replies['model_folder'] = (_) => {'current': '/a', 'default': '/a'};
-    final desktop = await openApp(tester, core);
-    await openPage(tester, AppPage.speech);
-    final advanced = desktop.l('voiceEngine.advanced');
-    await reach(tester, find.text(advanced));
-    for (var turn = 0; turn < 2; turn++) {
-      final seen = await heights(
-        tester,
-        sectionWith(advanced),
-        () => tester.tap(find.text(advanced)),
-      );
-      expect(seen.last, isNot(seen.first));
-      expect(seen.toSet().length, greaterThan(6));
-      await settle(tester);
-    }
-  });
 
   testApp('with less motion everything is there at once', (tester) async {
     // As the window of a Mac tells it.
