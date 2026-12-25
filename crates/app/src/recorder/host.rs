@@ -1,5 +1,9 @@
 use super::{Feedback, History, Update};
-use crate::{store::MAX_SECONDS, view::Phase, App, View};
+use crate::{
+    store::MAX_SECONDS,
+    view::{CardAppearance, Phase},
+    App, View,
+};
 use serde_json::Value;
 use std::sync::atomic::Ordering;
 
@@ -7,12 +11,17 @@ use std::sync::atomic::Ordering;
 pub(super) struct Host {
     pub(super) app: App,
     view: View,
+    appearance: Option<CardAppearance>,
 }
 
 impl Host {
     pub(super) fn new(app: App) -> Self {
         let view = app.session();
-        Host { app, view }
+        Host {
+            app,
+            view,
+            appearance: None,
+        }
     }
 
     pub(super) fn log(&self, level: &str, event: &str) {
@@ -34,6 +43,16 @@ impl Host {
     }
 
     pub(super) fn present(&mut self, update: Update<'_>) {
+        // Use the same settings snapshot as the pill, without cloning and
+        // sending card colors on every microphone tick.
+        if let Update::Turn { prefs, .. } = &update {
+            self.appearance = Some(CardAppearance {
+                accent_color: prefs.text("accentColor").into(),
+                color_style: prefs.text("colorStyle").into(),
+            });
+        } else if matches!(update, Update::Feedback(_)) {
+            self.view.appearance = self.appearance.take();
+        }
         let previous = self.view.phase;
         if !apply(&mut self.view, update) {
             return;
@@ -77,6 +96,7 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
             return false;
         }
         Update::Idle => {
+            view.appearance = None;
             view.text.clear();
             view.detail.clear();
             view.caption.clear();

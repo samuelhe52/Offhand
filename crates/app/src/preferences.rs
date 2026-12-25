@@ -229,10 +229,6 @@ impl Preferences {
 
     /// What the interface sees: every setting, and no secret.
     pub fn visible(mut self) -> Self {
-        // The old interface had a warm theme instead of accent colors.
-        if self.theme == "claude" {
-            self.extra.entry("accentColor").or_insert("#bd4c0a".into());
-        }
         for (key, default) in DEFAULTS.iter() {
             let value = if default.is_object() {
                 Value::Object(self.parts(key))
@@ -287,6 +283,11 @@ impl Preferences {
                     || discriminant(saved) == discriminant(default) && saved != "" =>
             {
                 saved
+            }
+            // The old interface had a warm theme instead of accent colors.
+            None if key == "accentColor" && self.theme == "claude" => {
+                static WARM: LazyLock<Value> = LazyLock::new(|| "#bd4c0a".into());
+                &WARM
             }
             _ => default,
         }

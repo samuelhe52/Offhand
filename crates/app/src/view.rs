@@ -90,6 +90,14 @@ impl Serialize for Phase {
     }
 }
 
+/// A result can appear before the main window has ever opened.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CardAppearance {
+    pub accent_color: String,
+    pub color_style: String,
+}
+
 /// One frame of the recording panel.
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +123,8 @@ pub struct View {
     pub caption: String,
     pub remaining: u64,
     pub sources: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) appearance: Option<CardAppearance>,
 }
 
 #[test]
