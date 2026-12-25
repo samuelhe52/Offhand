@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:offhand/app_page.dart';
+import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/main.dart';
 import 'package:offhand/scale.dart';
@@ -32,11 +33,44 @@ void testApp(
   skip: skip,
 );
 
-/// Opens the app on [core] in a window of [size], and answers what the native
-/// window would.
+/// Chinese in the usual window, and English, which is longer, in the least
+/// room there can be.
+const _layouts = [
+  Layout('light', Size(1120, 768), 1, inChinese: true),
+  Layout('dark', Size(800, 600), 1.4, inChinese: false),
+];
+
+/// Runs [body] in each layout, with the settings for it. Text that does not
+/// fit fails a test by itself.
+void testLayout(
+  String name,
+  Future<void> Function(WidgetTester tester, Layout layout) body,
+) {
+  for (final layout in _layouts) {
+    testApp('$name: $layout', (tester) => body(tester, layout));
+  }
+}
+
+class Layout {
+  const Layout(this.theme, this.size, this.scale, {required this.inChinese});
+
+  final String theme;
+  final Size size;
+  final double scale;
+  final bool inChinese;
+
+  Json get prefs => {'theme': theme, 'interfaceScale': scale};
+
+  @override
+  String toString() => '${inChinese ? 'zh' : 'en'}-$theme';
+}
+
+/// Opens the app on [core] in a window of [size], at [page], and answers what
+/// the native window would.
 Future<Desktop> openApp(
   WidgetTester tester,
   FakeCore core, {
+  AppPage page = AppPage.home,
   Size size = const Size(1120, 768),
 }) async {
   tester.view.physicalSize = size;
@@ -62,6 +96,7 @@ Future<Desktop> openApp(
     ),
   );
   await tester.pump(const Duration(seconds: 1));
+  if (page != AppPage.home) await openPage(tester, page);
   return desktop;
 }
 
@@ -100,6 +135,43 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
     await settle(tester);
   }
   await tester.tap(finder);
+  await settle(tester);
+}
+
+Future<void> pressKey(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyEvent(key);
+  await settle(tester);
+}
+
+Future<void> pressEscape(WidgetTester tester) =>
+    pressKey(tester, LogicalKeyboardKey.escape);
+
+Future<void> type(WidgetTester tester, Finder field, String text) async {
+  await tester.enterText(field, text);
+  await settle(tester);
+}
+
+/// Types [text] into the field in use with an input method that has not
+/// turned it into Chinese yet.
+Future<void> compose(WidgetTester tester, String text) async {
+  tester.testTextInput.updateEditingValue(
+    TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+      composing: TextRange(start: 0, end: text.length),
+    ),
+  );
+  await settle(tester);
+}
+
+/// Sends what the core tells every page.
+Future<void> tell(
+  WidgetTester tester,
+  FakeCore core,
+  String event, [
+  Object? payload,
+]) async {
+  core.send(event, payload);
   await settle(tester);
 }
 
@@ -186,6 +258,26 @@ Future<Finder> reach(WidgetTester tester, Finder finder) async {
     }
   }
   return finder.hitTestable().last;
+}
+
+/// Scrolls through the list in front, so that all of it is laid out.
+/// [check] looks at each part of it.
+Future<void> look(
+  WidgetTester tester,
+  String name, [
+  void Function()? check,
+]) async {
+  final position = tester.state<ScrollableState>(list).position;
+  check?.call();
+  await shoot(tester, name);
+  for (var part = 1; position.extentAfter > 0; part++) {
+    position.jumpTo(math.min(position.pixels + 400, position.maxScrollExtent));
+    await settle(tester);
+    check?.call();
+    await shoot(tester, '$name-$part');
+  }
+  position.jumpTo(0);
+  await settle(tester);
 }
 
 /// Saves what is on screen to `$OFFHAND_SHOTS`, for looking at it.

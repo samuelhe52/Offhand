@@ -69,6 +69,10 @@ class FakeCore implements Core {
   Iterable<Json> argsOf(String name) =>
       calls.where((call) => call.name == name).map((call) => call.args);
 
+  /// The settings that were saved, one patch for each time.
+  Iterable<Json> get patches =>
+      argsOf('configure').map((args) => args['patch']! as Json);
+
   Json _configure(Json patch) {
     for (final name in patch.keys) {
       if (!prefs.containsKey(name)) throw ArgumentError('No setting is $name');
@@ -295,15 +299,7 @@ FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
         'appName': app,
       },
   ];
-  core.replies['query_history'] = (args) {
-    final keyword = '${args['keyword'] ?? ''}'.toLowerCase();
-    return [
-      for (final entry in history)
-        if ('${entry['llmText']}'.toLowerCase().contains(keyword) &&
-            (args['favoriteOnly'] != true || entry['favorite'] == true))
-          {...entry},
-    ].take(args['limit'] as int? ?? 5).toList();
-  };
+  core.replies['query_history'] = (args) => search(history, args);
   core.replies['statistics'] = (_) => usage(90);
   core.replies['accelerators'] = (_) => ['Apple M3 Max'];
   core.replies['model_folder'] = (_) => {
@@ -318,6 +314,17 @@ FakeCore filled({bool inChinese = false, Json prefs = const {}}) {
     ].join('\n'),
   };
   return core;
+}
+
+/// What `query_history` answers when these are the dictations.
+List<Json> search(List<Json> history, Json args) {
+  final keyword = '${args['keyword'] ?? ''}'.toLowerCase();
+  return [
+    for (final entry in history)
+      if ('${entry['llmText']}'.toLowerCase().contains(keyword) &&
+          (args['favoriteOnly'] != true || entry['favorite'] == true))
+        {...entry},
+  ].take(args['limit']! as int).toList();
 }
 
 /// What `statistics` answers after dictating in the last [days].
