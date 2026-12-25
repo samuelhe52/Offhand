@@ -100,6 +100,7 @@ Rust does the recording, recognition and typing (`crates`). The window is Flutte
 | `make test` | Run the tests that need no speech model |
 | `make bench` | Compare the cleanup prompts on your AI service |
 | `make samples` | Rewrite the data that the Flutter tests take from Rust, after changing settings or models |
+| `make licenses` | Rewrite the licenses that ship with the app, after changing Rust dependencies |
 | `make release` | Build and sign without installing |
 | `./release/icons.sh` | Rebuild the icons from `app/icons/source` |
 
@@ -108,6 +109,16 @@ Offhand Dev has a profile of its own, so it cannot harm the real one. Only a mod
 The recordings in `fixtures` are also the built-in clips of the speech test, so they ship with the app.
 
 GitHub runs the tests on macOS and Windows for every pull request, and builds the Windows app after each merge.
+
+### Preparing a GitHub release
+
+`make release` and `make install` are local builds. To distribute Offhand, use a Mac with a Developer ID Application certificate, the [npm create-dmg tool](https://github.com/sindresorhus/create-dmg) and an authenticated GitHub CLI. Store notarization credentials once with `xcrun notarytool store-credentials notary-profile`, then `export NOTARY_PROFILE=notary-profile`.
+
+1. Run `make version VERSION=X.Y.Z` if a bump is needed. Land the version change on `main` and wait for CI to pass.
+2. From a clean checkout of that commit, run `make publish DRY_RUN=1` to prepare the notarized Mac DMG, unsigned Windows ZIP from that commit's CI run, and `SHA256SUMS` under `.local/releases/<commit>/`. For a Mac-only build, `make dist` writes to `.local/dist/`.
+3. `make publish NOTES=/path/to/notes.md` prepares a **draft**, building the files if necessary. Without `NOTES`, GitHub generates notes. Review the draft and publish it on GitHub. If an upload is interrupted, rerun the command from the same commit without deleting the local files.
+
+The [release skill](.agents/skills/offhand-release/SKILL.md) covers approvals, recovery and checking the published downloads.
 
 [Design records](docs-ai/README.md) explain why things work the way they do.
 

@@ -31,7 +31,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: node --test release/packaging.test.mjs
+      - run: node --test release/*.test.mjs
+        shell: bash
       - run: cargo test --locked --workspace --no-fail-fast
       - name: Test and build the app
         if: runner.os == 'macOS'

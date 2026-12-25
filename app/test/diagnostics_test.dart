@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
@@ -262,6 +262,23 @@ void main() {
     expect(find.textContaining('Recording started'), findsNothing);
     await _tapText(tester, '${l('diagnostics.all')} (4)');
     expect(find.textContaining('Recording started'), findsOneWidget);
+  });
+
+  testApp('Help shows the licenses, ours first', (tester) async {
+    addTearDown(LicenseRegistry.reset);
+    LicenseRegistry.addLicense(
+      () => Stream.fromIterable(const [
+        LicenseEntryWithLineBreaks(['ggml', 'miniz'], 'MIT License'),
+        LicenseEntryWithLineBreaks(['Offhand'], 'AGPL'),
+      ]),
+    );
+    await openApp(tester, _core());
+    await openPage(tester, AppPage.help);
+    await _tapText(tester, 'Licenses');
+    double top(String text) => tester.getTopLeft(inPanel(find.text(text))).dy;
+    expect(top('Offhand'), lessThan(top('AGPL')));
+    expect(top('AGPL'), lessThan(top('ggml, miniz')));
+    expect(top('ggml, miniz'), lessThan(top('MIT License')));
   });
 
   testApp('a late summary does not replace a newer one', (tester) async {
