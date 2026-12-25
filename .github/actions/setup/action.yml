@@ -14,9 +14,20 @@ runs:
       with:
         save-if: ${{ github.ref == 'refs/heads/main' }}
     - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      id: flutter
       with:
         flutter-version: 3.50.4
         cache: true
+        # Leave the action's full SDK and cache key alone for native builds.
+        cache-key: ${{ inputs.native == 'false' && 'offhand-widgets-v1-:os:-:channel:-:version:-:arch:-:hash:' || '' }}
+        cache-path: ${{ inputs.native == 'false' && format('{0}/offhand-widgets', runner.temp) || '' }}
+    - name: Trim the widget SDK before the cache is saved at job end
+      if: inputs.native == 'false' && steps.flutter.outputs.CACHE-HIT != 'true'
+      shell: bash
+      run: |
+        cd "$FLUTTER_ROOT/bin/cache"
+        rm -rf artifacts/engine/android-* artifacts/engine/ios artifacts/engine/ios-* flutter_web_sdk
+        rm -f android-*.stamp ios-sdk.stamp flutter_web_sdk.stamp
     - shell: bash
       working-directory: app
       run: flutter pub get --enforce-lockfile

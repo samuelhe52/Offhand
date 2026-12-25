@@ -8,4 +8,4 @@ Windows now compiles the runner once for the app and the test executable. The sl
 
 ## Open issues
 
-Hosted Windows build times and the first live dispatch remain unmeasured. The workflow must be on `main` before `make publish` can dispatch it.
+[CI #86](https://github.com/samuelhe52/Offhand/actions/runs/51814747337) spent 84 seconds building the Windows app and 160 seconds on the recording panel tests. [002](002-widget-hosts.md) covers the separate cost of widget-only jobs. The first live release dispatch remains unmeasured.

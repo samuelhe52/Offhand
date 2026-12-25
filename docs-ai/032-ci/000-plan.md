@@ -10,8 +10,12 @@
 
 Use [Prowl’s](https://github.com/onevcat/Prowl/blob/main/scripts/ci_test_scope.py) rule for uncertain changes: run everything. As in [CC Switch](https://github.com/farion1231/cc-switch/blob/main/.github/workflows/ci.yml), apply the same path rules to PRs and main pushes, run the full suite weekly and on demand, and build release packages separately.
 
-Skip Markdown-only changes. Native changes need their platform, Flutter pages need analysis and widget tests on both platforms, and shared Rust needs both debug builds but not the Windows screenshot suite. Keep the real desktop tests for Windows and shared panel changes. Combine requirements across all changed paths, including the old path of a rename. Share Windows compilation and overlap independent tests.
+Skip Markdown-only changes. Native changes need their platform. Flutter pages originally ran widget tests on both hosts; [002](002-widget-hosts.md) keeps the full widget suite on the Mac and narrows the second run. Shared Rust needs both debug builds but not the Windows screenshot suite. Keep the real desktop tests for Windows and shared panel changes. Combine requirements across all changed paths, including the old path of a rename. Share Windows compilation and overlap independent tests.
 
 Keep successful push CI as a release prerequisite. `make publish` should request a Windows build for the approved commit, not the latest revision. A retry must use the same run and verify its ZIP against GitHub’s digest, even if `main` moved during notarization.
 
 Check mixed and uncertain diffs, skipped and full runs, release identity and interrupted uploads. Compare warm timings on GitHub after rollout.
+
+## Amendments
+
+- Updated 2026-12-26: [When to run widget tests on Windows](002-widget-hosts.md)
