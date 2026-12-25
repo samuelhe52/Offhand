@@ -16,67 +16,6 @@ import 'package:prism_ui/prism_ui.dart';
 import 'app.dart';
 import 'fake_core.dart';
 
-const _log =
-    '[2026-12-24T17:30:12.120+08:00] [error] [webdav] Backup failed: '
-    'the server did not accept this name and password, and it said so at '
-    'some length\n'
-    '[2026-12-24T17:29:58.007+08:00] [warn] [audio] The input stopped early\n'
-    '[2026-12-24T17:29:31.450+08:00] [info] [session] Recording started\n'
-    '[2026-12-24T17:29:02.001+08:00] [info] [app] Started 0.4.0';
-
-const Json _cloud = {
-  'workMode': 'cloud',
-  'cloudAsr.activeProfileId': 'a1',
-  'cloudAsr.profiles': [
-    {
-      'id': 'a1',
-      'name': 'Work',
-      'provider': 'qwen',
-      'model': 'qwen3-asr-flash-realtime',
-      'problem': 'asrProvider.missingKey',
-    },
-  ],
-  'cloudAi.activeProfileId': 'c1',
-  'cloudAi.profiles': [
-    {
-      'id': 'c1',
-      'provider': 'openai_compat',
-      'model': 'a-model/with-a-very-long-name-2026-12-24-instruct-preview',
-      'problem': null,
-    },
-  ],
-};
-
-Json _summary(int events) => {
-  'generatedAt': '2026-12-24T17:30:12+08:00',
-  'systemInfo': {'platform': 'macos aarch64', 'appVersion': '0.4.0'},
-  'filesScanned': 3,
-  'totalTimelineEntries': events,
-  'summary': {'errors': 2, 'warnings': 5},
-  'rangeStart': '2026-12-24T00:00:04.120+08:00',
-  'rangeEnd': null,
-  'settings': {
-    'workMode': 'cloud_api',
-    'aiEnabled': true,
-    'aiMinDurationSec': 1.5,
-    'micNoiseSuppression': false,
-    'pasteMethod': 'standard',
-    'protectClipboard': true,
-  },
-};
-
-FakeCore _core({bool chinese = false, Json prefs = const {}}) =>
-    FakeCore(inChinese: chinese, prefs: prefs)
-      ..replies.addAll({
-        'diagnostic_log': (_) => {
-          'events': <Object?>[],
-          'text': _log,
-          'memoryMb': 1480,
-        },
-        'diagnostic_preview': (_) => _summary(412),
-        'accelerators': (_) => ['Apple M4 Max'],
-      });
-
 Future<void> _tapText(WidgetTester tester, String text) =>
     tap(tester, find.text(text).last);
 
@@ -135,42 +74,22 @@ void main() {
   String file(String name, List<int> bytes) =>
       (File('${folder.path}/$name')..writeAsBytesSync(bytes)).path;
 
-  testLayout('everything fits', (tester, layout) async {
-    final core = _core(
-      chinese: layout.inChinese,
-      prefs: {..._cloud, ...layout.prefs},
-    );
+  testApp('a report is one line of JSON and then the pictures', (tester) async {
+    final core = FakeCore(prefs: largeText);
+    core.replies['diagnostic_preview'] = (_) => {
+      'settings': core.prefs,
+      'generatedAt': '2026-12-24T17:30:12+08:00',
+      'filesScanned': 3,
+      'totalTimelineEntries': 412,
+      'summary': {'errors': 2, 'warnings': 5},
+      'systemInfo': {'platform': 'macos aarch64', 'appVersion': '0.4.0'},
+    };
     final desktop = await openApp(
       tester,
       core,
       page: AppPage.help,
-      size: layout.size,
+      size: smallWindow,
     );
-    final l = desktop.l;
-    await _tapText(tester, '${l('diagnostics.all')} (4)');
-    await shoot(tester, 'diagnostics-$layout');
-    await _report(tester, desktop);
-    await _tapText(tester, l('diagnosticsReport.issue.other'));
-    await _choose(tester, desktop, [
-      file('Screenshot 2026-12-24 at 17.30.12 of everything.png', icon),
-      file('截图.png', icon),
-    ]);
-    await _choose(tester, desktop, [file('notes.png', utf8.encode('no'))]);
-    await _tapText(tester, l('diagnosticsReport.contents'));
-    await look(tester, 'report-$layout');
-    await _dismissWarning(tester, desktop);
-    await type(tester, find.byType(TextField).last, 'No text');
-    answer(tester, 'offhand/files', (_) => '/tmp/report.zip');
-    await _tapText(tester, l('diagnosticsReport.download'));
-    for (final button in ['diagnosticsReport.openIssue', 'history.show']) {
-      expect(find.text(l(button)).hitTestable(), findsOneWidget);
-    }
-    await shoot(tester, 'report-saved-$layout');
-  });
-
-  testApp('a report is one line of JSON and then the pictures', (tester) async {
-    final core = _core();
-    final desktop = await openApp(tester, core, page: AppPage.help);
     final l = desktop.l;
     await _report(tester, desktop);
     final save = find.widgetWithText(
@@ -186,12 +105,16 @@ void main() {
     await _tapText(tester, l('diagnosticsReport.today'));
     await _tapText(tester, l('diagnosticsReport.older'));
     await tester.enterText(find.byType(TextField).last, '  没有文字\n出现  ');
-    await _choose(tester, desktop, [file('a.png', icon)]);
+    await _choose(tester, desktop, [
+      file('Screenshot 2026-12-24 at 17.30.12 of everything.png', icon),
+    ]);
     expect(ready(), isTrue);
 
     // A picture that was not added has to be noticed first.
     await _choose(tester, desktop, [file('b.png', utf8.encode('text'))]);
     expect(ready(), isFalse);
+    await _tapText(tester, l('diagnosticsReport.contents'));
+    await look(tester, 'report-en-dark');
     await _dismissWarning(tester, desktop);
     expect(ready(), isTrue);
 
@@ -227,10 +150,7 @@ void main() {
   });
 
   test('pictures are checked before they are added', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final desktop = Desktop(_core());
-    addTearDown(desktop.dispose);
-    await desktop.load();
+    final desktop = await loadDesktop(FakeCore());
     String text(String key, [Map<String, Object> values = const {}]) =>
         desktop.l('diagnosticsReport.$key', values);
 

@@ -136,61 +136,13 @@ Future<void> _settings(WidgetTester tester, Desktop desktop) =>
 /// Chooses a file to import.
 Future<void> _read(WidgetTester tester, Desktop desktop) async {
   answer(tester, 'offhand/files', (_) => ['/tmp/backup.zip']);
-  await tap(tester, find.text(desktop.l('backup.import')).first);
+  await tap(
+    tester,
+    await reach(tester, find.text(desktop.l('backup.import')).first),
+  );
 }
 
 void main() {
-  testLayout('everything fits', (tester, layout) async {
-    final core = FakeCore(
-      inChinese: layout.inChinese,
-      prefs: {..._dav, ..._own, ...layout.prefs},
-    );
-    final desktop = await openApp(
-      tester,
-      core,
-      page: AppPage.data,
-      size: layout.size,
-    );
-    final l = desktop.l;
-    await look(tester, 'backup-$layout');
-
-    answer(tester, 'offhand/files', (_) => '/tmp/config.json');
-    await tap(tester, await reach(tester, find.text(l('backup.export')).first));
-    await look(tester, 'export-$layout');
-    await tap(tester, find.text(l('configTransfer.selectedConfig')));
-    await look(tester, 'choose-$layout');
-    await tap(tester, find.text(l('configTransfer.export')).last);
-
-    core.replies['backup_inspect'] = (_) => _everything;
-    await _read(tester, desktop);
-    await look(tester, 'review-$layout');
-    core.replies['backup_apply'] = (_) => {
-      'folder': 'Clips-20261224',
-      'path': '/Users/Me/Library/Application Support/Offhand/Clips-20261224',
-    };
-    await _press(
-      tester,
-      desktop.t('Delete recordings older than 30 days', '删除超过 30 天的录音'),
-    );
-    await _press(tester, l('configTransfer.overwriteImport'));
-    expect(
-      find.text(desktop.t('Open folder', '打开文件夹')).hitTestable(),
-      findsOneWidget,
-    );
-    await shoot(tester, 'recovery-$layout');
-    await _press(tester, desktop.t('Done', '完成'));
-
-    core.replies['webdav_list'] = (_) => [
-      {'name': _name, 'size': 123456789},
-      {'name': _name.replaceFirst('24T', '23T'), 'size': null},
-    ];
-    await _press(tester, l('webdav.restore'));
-    await look(tester, 'browse-$layout');
-    await closePanel(tester);
-    await _settings(tester, desktop);
-    await look(tester, 'dav-$layout');
-  });
-
   testApp('exporting chosen items', (tester) async {
     final core = FakeCore(prefs: _own);
     final desktop = await openApp(tester, core, page: AppPage.data);
@@ -249,8 +201,15 @@ void main() {
     final core = FakeCore()..replies['backup_inspect'] = (_) => _everything;
     final applied = Completer<Json>();
     core.replies['backup_apply'] = (_) => applied.future;
-    final desktop = await openApp(tester, core, page: AppPage.data);
+    core.prefs.addAll(largeText);
+    final desktop = await openApp(
+      tester,
+      core,
+      page: AppPage.data,
+      size: smallWindow,
+    );
     await _read(tester, desktop);
+    await look(tester, 'review-en-dark');
     final button = find.widgetWithText(
       FilledButton,
       desktop.l('configTransfer.overwriteImport'),

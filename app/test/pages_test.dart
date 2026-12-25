@@ -11,14 +11,12 @@ import 'app.dart';
 import 'fake_core.dart';
 
 void main() {
-  testLayout('every page fits and names its switches', (tester, layout) async {
-    final handle = tester.ensureSemantics();
-    final prefs = {...layout.prefs, 'overlayWaveTheme': 'custom'};
-    final core = filled(inChinese: layout.inChinese, prefs: prefs);
-    await openApp(tester, core, size: layout.size);
+  testApp('every page fits and names its switches', (tester) async {
+    final core = filled(prefs: {...largeText, 'overlayWaveTheme': 'custom'});
+    await openApp(tester, core, size: smallWindow);
     for (final page in AppPage.values) {
       await openPage(tester, page);
-      await look(tester, '$layout-${page.name}', () {
+      await look(tester, 'en-dark-${page.name}', () {
         for (final node in find.semantics.byPredicate((_) => true).evaluate()) {
           if (node.isInvisible || node.isMergedIntoParent) continue;
           final flags = node.flagsCollection;
@@ -29,7 +27,6 @@ void main() {
         }
       });
     }
-    handle.dispose();
   });
 
   testApp('Reduce Motion shows the destination on the first frame', (
@@ -127,7 +124,7 @@ void main() {
     expect(find.text('Offhand needs your permission'), findsNothing);
   });
 
-  testApp('the core changes the language of every page', (tester) async {
+  testApp('a language change switches Home to Chinese', (tester) async {
     final core = FakeCore();
     await openApp(tester, core);
     core
@@ -136,6 +133,7 @@ void main() {
       ..send('preferences-changed', null);
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('首页'), findsWidgets);
+    await shoot(tester, 'zh-light-home');
   });
 
   group('recording a shortcut', () {

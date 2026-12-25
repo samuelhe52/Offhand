@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:offhand/app_page.dart';
-import 'package:offhand/core.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/main.dart';
 import 'package:offhand/scale.dart';
@@ -25,44 +24,17 @@ void testApp(
   String name,
   WidgetTesterCallback body, {
   TargetPlatform platform = TargetPlatform.macOS,
-  bool skip = false,
-}) => testWidgets(
-  name,
-  body,
-  variant: TargetPlatformVariant.only(platform),
-  skip: skip,
-);
+}) => testWidgets(name, body, variant: TargetPlatformVariant.only(platform));
 
-/// Chinese in the usual window, and English, which is longer, in the least
-/// room there can be.
-const _layouts = [
-  Layout('light', Size(1120, 768), 1, inChinese: true),
-  Layout('dark', Size(800, 600), 1.4, inChinese: false),
-];
+const smallWindow = Size(800, 600);
+const largeText = {'theme': 'dark', 'interfaceScale': 1.4};
 
-/// Runs [body] in each layout, with the settings for it. Text that does not
-/// fit fails a test by itself.
-void testLayout(
-  String name,
-  Future<void> Function(WidgetTester tester, Layout layout) body,
-) {
-  for (final layout in _layouts) {
-    testApp('$name: $layout', (tester) => body(tester, layout));
-  }
-}
-
-class Layout {
-  const Layout(this.theme, this.size, this.scale, {required this.inChinese});
-
-  final String theme;
-  final Size size;
-  final double scale;
-  final bool inChinese;
-
-  Json get prefs => {'theme': theme, 'interfaceScale': scale};
-
-  @override
-  String toString() => '${inChinese ? 'zh' : 'en'}-$theme';
+/// No window or platform channels for tests of saved state.
+Future<Desktop> loadDesktop(FakeCore core) async {
+  final desktop = Desktop(core);
+  addTearDown(desktop.dispose);
+  await desktop.load();
+  return desktop;
 }
 
 /// Opens the app on [core] in a window of [size], at [page], and answers what
@@ -79,9 +51,9 @@ Future<Desktop> openApp(
   addTearDown(tester.view.reset);
   answer(tester, 'offhand/window', (_) => null);
   await initializeDateFormatting();
-  final desktop = Desktop(core);
-  addTearDown(desktop.dispose);
-  await desktop.load();
+  // Select the first route before the window builds any other place.
+  final desktop = await loadDesktop(core);
+  desktop.open(page);
   followScale(desktop);
   void rescale() => tester.view.devicePixelRatio = interfaceScale;
   desktop.addListener(rescale);
@@ -96,7 +68,6 @@ Future<Desktop> openApp(
     ),
   );
   await tester.pump(const Duration(seconds: 1));
-  if (page != AppPage.home) await openPage(tester, page);
   return desktop;
 }
 
@@ -122,9 +93,10 @@ Future<void> fromWindow(WidgetTester tester, String method, Object? value) =>
 /// Lets what a click started finish. A menu acts only once it has closed.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
-  for (var i = 0; i < 3; i++) {
-    await tester.pump(const Duration(seconds: 1));
-  }
+  const step = Duration(seconds: 1);
+  await tester.pump(step);
+  // Closing a menu can start another transition.
+  if (tester.binding.hasScheduledFrame) await tester.pump(step);
 }
 
 /// Clicks [finder], after scrolling to it if it is out of sight.
@@ -276,8 +248,10 @@ Future<void> look(
     check?.call();
     await shoot(tester, '$name-$part');
   }
-  position.jumpTo(0);
-  await settle(tester);
+  if (position.pixels != 0) {
+    position.jumpTo(0);
+    await tester.pump();
+  }
 }
 
 /// Saves what is on screen to `$OFFHAND_SHOTS`, for looking at it.

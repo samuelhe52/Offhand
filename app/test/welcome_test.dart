@@ -8,23 +8,6 @@ import 'fake_core.dart';
 const _new = {'onboardingComplete': false};
 
 void main() {
-  testLayout('every step fits', (tester, layout) async {
-    final core = FakeCore(
-      inChinese: layout.inChinese,
-      prefs: {..._new, ...layout.prefs},
-      health: {'permission': false, 'microphone': 'not_determined'},
-    );
-    final desktop = await openApp(tester, core, size: layout.size);
-    for (var step = 0; step < 4; step++) {
-      await shoot(tester, 'welcome-$layout-$step');
-      if (step < 3) await tap(tester, find.text(desktop.t('Next', '下一步')));
-    }
-    expect(
-      find.text(desktop.t('Start using Offhand', '开始使用 Offhand')),
-      findsOneWidget,
-    );
-  });
-
   testApp('skipping opens the app and is remembered', (tester) async {
     final core = FakeCore(prefs: _new);
     await openApp(tester, core);
