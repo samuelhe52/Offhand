@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,7 @@ import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/rows.dart';
 import 'package:offhand/scale.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'app.dart';
@@ -38,6 +41,24 @@ class _Picture {
       }
     }
     return null;
+  }
+
+  /// How far the hover extends from the glyph, in eight directions.
+  Iterable<double> radii(_Picture before, Rect glyph) sync* {
+    final scale = _sharp * interfaceScale;
+    for (var i = 0; i < 8; i++) {
+      final direction = Offset.fromDirection(i * math.pi / 4);
+      // From the icon out to the first gap, before the tooltip.
+      var radius = glyph.width / 2;
+      while (radius < glyph.width * 2) {
+        final point = (glyph.center + direction * radius) * scale;
+        final x = point.dx.floor();
+        final y = point.dy.floor();
+        if (!_differs(_at(x, y), before._at(x, y))) break;
+        radius += 0.5;
+      }
+      yield radius;
+    }
   }
 
   static bool _differs(int a, int b) {
@@ -93,6 +114,33 @@ Future<List<String>> _outOfLine(WidgetTester tester) async {
 
 void main() {
   const size = Size(1120, 2400);
+
+  testApp('header hovers are circles centered on their icons', (tester) async {
+    await openApp(tester, filled(prefs: {'theme': 'light'}));
+    await openPage(tester, AppPage.ai);
+    final before = await _look(tester);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    for (final label in ['Add an AI service', 'New style', 'Test all']) {
+      final button = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == label,
+      );
+      final icon = find.descendant(
+        of: button,
+        matching: find.byType(GlyphIcon),
+      );
+      final box = tester.getRect(icon);
+      await mouse.moveTo(box.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      final picture = await _look(tester);
+      final radii = picture.radii(before, box).toList();
+      expect(radii, everyElement(greaterThan(box.width / 2)), reason: label);
+      expect(radii, everyElement(closeTo(radii.first, 1)), reason: label);
+      await shoot(tester, 'hover-${label.replaceAll(' ', '-')}');
+    }
+    await mouse.removePointer();
+  });
 
   for (final page in AppPage.values) {
     testApp('rows start and end on the same lines: ${page.name}', (

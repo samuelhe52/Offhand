@@ -23,6 +23,7 @@
 - Errors people meet leave Rust as codes, worded by `error.<code>` in both files in `crates/bridge/strings`.
 - The recording panel shows untrusted text. It may only use the commands in `panel_may`.
 - Mark code that only serves older versions `UNTIL <version>`.
+- Work around `prism_ui` bugs in the app instead of forking it, and name the version in a comment, as in `prism_ui 0.2.0`. When upgrading, search for that and try to remove each workaround.
 
 ## Interface
 

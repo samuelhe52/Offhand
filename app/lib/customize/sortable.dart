@@ -3,6 +3,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../desktop.dart';
+import '../rows.dart';
 
 /// A titled group of rows. A button in its header lets the person drag the
 /// rows with [ids] into another order; those [before] and [after] them stay.
@@ -84,15 +85,15 @@ class _SortableSectionState extends State<SortableSection> {
     return SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
-          child: ListHeader(
+          child: sectionHeader(
+            context,
             title: widget.title,
             caption: widget.caption,
             actions: [
               if (sortable)
                 IconButtonData(
-                  glyph: Glyphs.sort,
+                  glyph: _sorting ? Glyphs.check : Glyphs.sort,
                   tooltip: _sorting ? t('Done', '完成') : t('Reorder', '调整顺序'),
-                  isSelected: _sorting,
                   onPressed: () => setState(() => _sorting = !_sorting),
                 ),
               ...widget.actions,

@@ -32,6 +32,49 @@ class AnimatedSections extends StatelessWidget {
       AnimatedEntries(children: _keyed(children));
 }
 
+/// The ListHeader of prism_ui 0.2.0 stretches its actions into the space above
+/// and below the title. In its trailing slot, their hover stays round and
+/// centered on the glyph.
+Widget sectionHeader(
+  BuildContext context, {
+  required String title,
+  String? caption,
+  required List<IconButtonData> actions,
+}) {
+  if (actions.isEmpty) return ListHeader(title: title, caption: caption);
+
+  const size = IconButton.minimumSize;
+  const glyph = 22.0;
+  final padding = listHeaderPaddingOf(context);
+  final inset =
+      (size - glyph) / 2 + blankAfter(actions.last.glyph, size: glyph);
+  return ListHeader(
+    title: title,
+    caption: caption,
+    padding: padding.copyWith(right: padding.right - inset),
+    trailing: ButtonTheme(
+      data: ButtonThemeData(
+        icon: ButtonStyle.from(
+          foregroundColor: context.colorScheme.primary,
+          iconSize: glyph,
+          shape: AppShape.circle,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: appBarActionSpace,
+        children: [
+          for (final action in actions)
+            SizedBox.square(
+              dimension: size,
+              child: AppBarActionButton(data: action),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// A titled group of rows. The rows that come and go have a key, and do so
 /// with motion. Each row draws its own shape, so without the card behind them
 /// the window shows through as faint lines where two rows meet.
@@ -62,7 +105,7 @@ class SettingSection extends StatelessWidget {
       if (header case final header?)
         header
       else if (title case final title?)
-        ListHeader(title: title, actions: actions)
+        sectionHeader(context, title: title, actions: actions)
       else
         const ListSectionGap(),
       DecoratedBox(

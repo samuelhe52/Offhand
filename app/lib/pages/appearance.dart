@@ -386,17 +386,18 @@ class _WaveTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
+    const corners = BorderRadius.all(Radius.circular(14));
     return Semantics(
       selected: selected,
       child: PressRegion(
         onTap: onTap,
-        shape: AppShape.all(14),
+        shape: const RoundedRectangleBorder(borderRadius: corners),
         overlay: PressRegion.hoverOverlay,
         child: AnimatedContainer(
           duration: context.motionDuration(const Duration(milliseconds: 180)),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: corners,
             border: Border.all(
               width: 2,
               color: selected
