@@ -1,4 +1,4 @@
-.PHONY: help setup dev check test bench samples clean release install verify app core core-dev
+.PHONY: help setup dev check test bench samples clean release install verify app core core-dev version dist publish
 
 help:
 	@echo 'make setup    Download the locked Flutter packages'
@@ -11,6 +11,9 @@ help:
 	@echo 'make release  Build and verify a local Developer ID signed macOS app'
 	@echo 'make install  Build, verify, replace /Applications/Offhand.app and launch'
 	@echo 'make verify   Check the installed macOS signature and entitlements'
+	@echo 'make version VERSION=X.Y.Z  Bump the app and Rust workspace together'
+	@echo 'make dist     Build a signed and notarized Mac DMG (NOTARY_PROFILE required)'
+	@echo 'make publish  Prepare a GitHub draft from main (NOTES=file, DRY_RUN=1 for local assets only)'
 
 setup:
 	cd app && flutter pub get --enforce-lockfile
@@ -37,6 +40,15 @@ samples:
 clean:
 	rm -rf target
 	cd app && flutter clean
+
+version:
+	node release/version.mjs
+
+dist:
+	node release/local-mac.mjs dist
+
+publish:
+	node release/publish.mjs
 
 install: release
 

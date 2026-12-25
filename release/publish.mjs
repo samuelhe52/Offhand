@@ -1,0 +1,117 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { currentVersion, requireNewer } from './version.mjs';
+import { downloadWindows, sha256, windowsArtifact } from './windows.mjs';
+
+const repository = 'samuelhe52/Offhand';
+const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
+const api = (path, ...args) => JSON.parse(read('gh', 'api', `repos/${repository}/${path}`, ...args));
+const release = (...args) => execFileSync('gh', ['release', ...args, '--repo', repository], { stdio: 'inherit' });
+
+export function checkReleases(releases, version, commit) {
+  const tag = `v${version}`;
+  const matches = releases.filter(r => r.tag_name === tag);
+  const [draft] = matches;
+  if (matches.length > 1 || (draft && (!draft.draft || draft.target_commitish !== commit || draft.prerelease))) {
+    throw new Error(`Conflicting release for ${tag}`);
+  }
+  for (const r of releases) {
+    if (!r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name)) {
+      requireNewer(version, r.tag_name.slice(1));
+    }
+  }
+  return draft;
+}
+
+function preflight(version, commit) {
+  if (read('git', 'branch', '--show-current') !== 'main' || read('git', 'status', '--porcelain') ||
+      read('git', 'rev-parse', 'HEAD') !== commit || api('git/ref/heads/main').object.sha !== commit) {
+    throw new Error('Release from a clean main at the current GitHub commit');
+  }
+  const tag = `v${version}`;
+  if (read('git', 'tag', '--list', tag) ||
+      api(`git/matching-refs/tags/${tag}`).some(r => r.ref === `refs/tags/${tag}`)) {
+    throw new Error(`Tag ${tag} already exists`);
+  }
+  return checkReleases(api('releases?per_page=100', '--paginate', '--slurp').flat(), version, commit);
+}
+
+function windowsBuild(commit) {
+  const [run] = api(`actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${commit}&per_page=1`).workflow_runs;
+  const artifacts = run ? api(`actions/runs/${run.id}/artifacts`).artifacts : [];
+  return windowsArtifact(run, artifacts, commit);
+}
+
+function prepare(version, commit, artifact) {
+  const folder = join('.local/releases', commit);
+  mkdirSync(folder, { recursive: true });
+  const mac = `Offhand-${version}-macos-arm64.dmg`;
+  const windows = `Offhand-${version}-windows-x64.zip`;
+  const manifest = join(folder, 'SHA256SUMS');
+  // A retry must reuse the exact notarized bytes, not sign a second build.
+  const resume = existsSync(manifest);
+  if (!resume) {
+    downloadWindows(repository, artifact, join(folder, windows));
+    execFileSync(process.execPath, ['release/local-mac.mjs', 'dist', folder], { stdio: 'inherit' });
+  }
+  const hashes = new Map([[mac, sha256(join(folder, mac))], [windows, artifact.digest.slice(7)]]);
+  const sums = Array.from(hashes, ([name, digest]) => `${digest}  ${name}\n`).join('');
+  if (resume) {
+    if (readFileSync(manifest, 'utf8') !== sums || sha256(join(folder, windows)) !== hashes.get(windows)) {
+      throw new Error(`Release files changed in ${folder}; inspect before retrying`);
+    }
+  } else {
+    writeFileSync(manifest, sums);
+  }
+  hashes.set('SHA256SUMS', sha256(manifest));
+  return { folder, hashes };
+}
+
+export function missingAssets(assets, hashes) {
+  const missing = new Set(hashes.keys());
+  for (const asset of assets) {
+    if (!missing.delete(asset.name) || asset.state !== 'uploaded' || asset.digest !== `sha256:${hashes.get(asset.name)}`) {
+      throw new Error(`Unexpected or mismatched draft asset: ${asset.name}`);
+    }
+  }
+  return [...missing];
+}
+
+function main() {
+  const version = currentVersion();
+  const tag = `v${version}`;
+  const commit = read('git', 'rev-parse', 'HEAD');
+  const { NOTES: notes, DRY_RUN: dryRun } = process.env;
+  if (dryRun && dryRun !== '1') throw new Error('Use DRY_RUN=1 or omit it');
+  if (notes && !readFileSync(notes, 'utf8').trim()) throw new Error('Empty release notes');
+  preflight(version, commit);
+  const artifact = windowsBuild(commit);
+  const { folder, hashes } = prepare(version, commit, artifact);
+  console.log(`Prepared ${tag} from ${commit} in ${folder}`);
+
+  // Notarization can take long enough for main or the CI run to change.
+  let draft = preflight(version, commit);
+  if (windowsBuild(commit).digest !== artifact.digest) throw new Error('The Windows build changed');
+  if (dryRun) return;
+  if (!draft) {
+    release('create', tag, '--draft', '--target', commit, '--title', `Offhand ${version}`,
+      ...(notes ? ['--notes-file', notes] : ['--generate-notes']));
+    draft = preflight(version, commit);
+  }
+  if (!draft) throw new Error(`No draft found for ${tag}`);
+  const missing = missingAssets(draft.assets, hashes);
+  if (missing.length) release('upload', tag, ...missing.map(name => join(folder, name)));
+  const result = api(`releases/${draft.id}`);
+  if (!result.draft || result.tag_name !== tag || result.target_commitish !== commit ||
+      missingAssets(result.assets, hashes).length) throw new Error('Draft verification failed');
+  console.log(`Review the unpublished draft: ${result.html_url}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { main(); } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

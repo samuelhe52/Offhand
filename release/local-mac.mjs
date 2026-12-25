@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyMacDistribution } from './packaging.mjs';
+import { currentVersion } from './version.mjs';
 
 const action = process.argv[2];
 const identifier = 'io.github.samuelhe52.offhand';
@@ -22,7 +23,8 @@ function identity() {
     throw new Error('Select one valid Developer ID Application certificate with APPLE_SIGNING_IDENTITY (full name or SHA-1).');
   }
   console.log('Signing with', matches[0][2]);
-  return matches[0][1];
+  const [, hash, label] = matches[0];
+  return { hash, label };
 }
 
 function verify(app) {
@@ -68,24 +70,62 @@ function install() {
 
 // macOS ties permissions to the certificate, so an ad hoc signature would lose
 // them with every build.
-function release() {
-  const signer = identity();
+function release(signer, timestamp) {
   rmSync(bundle, { recursive: true, force: true });
   run('make', 'app');
-  const sign = (path, ...options) => run('codesign', '--force', '--sign', signer,
-    '--options', 'runtime', '--timestamp=none', ...options, path);
+  const sign = (path, ...options) => run('codesign', '--force', '--sign', signer.hash,
+    '--options', 'runtime', timestamp, ...options, path);
   const frameworks = join(bundle, 'Contents/Frameworks');
   for (const framework of readdirSync(frameworks)) sign(join(frameworks, framework));
   sign(bundle, '--entitlements', 'app/macos/Runner/Release.entitlements');
   verify(bundle);
 }
 
+function distribute(output = '.local/dist') {
+  const profile = process.env.NOTARY_PROFILE;
+  if (!profile) throw new Error('Set NOTARY_PROFILE to a notarytool Keychain profile');
+  read('create-dmg', '--help');
+  const version = currentVersion();
+  const signer = identity();
+  release(signer, '--timestamp');
+  const built = read('plutil', '-extract', 'CFBundleShortVersionString', 'raw', '-o', '-',
+    join(bundle, 'Contents/Info.plist'));
+  if (built !== version) throw new Error(`Built ${built}, expected ${version}`);
+
+  mkdirSync(output, { recursive: true });
+  const staging = mkdtempSync(join(output, '.dmg-'));
+  const zip = join(staging, 'Offhand.zip');
+  const image = join(staging, 'Offhand.dmg');
+  const final = join(output, `Offhand-${version}-macos-arm64.dmg`);
+  function notarize(submission, target) {
+    run('xcrun', 'notarytool', 'submit', submission, '--keychain-profile', profile, '--wait');
+    run('xcrun', 'stapler', 'staple', target);
+    run('xcrun', 'stapler', 'validate', target);
+  }
+  try {
+    run('ditto', '-c', '-k', '--keepParent', bundle, zip);
+    notarize(zip, bundle);
+    verify(bundle);
+    run('spctl', '--assess', '--type', 'execute', '--verbose=2', bundle);
+
+    run('create-dmg', bundle, staging, '--no-version-in-filename', `--identity=${signer.label}`);
+    run('codesign', '--verify', '--strict', image);
+    notarize(image, image);
+    run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=2', image);
+    renameSync(image, final);
+    console.log('Verified', final);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 function main() {
   if (process.platform !== 'darwin') throw new Error('This target requires macOS');
   if (action === 'verify') return verify(installed);
   if (action === 'install') return install();
-  if (action === 'release') return release();
-  throw new Error('Expected release, install or verify');
+  if (action === 'release') return release(identity(), '--timestamp=none');
+  if (action === 'dist') return distribute(process.argv[3]);
+  throw new Error('Expected release, install, verify or dist');
 }
 
 try { main(); } catch (error) {
