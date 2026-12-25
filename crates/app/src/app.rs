@@ -339,6 +339,11 @@ impl App {
         self.tx.send(Message::Copied(turn)).map_err(message)
     }
 
+    /// Whether the pointer is over the card, which then stays.
+    pub(crate) fn hover_result(&self, turn: u64, over: bool) -> Result<(), String> {
+        self.tx.send(Message::Hovered(turn, over)).map_err(message)
+    }
+
     /// Ctrl+C goes to the app in use, which knows nothing of a selection in the
     /// card. So the card tells the core, also when nothing is selected anymore.
     pub(crate) fn select_result(&self, turn: u64, text: String) -> Result<(), String> {

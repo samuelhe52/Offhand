@@ -31,13 +31,6 @@ pub struct Permit {
     wall: SystemTime,
 }
 
-#[derive(PartialEq, Debug)]
-pub enum Outcome {
-    Silent,
-    Bell,
-    Card,
-}
-
 impl Permit {
     pub fn new(now: Instant) -> Self {
         Self {
@@ -78,19 +71,12 @@ impl Permit {
     pub fn revoke(&self) {
         *self.state.lock().unwrap() = State::Closed;
     }
-    pub fn finish(&self, confirmed: bool, show_card: bool) -> Outcome {
+    /// Ends the turn, and answers whether its text needs a card.
+    pub fn finish(&self, confirmed: bool) -> bool {
         let mut state = self.state.lock().unwrap();
-        if *state == State::Closed {
-            return Outcome::Silent;
-        }
+        let open = *state != State::Closed;
         *state = State::Closed;
-        if confirmed {
-            Outcome::Silent
-        } else if show_card {
-            Outcome::Card
-        } else {
-            Outcome::Bell
-        }
+        open && !confirmed
     }
 }
 
@@ -121,44 +107,41 @@ mod tests {
         assert!(permit.active());
         permit.revoke();
         assert!(!permit.active());
-        assert_eq!(permit.finish(false, true), Outcome::Silent);
+        assert!(!permit.finish(false));
     }
     #[test]
     fn deadlines_bracket_dispatch_and_never_authorize_a_retry() {
-        for show in [true, false] {
-            let feedback = if show { Outcome::Card } else { Outcome::Bell };
-            for dispatched in [true, false] {
-                let t = Instant::now();
-                let permit = Permit::new(t);
-                if dispatched {
-                    assert!(permit.begin());
-                    assert!(permit.claim())
-                }
-                assert!(permit.expired(t + INSERTION));
-                assert_eq!(permit.finish(false, show), feedback);
-                assert!(!permit.claim());
-                assert_eq!(permit.finish(true, show), Outcome::Silent);
-                assert_eq!(permit.finish(false, show), Outcome::Silent);
+        for dispatched in [true, false] {
+            let t = Instant::now();
+            let permit = Permit::new(t);
+            if dispatched {
+                assert!(permit.begin());
+                assert!(permit.claim())
             }
-            let stale = Permit::new(Instant::now() - INSERTION);
-            assert!(
-                !stale.begin(),
-                "late native worker cannot race past a delayed timer"
-            );
-            assert_eq!(stale.finish(false, show), feedback);
-            let canceled = Permit::new(Instant::now());
-            canceled.revoke();
-            assert!(!canceled.begin());
-            assert!(!canceled.claim());
-            assert_eq!(canceled.finish(false, show), Outcome::Silent);
-            let ok = Permit::new(Instant::now());
-            assert!(!ok.claim());
-            assert!(ok.begin());
-            assert!(!ok.begin());
-            assert!(ok.claim());
-            assert!(!ok.claim());
-            assert_eq!(ok.finish(true, show), Outcome::Silent);
+            assert!(permit.expired(t + INSERTION));
+            assert!(permit.finish(false));
+            assert!(!permit.claim());
+            assert!(!permit.finish(true));
+            assert!(!permit.finish(false));
         }
+        let stale = Permit::new(Instant::now() - INSERTION);
+        assert!(
+            !stale.begin(),
+            "late native worker cannot race past a delayed timer"
+        );
+        assert!(stale.finish(false));
+        let canceled = Permit::new(Instant::now());
+        canceled.revoke();
+        assert!(!canceled.begin());
+        assert!(!canceled.claim());
+        assert!(!canceled.finish(false));
+        let ok = Permit::new(Instant::now());
+        assert!(!ok.claim());
+        assert!(ok.begin());
+        assert!(!ok.begin());
+        assert!(ok.claim());
+        assert!(!ok.claim());
+        assert!(!ok.finish(true));
     }
     #[test]
     fn publication_does_not_reserve_dispatch_past_expiry_or_revocation() {
@@ -166,19 +149,19 @@ mod tests {
         assert!(expired.begin());
         expired.wall = SystemTime::now() - Duration::from_secs(1);
         assert!(!expired.claim());
-        assert_eq!(expired.finish(false, false), Outcome::Bell);
+        assert!(expired.finish(false));
 
         let canceled = Permit::new(Instant::now());
         assert!(canceled.begin());
         canceled.revoke();
         assert!(!canceled.claim());
-        assert_eq!(canceled.finish(false, true), Outcome::Silent);
+        assert!(!canceled.finish(false));
 
         let stalled = Permit::new(Instant::now());
         assert!(stalled.begin());
-        assert_eq!(stalled.finish(false, true), Outcome::Card);
+        assert!(stalled.finish(false));
         assert!(!stalled.claim());
-        assert_eq!(stalled.finish(false, true), Outcome::Silent);
+        assert!(!stalled.finish(false));
     }
 
     #[test]
@@ -187,8 +170,8 @@ mod tests {
         permit.wall = SystemTime::now() - Duration::from_secs(1);
         assert!(!permit.begin());
         assert!(!permit.claim());
-        assert_eq!(permit.finish(false, false), Outcome::Bell);
-        assert_eq!(permit.finish(false, false), Outcome::Silent);
+        assert!(permit.finish(false));
+        assert!(!permit.finish(false));
     }
     #[test]
     fn longer_recordings_get_time_to_decode() {

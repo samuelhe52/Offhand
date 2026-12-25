@@ -54,10 +54,6 @@ class GeneralPage extends StatelessWidget {
               'protectClipboard',
               title: l('settings.prefs.protectClipboard'),
             ),
-            PrefToggle(
-              'showTranscriptOnFailure',
-              title: l('settings.prefs.showTranscriptOnFailure'),
-            ),
           ],
         ),
         SettingSection(

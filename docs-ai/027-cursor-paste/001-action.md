@@ -8,6 +8,6 @@ Both platforms copy before testing whether they can paste. Only a complete snaps
 
 `Permit` gives dispatch, cancellation and the 15-second deadline one shared decision. If the deadline wins, a worker that finishes preparing the clipboard later cannot send the key event. If dispatch already won, a timeout means “not confirmed,” not “safe to try again.” Windows once retried a failed paste, and the retry could overwrite something copied after the first attempt.
 
-With **Show transcript when paste fails** off, a miss sounds one system bell instead of showing the card. If History is off too, the result may be unrecoverable. The setting says so rather than keeping an undisclosed copy.
+A failed paste always shows the card. There was a setting for a system bell instead, but many apps already beep at a Command-V they cannot use, so a miss could sound twice and still not say where the text was. The card leaves after five seconds, because the clipboard has the text, and waits while the pointer is over it. If copying failed too, the card stays until it is closed: with History off, nothing else has the text. We do not watch for a later manual paste.
 
 On macOS 27.3, `AXIsProcessTrusted()` alone can report a limited grant. Settings and dispatch use the all-apps query. AppleScript also needs Automation access to System Events.

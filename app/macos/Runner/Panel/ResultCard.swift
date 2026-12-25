@@ -21,6 +21,7 @@ struct ResultCard: View {
         .background(Color.panel, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline) }
         .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+        .onHover { model.hover($0) }
     }
 
     // MARK: Failure

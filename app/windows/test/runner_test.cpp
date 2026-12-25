@@ -455,6 +455,11 @@ class CardTest {
         below_(below),
         card_([this](const char* name, const std::string& arguments,
                      ResultWindow::Refused refused) {
+          // It comes from a timer, between the others.
+          if (std::string(name) == "hover_result") {
+            hover_ = arguments;
+            return;
+          }
           sent_ = std::string(name) + " " + arguments;
           refused_ = std::move(refused);
         }) {}
@@ -527,6 +532,14 @@ class CardTest {
     sent = ClickAt(close());
     Check(sent == "command {\"action\":\"dismiss\"," + turn() + "}",
           "close: " + sent);
+    MovePointer(InText(5, 5));
+    Pump(600);
+    Check(hover_ == "{" + turn() + ",\"over\":true}",
+          "the text is part of the card: " + hover_);
+    MovePointer({5, 5});
+    Pump(600);
+    Check(hover_ == "{" + turn() + ",\"over\":false}",
+          "the core hears when the pointer leaves: " + hover_);
     const auto selected = [&](const std::string& text) {
       return "select_result {" + turn() + ",\"text\":\"" + text;
     };
@@ -623,6 +636,7 @@ class CardTest {
   ResultWindow card_;
   ResultWindow::Refused refused_;
   std::string sent_;
+  std::string hover_;
   uint64_t turn_ = 0;
 };
 

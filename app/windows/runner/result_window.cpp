@@ -161,7 +161,7 @@ void ResultWindow::Present(const PillState& state) {
   // For screen readers.
   SetWindowTextW(window_, Title(state).c_str());
   issue_.clear();
-  copied_ = false;
+  copied_ = over_ = false;
   hovered_ = pressed_ = kNone;
   KillTimer(window_, kSelected);
   SetWindowTextW(text_, WithReturns(state.text.empty() ? Text(L"overlay.noText")
@@ -239,6 +239,7 @@ LRESULT ResultWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       } else {
         SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Hover();
       }
       return 0;
     // Only the core closes the card. Otherwise the window would be gone.
@@ -494,6 +495,22 @@ void ResultWindow::Copy() {
   copied_ = true;
   SetTimer(window_, kCopied, 1200, nullptr);
   InvalidateRect(window_, nullptr, FALSE);
+}
+
+// Asks where the pointer is, because the text is a window of its own and moving
+// onto it counts as leaving this one.
+void ResultWindow::Hover() {
+  POINT pointer;
+  const bool over =
+      GetCapture() == text_ ||
+      (GetCursorPos(&pointer) &&
+       GetAncestor(WindowFromPoint(pointer), GA_ROOT) == window_);
+  if (over == over_) return;
+  over_ = over;
+  ask_("hover_result",
+       "{\"turn\":" + std::to_string(state_.turn) +
+           ",\"over\":" + (over ? "true" : "false") + "}",
+       [](const std::wstring&) {});
 }
 
 // Shows this text, or else the core's own reason.

@@ -102,7 +102,6 @@ extern "C" {
     fn si_running(bundle: *const std::ffi::c_char) -> bool;
     #[cfg(target_os = "macos")]
     fn si_control_settings() -> i32;
-    fn si_bell();
     fn si_ready_sound();
     fn si_input_muted(uid: *const u8, size: usize) -> bool;
     fn si_mute(changed: *mut *mut c_void) -> bool;
@@ -366,9 +365,6 @@ pub fn control_settings() -> &'static str {
         _ => (),
     }
     "accessibility"
-}
-pub fn bell() {
-    unsafe { si_bell() }
 }
 pub fn ready() {
     unsafe { si_ready_sound() }

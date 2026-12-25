@@ -52,7 +52,6 @@ int32_t si_dispatch(const void *paste, const void *focus, const void *gate);
 #endif
 
 bool si_permissions(bool prompt);
-void si_bell(void);
 void si_ready_sound(void);
 bool si_input_muted(const char *uid, size_t size);
 bool si_mute(void **changed);

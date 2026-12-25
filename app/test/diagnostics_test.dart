@@ -64,7 +64,6 @@ Json _summary(int events) => {
     'micNoiseSuppression': false,
     'pasteMethod': 'standard',
     'protectClipboard': true,
-    'showTranscriptOnFailure': true,
   },
 };
 

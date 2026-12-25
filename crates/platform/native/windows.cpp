@@ -643,7 +643,6 @@ void si_unmute(void *changed) {
     CoTaskMemFree(changed);
 }
 
-void si_bell() { MessageBeep(MB_ICONEXCLAMATION); }
 void si_ready_sound() { PlaySoundW(L"SystemAsterisk", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT); }
 
 bool si_permissions(bool) {

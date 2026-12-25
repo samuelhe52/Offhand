@@ -67,6 +67,11 @@ final class PanelModel {
         request("copy_result", ["turn": state.turn], Strings.l("overlay.copyFailedHint"))
     }
 
+    /// A failed paste stays while the pointer is over it.
+    func hover(_ over: Bool) {
+        oh_panel("hover_result", "{\"turn\":\(state.turn),\"over\":\(over)}") { oh_free($0) }
+    }
+
     func open(_ link: String) {
         request("open_link", ["url": link], Strings.l("overlay.linkFailed"))
     }

@@ -61,6 +61,8 @@ class ResultWindow {
   // Tells the core what is selected.
   void Select();
   void Copy();
+  // Tells the core when the pointer comes or goes: a failed paste waits for it.
+  void Hover();
   Refused Say(const wchar_t* key);
 
   const Ask ask_;
@@ -83,6 +85,7 @@ class ResultWindow {
   size_t hovered_ = kNone;
   size_t pressed_ = kNone;
   bool copied_ = false;
+  bool over_ = false;
   // Why the last button did nothing.
   std::wstring issue_;
   // What had the keyboard in this app before a click on the text.

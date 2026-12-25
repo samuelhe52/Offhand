@@ -133,7 +133,6 @@
   "settings.prefs.pasteMethod.remoteTyping": "模拟按键（远程桌面）",
   "settings.prefs.pasteMethod.remoteTypingDesc": "两台电脑的键盘布局要一致",
   "settings.prefs.protectClipboard": "插入后恢复剪贴板",
-  "settings.prefs.showTranscriptOnFailure": "插入失败时显示文字",
   "settings.contextAware.title": "使用光标附近的文字",
   "settings.contextAware.model": "处理选中文字使用",
   "settings.contextAware.modelMissingOption": "已删除的服务",

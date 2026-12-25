@@ -1,7 +1,7 @@
 mod host;
 
 use crate::{
-    delivery::{timeout, Outcome, Permit, GRACE},
+    delivery::{timeout, Permit, GRACE},
     pipeline::{Job, ResultText},
     policy::Plan,
     preferences::Preferences,
@@ -28,6 +28,7 @@ use tokio::sync::RwLock;
 
 const LIMIT: usize = (MAX_SECONDS * SAMPLE_RATE) as usize;
 const MINIMUM: usize = 8_000;
+const READING: Duration = Duration::from_secs(5);
 
 type Turn = u64;
 
@@ -41,6 +42,7 @@ pub enum Message {
     ReadLate(Turn),
     Control(Turn, Key),
     Copied(Turn),
+    Hovered(Turn, bool),
     Exit(Sender<()>),
 }
 
@@ -285,16 +287,13 @@ impl Pending {
 struct Delivery {
     permit: Arc<Permit>,
     text: String,
-    show_card: bool,
     action_error: Option<&'static str>,
 }
 
 impl Delivery {
-    fn finish(&self, result: Insertion) -> Outcome {
-        // Copy failure must leave a selectable transcript even in bell mode.
-        let show = self.show_card || self.action_error.is_some() || result == Insertion::CopyFailed;
-        let quiet = matches!(result, Insertion::Confirmed | Insertion::Quiet);
-        self.permit.finish(quiet, show)
+    fn finish(&self, result: Insertion) -> bool {
+        self.permit
+            .finish(matches!(result, Insertion::Confirmed | Insertion::Quiet))
     }
 }
 
@@ -305,7 +304,12 @@ enum Phase {
     Processing,
     Grace(u64),
     Inserting(Delivery),
-    Feedback { paste: bool, until: Option<Instant> },
+    Feedback {
+        paste: bool,
+        until: Option<Instant>,
+        /// The pointer over the card stops the countdown.
+        waits: bool,
+    },
 }
 
 #[derive(PartialEq, Debug)]
@@ -383,9 +387,15 @@ pub(crate) fn start(app: App, rx: Receiver<Message>, tx: Sender<Message>) {
             }
             Ok(Message::Copied(turn)) => {
                 if turn == driver.turn {
-                    if let Phase::Feedback { until, .. } = &mut driver.phase {
+                    if let Phase::Feedback { until, waits, .. } = &mut driver.phase {
                         *until = Some(Instant::now() + Duration::from_millis(1500));
+                        *waits = false;
                     }
+                }
+            }
+            Ok(Message::Hovered(turn, over)) => {
+                if turn == driver.turn {
+                    driver.hovered(over)
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -457,18 +467,32 @@ impl Driver {
         self.host.present(Update::Idle);
     }
     fn notice(&mut self, feedback: Feedback) {
+        // The clipboard has the text of a failed paste. When copying failed too,
+        // the card may be the only place that has it, so that one stays.
+        let waits = matches!(&feedback, Feedback::Paste { detail, .. }
+            if !matches!(detail.as_str(), "copy_failed" | "selection_error"));
         let until = match feedback {
             Feedback::Empty => Some(Instant::now() + Duration::from_millis(1500)),
+            Feedback::Paste { .. } if waits => Some(Instant::now() + READING),
             Feedback::Paste { .. }
             | Feedback::TranslationError { .. }
             | Feedback::Answer { .. } => None,
-            _ => Some(Instant::now() + Duration::from_secs(5)),
+            _ => Some(Instant::now() + READING),
         };
         self.phase = Phase::Feedback {
             paste: matches!(feedback, Feedback::Paste { .. }),
             until,
+            waits,
         };
         self.host.present(Update::Feedback(feedback));
+    }
+    fn hovered(&mut self, over: bool) {
+        if let Phase::Feedback {
+            until, waits: true, ..
+        } = &mut self.phase
+        {
+            *until = (!over).then(|| Instant::now() + READING);
+        }
     }
     fn fault(&mut self, detail: String) {
         self.host.log(
@@ -842,7 +866,6 @@ impl Driver {
         self.phase = Phase::Inserting(Delivery {
             permit: permit.clone(),
             text: final_text.clone(),
-            show_card: prefs.show_transcript_on_failure,
             action_error,
         });
         self.host.present(Update::Inserting);
@@ -883,32 +906,28 @@ impl Driver {
         {
             self.host.log("warn", "paste_failed");
         }
-        match d.finish(result) {
-            Outcome::Silent => self.idle(),
-            Outcome::Card => self.notice(match d.action_error {
-                Some("selection_error") => Feedback::Paste {
-                    text: d.text,
-                    detail: "selection_error".into(),
-                },
-                Some(msg) => Feedback::TranslationError {
-                    text: d.text,
-                    detail: msg.into(),
-                },
-                None => Feedback::Paste {
-                    text: d.text,
-                    detail: match result {
-                        Insertion::CopyFailed => "copy_failed",
-                        Insertion::Blocked => "blocked",
-                        _ => "",
-                    }
-                    .into(),
-                },
-            }),
-            Outcome::Bell => {
-                self.idle();
-                platform::bell()
-            }
+        if !d.finish(result) {
+            return self.idle();
         }
+        self.notice(match d.action_error {
+            Some("selection_error") => Feedback::Paste {
+                text: d.text,
+                detail: "selection_error".into(),
+            },
+            Some(msg) => Feedback::TranslationError {
+                text: d.text,
+                detail: msg.into(),
+            },
+            None => Feedback::Paste {
+                text: d.text,
+                detail: match result {
+                    Insertion::CopyFailed => "copy_failed",
+                    Insertion::Blocked => "blocked",
+                    _ => "",
+                }
+                .into(),
+            },
+        });
     }
 }
 
@@ -961,29 +980,58 @@ mod tests {
 
     #[test]
     fn paste_feedback_never_depends_on_history_or_repeats() {
-        for show_card in [false, true] {
-            let failed = if show_card {
-                Outcome::Card
-            } else {
-                Outcome::Bell
+        for (result, card) in [
+            (Insertion::Confirmed, false),
+            (Insertion::Quiet, false),
+            (Insertion::Blocked, true),
+            (Insertion::Unconfirmed, true),
+            (Insertion::CopyFailed, true),
+        ] {
+            let d = Delivery {
+                permit: Arc::new(Permit::new(Instant::now())),
+                text: "dictation".into(),
+                action_error: None,
             };
-            for (result, expected) in [
-                (Insertion::Confirmed, &Outcome::Silent),
-                (Insertion::Quiet, &Outcome::Silent),
-                (Insertion::Blocked, &failed),
-                (Insertion::Unconfirmed, &failed),
-                (Insertion::CopyFailed, &Outcome::Card),
-            ] {
-                let d = Delivery {
-                    permit: Arc::new(Permit::new(Instant::now())),
-                    text: "dictation".into(),
-                    show_card,
-                    action_error: None,
-                };
-                assert_eq!(&d.finish(result), expected);
-                assert_eq!(d.finish(result), Outcome::Silent);
-            }
+            assert_eq!(d.finish(result), card);
+            assert!(!d.finish(result));
         }
+    }
+
+    #[test]
+    fn a_failed_paste_leaves_by_itself_unless_the_pointer_is_on_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (app, _) = crate::app::tests::copying(folder.path());
+        let mut driver = Driver::new(app, mpsc::channel().0);
+        let left = |driver: &Driver| match driver.phase {
+            Phase::Feedback { until, .. } => until.map(|t| t - Instant::now()),
+            _ => panic!("no card"),
+        };
+        let paste = |detail: &str| Feedback::Paste {
+            text: "dictation".into(),
+            detail: detail.into(),
+        };
+        for detail in ["", "blocked"] {
+            driver.notice(paste(detail));
+            assert!(left(&driver).unwrap() <= READING);
+            driver.hovered(true);
+            assert_eq!(left(&driver), None);
+            driver.hovered(false);
+            assert!(left(&driver).unwrap() > READING / 2, "it starts over");
+        }
+        if let Phase::Feedback { until, .. } = &mut driver.phase {
+            *until = Some(Instant::now());
+        }
+        driver.tick();
+        assert!(matches!(driver.phase, Phase::Idle));
+
+        for detail in ["copy_failed", "selection_error"] {
+            driver.notice(paste(detail));
+            driver.hovered(false);
+            assert_eq!(left(&driver), None, "{detail} stays");
+        }
+        driver.notice(Feedback::Empty);
+        driver.hovered(true);
+        assert!(left(&driver).is_some(), "only a failed paste waits");
     }
 
     #[test]

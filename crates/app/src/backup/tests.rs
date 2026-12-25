@@ -132,28 +132,28 @@ fn settings_only_restore_discloses_shorter_retention() {
     f.db.set(
         "settings",
         &json!({
-            "showTranscriptOnFailure":false,"audioRetentionDays":-1,
+            "readySoundEnabled":false,"audioRetentionDays":-1,
             "protectClipboard":true,"pasteMethod":"appleScript"
         }),
     )
     .unwrap();
     f.seed("existing");
     f.apply(&f.preview(&f.json(SELECTED)));
-    assert!(!f.db.prefs().unwrap().show_transcript_on_failure);
+    assert!(!f.db.prefs().unwrap().ready_sound_enabled);
     let mut settings: Value = serde_json::from_str(SETTINGS).unwrap();
     settings["appSettings"]["audioRetentionDays"] = json!(7);
     let preview = f.preview(&f.json(&settings.to_string()));
     assert_eq!(preview["shorterRetention"], 7);
     f.apply(&preview);
     let restored = f.db.prefs().unwrap();
-    assert!(restored.show_transcript_on_failure);
+    assert!(restored.ready_sound_enabled);
     assert!(restored.protect_clipboard);
     assert_eq!(restored.paste_method, "appleScript");
     let mut archive = backup();
     archive.as_object_mut().unwrap().remove("history");
     archive["scope"] = json!({"includeHistory":false,"includeAudio":false});
     archive["appSettings"]["audioRetentionDays"] = json!(3);
-    archive["appSettings"]["showTranscriptOnFailure"] = json!(false);
+    archive["appSettings"]["readySoundEnabled"] = json!(false);
     archive["appSettings"]["protectClipboard"] = json!(false);
     archive["appSettings"]["pasteMethod"] = json!("directTyping");
     let path = f.archive(&archive, &[]);
@@ -161,7 +161,7 @@ fn settings_only_restore_discloses_shorter_retention() {
     assert_eq!(preview["shorterRetention"], 3);
     f.apply(&preview);
     let restored = f.db.prefs().unwrap();
-    assert!(!restored.show_transcript_on_failure);
+    assert!(!restored.ready_sound_enabled);
     assert!(!restored.protect_clipboard);
     assert_eq!(restored.paste_method, "directTyping");
     assert!(f.preview(&path)["shorterRetention"].is_null());

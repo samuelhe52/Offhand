@@ -62,8 +62,7 @@ pub(super) fn settings(p: &Preferences) -> Value {
         "aiEnabled": p.ai_enabled, "aiMinDurationSec": p.ai_min_duration_sec,
         "micNoiseSuppression": p.mic_noise_suppression,
         "pasteMethod": p.validated_paste_method().unwrap_or("standard"),
-        "protectClipboard": p.protect_clipboard,
-        "showTranscriptOnFailure": p.show_transcript_on_failure
+        "protectClipboard": p.protect_clipboard
     })
 }
 

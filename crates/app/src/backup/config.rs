@@ -45,7 +45,6 @@ const PORTABLE: &[(&str, Kind)] = &[
     ("muteSystemAudioWhileRecording", Kind::Field),
     ("pasteMethod", Kind::Field),
     ("protectClipboard", Kind::Field),
-    ("showTranscriptOnFailure", Kind::Field),
     ("readySoundEnabled", Kind::Field),
     ("historyEnabled", Kind::Field),
     ("audioRetentionEnabled", Kind::Field),

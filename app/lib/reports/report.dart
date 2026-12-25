@@ -396,10 +396,6 @@ class _ReportCardState extends State<ReportCard> {
         l('settings.prefs.pasteMethod.${settings['pasteMethod']}'),
       ),
       (l('settings.prefs.protectClipboard'), flag('protectClipboard')),
-      (
-        l('settings.prefs.showTranscriptOnFailure'),
-        flag('showTranscriptOnFailure'),
-      ),
     ];
   }
 }

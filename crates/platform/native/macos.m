@@ -388,10 +388,6 @@ void si_unmute(void *changed) {
     free(token);
 }
 
-void si_bell(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ NSBeep(); });
-}
-
 void si_ready_sound(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ [[NSSound soundNamed:@"Pop"] play]; });
 }
