@@ -6,8 +6,7 @@ struct Pill: View {
     let samples: [Double]
     let recorded: Bool
 
-    static let morph = Animation.spring(response: 0.39, dampingFraction: 0.76)
-    private static let slide = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)
+    private static let morph = Animation.snappy(duration: 0.22)
 
     /// Old content goes at once. Only the bars that fold into the track stay.
     private static let cut = AnyTransition.identity
@@ -36,6 +35,9 @@ struct Pill: View {
             }
         }
         .frame(width: width, height: 20, alignment: .leading)
+        // Move the whole row together, even when a sample arrives or the
+        // recording bars are replaced by the ones folding into the track.
+        .geometryGroup()
         .padding(.leading, cleaning ? 36 : 16)
         .padding(.trailing, 16)
         .padding(.vertical, 9)
@@ -52,7 +54,6 @@ struct Pill: View {
         .clipShape(.capsule)
         .overlay { Capsule().strokeBorder(Color.hairline) }
         .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
-        .animation(reduceMotion ? nil : Self.slide, value: cleaning)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
     }
@@ -82,13 +83,13 @@ struct Pill: View {
             }
             .font(.system(size: 12))
             .foregroundStyle(progress)
-            .modifier(Reveal(delay: recorded ? 0.17 : 0.05))
+            .modifier(Reveal(delay: recorded ? 0.1 : 0))
             .transition(Self.cut)
         default:
             Text(label)
                 .font(.system(size: 12, weight: warning ? .semibold : .regular))
                 .foregroundStyle(warning ? Color(hex: "#f87171") : .white)
-                .modifier(Reveal(delay: 0.05))
+                .modifier(Reveal())
                 .transition(Self.cut)
         }
     }
@@ -173,9 +174,9 @@ private struct FoldingBars: View {
             .scaleEffect(x: squeezed ? Track.width / (Double(colors.count) * 4.5 - 2) : 1, anchor: .leading)
             .opacity(gone ? 0 : 1)
             .onAppear {
-                withAnimation(.easeOut(duration: 0.2)) { flat = true }
-                withAnimation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.21)) { squeezed = true }
-                withAnimation(.linear(duration: 0.11).delay(0.21)) { gone = true }
+                withAnimation(.easeOut(duration: 0.12)) { flat = true }
+                withAnimation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.13)) { squeezed = true }
+                withAnimation(.linear(duration: 0.07).delay(0.13)) { gone = true }
             }
     }
 }

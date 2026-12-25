@@ -24,7 +24,7 @@ struct Reveal: ViewModifier {
         content
             .opacity(shown || reduceMotion ? 1 : 0)
             .blur(radius: shown || reduceMotion ? 0 : blur)
-            .onAppear { withAnimation(.easeOut(duration: 0.26).delay(delay)) { shown = true } }
+            .onAppear { withAnimation(.easeOut(duration: 0.15).delay(delay)) { shown = true } }
     }
 }
 
@@ -36,7 +36,7 @@ private struct Appear: ViewModifier {
         content
             .scaleEffect(shown || reduceMotion ? 1 : 0.94, anchor: .bottom)
             .opacity(shown || reduceMotion ? 1 : 0.4)
-            .onAppear { withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { shown = true } }
+            .onAppear { withAnimation(.snappy(duration: 0.18)) { shown = true } }
     }
 }
 
@@ -90,6 +90,7 @@ private struct Issue: View {
 private struct Indicator: View {
     let model: PanelModel
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mode: String? {
         switch model.state.action {
@@ -108,6 +109,7 @@ private struct Indicator: View {
 
     var body: some View {
         let state = model.state, recording = state.kind == .recording
+        let cleaning = recording && state.cleanup == true
         let notice = state.kind == .notice || state.kind == .warning
         HStack(spacing: 4) {
             RoundButton(symbol: "xmark", label: Strings.l(notice ? "window.close" : "common.cancel")) {
@@ -120,7 +122,7 @@ private struct Indicator: View {
                 .disabled(!recording)
         }
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.09), value: hovering)
         // Hung above the pill rather than stacked with it, so that captions
         // coming and going can never move the pill.
         .overlay(alignment: .top) {
@@ -141,9 +143,12 @@ private struct Indicator: View {
                 }
             }
             .fixedSize()
-            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: state.caption.isEmpty)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: state.caption.isEmpty)
             .alignmentGuide(.top) { $0[.bottom] + 5 }
         }
+        // Animate the centering too, or the whole row jumps half the icon's width.
+        .frame(maxWidth: .infinity)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: cleaning)
     }
 }
 

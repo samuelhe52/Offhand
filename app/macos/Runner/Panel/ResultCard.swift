@@ -160,7 +160,7 @@ private struct CardButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(.opacity)
                 .frame(width: 32, height: 32)
                 .foregroundStyle(done ? Color(hex: "#a7f3d0") : .white.opacity(hovering ? 1 : 0.75))
                 .background(
@@ -170,7 +170,7 @@ private struct CardButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.09), value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }
