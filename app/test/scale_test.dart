@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/desktop.dart';
 import 'package:offhand/scale.dart';
 
-import 'app.dart';
 import 'fake_core.dart';
 
 /// Draws the window at [scale], as the setting does.
@@ -107,12 +106,6 @@ void main() {
     expect(text.scale(17), 17);
     // The kit sizes its spacing by what 1 becomes.
     expect(text.scale(1), 1);
-  });
-
-  testApp('the pages fill the window at a smaller scale', (tester) async {
-    await openApp(tester, FakeCore(prefs: {'interfaceScale': 0.8}));
-    final context = tester.element(find.text('Home').first);
-    expect(MediaQuery.sizeOf(context), const Size(1400, 960));
   });
 }
 

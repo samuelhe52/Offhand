@@ -24,19 +24,25 @@ void testApp(
   String name,
   WidgetTesterCallback body, {
   TargetPlatform platform = TargetPlatform.macOS,
-  bool skip = false,
-}) => testWidgets(
-  name,
-  body,
-  variant: TargetPlatformVariant.only(platform),
-  skip: skip,
-);
+}) => testWidgets(name, body, variant: TargetPlatformVariant.only(platform));
 
-/// Opens the app on [core] in a window of [size], and answers what the native
-/// window would.
+const smallWindow = Size(800, 600);
+const largeText = {'theme': 'dark', 'interfaceScale': 1.4};
+
+/// No window or platform channels for tests of saved state.
+Future<Desktop> loadDesktop(FakeCore core) async {
+  final desktop = Desktop(core);
+  addTearDown(desktop.dispose);
+  await desktop.load();
+  return desktop;
+}
+
+/// Opens the app on [core] in a window of [size], at [page], and answers what
+/// the native window would.
 Future<Desktop> openApp(
   WidgetTester tester,
   FakeCore core, {
+  AppPage page = AppPage.home,
   Size size = const Size(1120, 768),
 }) async {
   tester.view.physicalSize = size;
@@ -45,9 +51,9 @@ Future<Desktop> openApp(
   addTearDown(tester.view.reset);
   answer(tester, 'offhand/window', (_) => null);
   await initializeDateFormatting();
-  final desktop = Desktop(core);
-  addTearDown(desktop.dispose);
-  await desktop.load();
+  // Select the first route before the window builds any other place.
+  final desktop = await loadDesktop(core);
+  desktop.open(page);
   followScale(desktop);
   void rescale() => tester.view.devicePixelRatio = interfaceScale;
   desktop.addListener(rescale);
@@ -87,9 +93,10 @@ Future<void> fromWindow(WidgetTester tester, String method, Object? value) =>
 /// Lets what a click started finish. A menu acts only once it has closed.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
-  for (var i = 0; i < 3; i++) {
-    await tester.pump(const Duration(seconds: 1));
-  }
+  const step = Duration(seconds: 1);
+  await tester.pump(step);
+  // Closing a menu can start another transition.
+  if (tester.binding.hasScheduledFrame) await tester.pump(step);
 }
 
 /// Clicks [finder], after scrolling to it if it is out of sight.
@@ -100,6 +107,43 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
     await settle(tester);
   }
   await tester.tap(finder);
+  await settle(tester);
+}
+
+Future<void> pressKey(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyEvent(key);
+  await settle(tester);
+}
+
+Future<void> pressEscape(WidgetTester tester) =>
+    pressKey(tester, LogicalKeyboardKey.escape);
+
+Future<void> type(WidgetTester tester, Finder field, String text) async {
+  await tester.enterText(field, text);
+  await settle(tester);
+}
+
+/// Types [text] into the field in use with an input method that has not
+/// turned it into Chinese yet.
+Future<void> compose(WidgetTester tester, String text) async {
+  tester.testTextInput.updateEditingValue(
+    TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+      composing: TextRange(start: 0, end: text.length),
+    ),
+  );
+  await settle(tester);
+}
+
+/// Sends what the core tells every page.
+Future<void> tell(
+  WidgetTester tester,
+  FakeCore core,
+  String event, [
+  Object? payload,
+]) async {
+  core.send(event, payload);
   await settle(tester);
 }
 
@@ -186,6 +230,28 @@ Future<Finder> reach(WidgetTester tester, Finder finder) async {
     }
   }
   return finder.hitTestable().last;
+}
+
+/// Scrolls through the list in front, so that all of it is laid out.
+/// [check] looks at each part of it.
+Future<void> look(
+  WidgetTester tester,
+  String name, [
+  void Function()? check,
+]) async {
+  final position = tester.state<ScrollableState>(list).position;
+  check?.call();
+  await shoot(tester, name);
+  for (var part = 1; position.extentAfter > 0; part++) {
+    position.jumpTo(math.min(position.pixels + 400, position.maxScrollExtent));
+    await settle(tester);
+    check?.call();
+    await shoot(tester, '$name-$part');
+  }
+  if (position.pixels != 0) {
+    position.jumpTo(0);
+    await tester.pump();
+  }
 }
 
 /// Saves what is on screen to `$OFFHAND_SHOTS`, for looking at it.
