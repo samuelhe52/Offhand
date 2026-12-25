@@ -1,6 +1,6 @@
 //! Compares cleanup prompts on the AI services saved in Offhand. Requests go
 //! through the same code as in the app. See "Testing the cleanup prompts" in
-//! the README.
+//! CONTRIBUTING.md.
 mod score;
 mod texts;
 
