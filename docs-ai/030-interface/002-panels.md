@@ -29,8 +29,8 @@ The maintainer used the first version and found that it had gone too far in plac
 
 ## Evidence
 
-- `app/test/flow_test.dart` holds the rules for panels, the sidebar, the switch and the size, and the faults that reviews found.
-- The pages, forms and records are laid out by the tests in both languages at 0.8, 1.0 and 1.4, in the smallest and the usual window. That found rows whose controls did not fit at 1.4.
+- `app/test/flow_test.dart` holds the rules for panels, and for work that goes on while its page is closed.
+- The pages, forms and records are laid out by the tests in Chinese at 1.0 in the usual window, and in English at 1.4 in the smallest one. An earlier run at more sizes found rows whose controls did not fit at 1.4.
 
 ## Open issues
 

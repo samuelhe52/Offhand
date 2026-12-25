@@ -38,8 +38,8 @@ Changed behavior beyond the look:
 
 ## Evidence
 
-- `app/test/motion_test.dart` compares every page frame by frame: all places arrive alike, and so do all pages behind them.
-- `app/test/alignment_test.dart` measures on rendered pages where each row's title starts and where the last thing in it ends. It found most of the misaligned controls. The kit places an icon by its box, but people see the shape inside it.
+- `app/test/motion_test.dart` compares every place frame by frame: all arrive alike, and with less motion at once.
+- A test that is gone since measured on rendered pages where each row's title starts and where the last thing in it ends. It found most of the misaligned controls. The kit places an icon by its box, but people see the shape inside it.
 - A build with its own profile and an invisible window received real mouse and key events. The controls in the title bar react over their whole height, a double click in the empty space beside the title still zooms the window, and the input window for Chinese opens at the text cursor.
 
 ## Open issues
