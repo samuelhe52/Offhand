@@ -5,6 +5,15 @@ struct Pill: View {
     let state: PanelState
     let samples: [Double]
     let recorded: Bool
+    let cleaning: Bool
+    let thinking: Bool
+    let onResize: (Origin) -> Void
+
+    struct Origin: Equatable {
+        var width: CGFloat = 48
+        var label = ""
+        var thinking = false
+    }
 
     private static let morph = Animation.snappy(duration: 0.22)
 
@@ -14,10 +23,11 @@ struct Pill: View {
     @State private var width: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var cleaning: Bool { state.kind == .recording && state.cleanup == true }
     private var progress: Color { Color(hex: state.palette.progress) }
 
     var body: some View {
+        let title = label
+        let working = state.kind == .working
         ZStack(alignment: .leading) {
             content
                 .fixedSize()
@@ -55,7 +65,10 @@ struct Pill: View {
         .overlay { Capsule().strokeBorder(Color.hairline) }
         .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        .accessibilityLabel(title)
+        .onGeometryChange(for: Origin.self) { geometry in
+            Origin(width: geometry.size.width, label: working ? title : "", thinking: thinking)
+        } action: { onResize($0) }
     }
 
     @ViewBuilder private var content: some View {
@@ -77,8 +90,8 @@ struct Pill: View {
             .transition(Self.cut)
         case .working:
             HStack(spacing: 4) {
-                Track(color: progress, estimate: estimate).padding(.trailing, 4)
-                if state.thinking { Glint() }
+                Track(color: progress, estimate: estimate, inserting: state.inserting).padding(.trailing, 4)
+                if thinking { Glint() }
                 Text(label).contentTransition(.opacity)
             }
             .font(.system(size: 12))
@@ -108,9 +121,12 @@ struct Pill: View {
         switch state.phase {
         case "preparing": Strings.l("overlay.preparing")
         case "recording": Strings.l("overlay.listening")
-        case "processing" where state.action == "ask": Strings.l("overlay.asking")
-        case "processing" where state.action == "translate": Strings.l("overlay.translating")
-        case "processing": Strings.l(state.detail == "ai" ? "overlay.processingAi" : "overlay.processing")
+        case "processing", "inserting":
+            switch state.action {
+            case "ask": Strings.l("overlay.asking")
+            case "translate": Strings.l("overlay.translating")
+            default: Strings.l(state.detail == "ai" ? "overlay.processingAi" : "overlay.processing")
+            }
         case "grace" where state.remaining > 0:
             Strings.l("overlay.awaitingLateResult") + " · "
                 + Strings.l("recording.remainingSeconds", ["seconds": String(state.remaining)])
@@ -186,6 +202,7 @@ private struct Track: View {
     static let width = 48.0
     let color: Color
     let estimate: Double
+    let inserting: Bool
 
     @State private var started = Date.now
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -195,7 +212,7 @@ private struct Track: View {
         startControlPoint: .init(x: 0.1, y: 0.6), endControlPoint: .init(x: 0.3, y: 1))
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { time in
+        TimelineView(.animation(paused: reduceMotion || inserting)) { time in
             let elapsed = time.date.timeIntervalSince(started)
             let late = max(0, elapsed - estimate)
             let fill = reduceMotion ? 0.86
@@ -204,8 +221,10 @@ private struct Track: View {
             let sheen = (late / 1.6).truncatingRemainder(dividingBy: 1)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.hairline)
-                Capsule().fill(color).frame(width: Self.width * fill)
-                if late > 0 {
+                Capsule().fill(color)
+                    .frame(width: Self.width * (inserting ? 1 : fill))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: inserting)
+                if late > 0 && !inserting {
                     LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: Self.width * 0.4)
                         .offset(x: Self.width * 0.4 * (UnitCurve.easeInOut.value(at: sheen) * 3.5 - 1))

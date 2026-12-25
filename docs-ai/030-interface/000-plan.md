@@ -97,3 +97,5 @@ All shortcuts are on one list, including the one that switches AI cleanup. A sho
 - Updated 2026-12-25: interface size as a setting, panels instead of pages and dialogs, the AI cleanup switch back in the title bar — see [002-panels.md](002-panels.md)
 - Updated 2026-12-25: Home as a dashboard, tabs in Settings, words on the page, a different calculation of time saved — see [003-dashboard.md](003-dashboard.md)
 - Updated 2026-12-25: no fade of the whole window while the sidebar moves, panels that stay — see [004-one-motion.md](004-one-motion.md)
+- Updated 2026-12-25: the Mac pill opens into a result card — see [005-result-card.md](005-result-card.md)
+- Updated 2026-12-25: keep the pill visible through paste and the card dark — see [006-paste-transition.md](006-paste-transition.md)

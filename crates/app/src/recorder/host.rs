@@ -178,6 +178,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_paste_keeps_the_turns_appearance_through_insertion() {
+        let folder = tempfile::tempdir().unwrap();
+        let (app, _) = crate::app::tests::copying(folder.path());
+        let mut host = Host::new(app);
+        let prefs = serde_json::from_value(serde_json::json!({
+            "accentColor": "#e0457b", "colorStyle": "soft"
+        }))
+        .unwrap();
+        host.present(Update::Turn {
+            id: 1,
+            action: "dictate",
+            prefs: &prefs,
+        });
+        host.present(Update::Processing);
+        host.present(Update::Inserting);
+        let inserting = serde_json::to_value(host.app.session()).unwrap();
+        assert_eq!(inserting["busy"], true);
+        #[cfg(target_os = "macos")]
+        assert_eq!(inserting["kind"], "working");
+        #[cfg(windows)]
+        assert_eq!(inserting["kind"], "hidden");
+        host.present(Update::Feedback(Feedback::Paste {
+            text: "words".into(),
+            detail: String::new(),
+        }));
+        let frame = serde_json::to_value(host.app.session()).unwrap();
+        assert_eq!(frame["appearance"]["accentColor"], "#e0457b");
+        assert_eq!(frame["appearance"]["colorStyle"], "soft");
+    }
+
+    #[test]
     fn captions_follow_meter_frames_until_the_microphone_closes() {
         let mut view = View::default();
         apply(&mut view, Update::Preparing);

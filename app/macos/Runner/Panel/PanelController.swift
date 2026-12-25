@@ -9,13 +9,17 @@ struct PanelState: Decodable, Equatable {
         var progress = "#ffffff"
     }
 
+    struct Appearance: Decodable, Equatable {
+        let accentColor: String
+        let colorStyle: String
+    }
+
     /// What to show. The core sorts every phase into one of these.
     enum Kind: String, Decodable {
         case hidden, preparing, recording, working, notice, warning, failure, result
     }
 
     var kind = Kind.hidden
-    /// Only for choosing the words.
     var phase = "idle"
     var turn: UInt64 = 0
     var action = ""
@@ -33,8 +37,10 @@ struct PanelState: Decodable, Equatable {
     var sources: [String] = []
     var showTime = true
     var palette = Palette()
+    var appearance: Appearance?
 
     var isCard: Bool { kind == .failure || kind == .result }
+    var inserting: Bool { phase == "inserting" }
 }
 
 @MainActor @Observable
@@ -43,12 +49,19 @@ final class PanelModel {
     /// The latest microphone peaks, oldest first. A silent microphone stays flat.
     private(set) var samples = [Double](repeating: 0, count: 24)
     private(set) var recorded = false
+    // The next result starts at the pill’s last measured size.
+    @ObservationIgnored var pill = Pill.Origin()
+    var closing = false
     /// Why the last button press did nothing.
     var issue = ""
     private var problem: String?
 
     func apply(_ next: PanelState) {
-        if next.turn != state.turn { recorded = false }
+        closing = false
+        if next.turn != state.turn || next.phase == "idle" {
+            recorded = false
+            pill = Pill.Origin()
+        }
         if next.turn != state.turn || next.phase != state.phase { issue = "" }
         if next.kind == .recording, next.elapsedMs != state.elapsedMs || !recorded {
             let peak = tanh(next.level * 1.7)
@@ -125,7 +138,6 @@ final class PanelController {
         window.hasShadow = false
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
-        window.appearance = NSAppearance(named: .darkAqua)
         let host = OverlayHost(rootView: OverlayView(model: model))
         host.sizingOptions = []
         window.contentView = host
@@ -134,11 +146,31 @@ final class PanelController {
     func present(_ state: PanelState) {
         let visible = window.isVisible, turn = model.state.turn, card = model.state.isCard
         guard state.turn >= turn else { return }
+        if state.phase == "idle", card || model.state.inserting, visible, state.turn == turn,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            guard !model.closing else { return }
+            let exit = card
+                ? Animation.timingCurve(0.19, 0.66, 0.35, 1, duration: 0.2)
+                : .easeOut(duration: 0.115)
+            withAnimation(exit, completionCriteria: .removed) {
+                model.closing = true
+            } completion: {
+                guard self.model.closing, self.model.state.turn == turn else { return }
+                self.window.orderOut(nil)
+                self.model.apply(state)
+            }
+            return
+        }
+        // Leave input with the editor through insertion and the success fade.
+        // A result or an interrupting turn must get its controls back immediately.
+        if window.ignoresMouseEvents != state.inserting {
+            window.ignoresMouseEvents = state.inserting
+        }
         model.apply(state)
         if state.kind == .hidden {
             window.orderOut(nil)
-        } else if !visible || state.turn != turn || state.isCard != card {
-            // On the display in use now, which may not be where the turn began.
+        } else if !visible || state.turn != turn {
+            // Keep the same bottom center throughout the turn, including the result.
             oh_place(UInt(bitPattern: Unmanaged.passUnretained(window).toOpaque()),
                      Self.size.width, Self.size.height)
             window.orderFrontRegardless()

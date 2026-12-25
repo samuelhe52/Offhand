@@ -50,21 +50,21 @@ struct OverlayView: View {
             if state.kind == .hidden {
                 EmptyView()
             } else if state.isCard {
-                Issue(text: model.issue)
-                ResultCard(model: model)
-                    .modifier(Appear())
+                ResultCard(model: model, state: state, origin: model.pill)
                     // Before the spacer, so a long answer gets all the height.
                     .layoutPriority(1)
                     .id("\(state.turn)-\(state.phase)")
             } else {
-                Indicator(model: model)
+                Indicator(model: model, state: state)
+                    .foregroundStyle(.white)
                     .modifier(Appear())
+                    .opacity(model.closing ? 0 : 1)
+                    .scaleEffect(model.closing ? 0.94 : 1, anchor: .bottom)
                     .id(state.turn)
             }
         }
         .padding([.horizontal, .bottom], 8)
         .frame(width: PanelController.size.width, height: PanelController.size.height)
-        .foregroundStyle(.white)
     }
 }
 
@@ -89,11 +89,13 @@ private struct Issue: View {
 
 private struct Indicator: View {
     let model: PanelModel
+    // A disappearing pill can still be measured as the next phase arrives.
+    let state: PanelState
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mode: String? {
-        switch model.state.action {
+        switch state.action {
         case "ask": Strings.l("overlay.modeAsk")
         case "translate": target
         default: nil
@@ -102,21 +104,25 @@ private struct Indicator: View {
 
     private var target: String {
         let locale = Locale(identifier: Strings.chinese ? "zh-Hans" : "en")
-        guard let language = locale.localizedString(forIdentifier: model.state.detail)
+        guard let language = locale.localizedString(forIdentifier: state.detail)
         else { return Strings.l("voiceActions.translate.title") }
         return Strings.l("overlay.modeTranslate", ["language": language])
     }
 
     var body: some View {
-        let state = model.state, recording = state.kind == .recording
+        let recording = state.kind == .recording
         let cleaning = recording && state.cleanup == true
         let notice = state.kind == .notice || state.kind == .warning
         HStack(spacing: 4) {
             RoundButton(symbol: "xmark", label: Strings.l(notice ? "window.close" : "common.cancel")) {
                 model.send(notice ? "dismiss" : "cancel")
             }
-            .opacity(hovering ? 1 : 0)
-            Pill(state: state, samples: model.samples, recorded: model.recorded)
+            .opacity(hovering && !state.inserting ? 1 : 0)
+            .disabled(state.inserting)
+            Pill(
+                state: state, samples: model.samples, recorded: model.recorded, cleaning: cleaning,
+                thinking: state.inserting ? model.pill.thinking : state.thinking
+            ) { model.pill = $0 }
             RoundButton(symbol: "stop.fill", label: Strings.l("overlay.stop")) { model.send("stop") }
                 .opacity(hovering && recording ? 1 : 0)
                 .disabled(!recording)

@@ -45,8 +45,8 @@ impl Phase {
     /// What an interface shows for it.
     fn kind(self) -> &'static str {
         match self {
-            // The panel leaves before the text is typed, so that it cannot
-            // cover the field or catch the paste.
+            // The Mac pill can stay visible without taking focus or clicks.
+            Phase::Inserting if cfg!(target_os = "macos") => "working",
             Phase::Idle | Phase::Inserting => "hidden",
             Phase::Preparing => "preparing",
             Phase::Recording => "recording",
