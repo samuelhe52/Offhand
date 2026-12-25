@@ -13,7 +13,7 @@ Stage 2 of the plan. The Flutter app dictates for real and has the Home, General
 | The first launch copies Offhand's profile and turns off scheduled backups in the copy. | The pages for speech and AI services come in stage 3, so without the copy nobody could dictate yet. Two apps backing up to one folder would each delete the other's backups. |
 | Home warns when Offhand is also open. | Both answer the same shortcuts, so the text would be typed twice. |
 | Both halves read `ui/strings/*.json`, built into the bridge. | One place for every translation until the switch. |
-| The panel keeps one window size and draws nothing outside its content. | Resizing the window for each state made the old panel flicker. macOS passes clicks through the empty part. |
+| The panel keeps one window size and draws nothing outside its content. | Resizing the window for each state made the old panel flicker. Relying on transparency to pass clicks through is [superseded for the pill](../030-interface/008-pill-input.md). |
 | The panel hides before the text is typed. Superseded by [030.006](../030-interface/006-paste-transition.md). | It could otherwise cover the field or catch the paste. |
 | The Fn key and double clicks on the title bar are handled in the native window. | Flutter reports neither reliably. |
 | The core itself keeps trying to start the shortcuts until macOS allows them. | An app that starts at login has no page running, so nothing else would notice the permission. |

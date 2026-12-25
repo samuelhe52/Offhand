@@ -51,6 +51,7 @@ final class PanelModel {
     private(set) var recorded = false
     // The next result starts at the pill’s last measured size.
     @ObservationIgnored var pill = Pill.Origin()
+    var overIndicator = false
     var closing = false
     /// Why the last button press did nothing.
     var issue = ""
@@ -122,12 +123,15 @@ private final class OverlayHost<Content: View>: NSHostingView<Content> {
 final class PanelController {
     static let shared = PanelController()
 
-    /// One size for every state. The window never resizes, so nothing can
-    /// flicker; clicks on its transparent parts reach the app behind it.
+    /// One size for every state to avoid flicker when the content changes.
     static let size = CGSize(width: 470, height: 360)
+    static let buttonSize: CGFloat = 26
 
     let model = PanelModel()
     private let window: NSPanel
+    private var indicator = CGRect.zero
+    private var localMovement: Any?
+    private var globalMovement: Any?
 
     private init() {
         window = OverlayPanel(
@@ -141,6 +145,54 @@ final class PanelController {
         let host = OverlayHost(rootView: OverlayView(model: model))
         host.sizingOptions = []
         window.contentView = host
+    }
+
+    func positionIndicator(_ frame: CGRect) {
+        indicator = frame
+        updatePointer()
+    }
+
+    // A click-through window doesn't get SwiftUI hover events. Watch motion
+    // in both Offhand and other apps, only while the pill has controls.
+    private func trackPointer() {
+        let state = model.state
+        if state.isCard || state.inserting || state.kind == .hidden {
+            if let localMovement { NSEvent.removeMonitor(localMovement) }
+            if let globalMovement { NSEvent.removeMonitor(globalMovement) }
+            localMovement = nil
+            globalMovement = nil
+            model.overIndicator = false
+            window.ignoresMouseEvents = !state.isCard
+            return
+        }
+        if localMovement == nil {
+            let motion: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseUp]
+            localMovement = NSEvent.addLocalMonitorForEvents(matching: motion) { [weak self] event in
+                self?.updatePointer()
+                return event
+            }
+            globalMovement = NSEvent.addGlobalMonitorForEvents(matching: motion) { [weak self] _ in
+                self?.updatePointer()
+            }
+        }
+        updatePointer()
+    }
+
+    private func updatePointer() {
+        guard localMovement != nil, let host = window.contentView else { return }
+        let point = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let over = indicator.contains(point)
+        if model.overIndicator != over { model.overIndicator = over }
+        // Only the two circles accept a mouse-down, not the gaps or corners.
+        let radius = Self.buttonSize / 2
+        func onButton(at x: CGFloat) -> Bool {
+            let dx = point.x - x, dy = point.y - indicator.midY
+            return dx * dx + dy * dy <= radius * radius
+        }
+        let interactive = over && (onButton(at: indicator.minX + radius)
+            || (model.state.kind == .recording && onButton(at: indicator.maxX - radius)))
+        let ignore = !interactive
+        if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
     }
 
     func present(_ state: PanelState) {
@@ -161,18 +213,18 @@ final class PanelController {
             }
             return
         }
-        // Leave input with the editor through insertion and the success fade.
-        // A result or an interrupting turn must get its controls back immediately.
-        if window.ignoresMouseEvents != state.inserting {
-            window.ignoresMouseEvents = state.inserting
-        }
+        let place = state.kind != .hidden && (!visible || state.turn != turn)
+        let changed = state.kind != model.state.kind || state.inserting != model.state.inserting
         model.apply(state)
-        if state.kind == .hidden {
-            window.orderOut(nil)
-        } else if !visible || state.turn != turn {
+        if place {
             // Keep the same bottom center throughout the turn, including the result.
             oh_place(UInt(bitPattern: Unmanaged.passUnretained(window).toOpaque()),
                      Self.size.width, Self.size.height)
+        }
+        if place || changed { trackPointer() }
+        if state.kind == .hidden {
+            window.orderOut(nil)
+        } else if place {
             window.orderFrontRegardless()
         }
     }
