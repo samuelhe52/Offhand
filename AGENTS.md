@@ -34,6 +34,7 @@
 
 ## Working here
 
+- Work directly on main unless 1) user explicitly asks for a branch, 2) the change is large or experimental, or 3) you are working on a PR that is not yet ready to merge.
 - Prefer a few large, coherent pull requests, because each review is costly.
 - When Mac quality and Windows support conflict, favour the Mac.
 - `docs-ai` records why things work as they do. Read the relevant entry before changing a design. For substantial changes, write the plan first and the action log after.
