@@ -310,22 +310,6 @@ pub extern "C" fn oh_panel(
     });
 }
 
-/// Main thread only. Windows has no panel to place.
-#[cfg(target_os = "macos")]
-#[no_mangle]
-pub extern "C" fn oh_place(window: usize, width: f64, height: f64) {
-    if let Some(area) = offhand_platform::area() {
-        let height = height.min((area.height - 18.).max(1.));
-        offhand_platform::set_frame(
-            window,
-            area.x + (area.width - width) * 0.5,
-            area.y + area.height - height - 18.,
-            width,
-            height,
-        );
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn oh_command(action: *const c_char) {
     if let Some(app) = APP.get() {

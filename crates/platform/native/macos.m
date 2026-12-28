@@ -392,60 +392,7 @@ void si_ready_sound(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ [[NSSound soundNamed:@"Pop"] play]; });
 }
 
-// MARK: Display geometry
-
-bool si_area(SIArea *area) {
-    @autoreleasepool {
-        CGPoint origin;
-        CGSize size;
-        CGRect target = CGRectNull;
-        NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
-        if (app && AXIsProcessTrusted()) {
-            id window = attribute(application(app.processIdentifier), kAXFocusedWindowAttribute);
-            if (extract(attribute(window, kAXPositionAttribute), kAXValueTypeCGPoint, &origin) &&
-                extract(attribute(window, kAXSizeAttribute), kAXValueTypeCGSize, &size)) {
-                target = (CGRect){origin, size};
-            }
-        }
-        onMain(^{
-            NSArray<NSScreen *> *screens = NSScreen.screens;
-            CGFloat top = NSMaxY(screens.firstObject.frame);
-            NSScreen *best = nil;
-            CGFloat largest = 0;
-            for (NSScreen *screen in screens) {
-                NSRect frame = screen.frame;
-                frame.origin.y = top - NSMaxY(frame);
-                CGRect overlap = CGRectIntersection(frame, target);
-                CGFloat covered = overlap.size.width * overlap.size.height;
-                if (covered > largest) { best = screen; largest = covered; }
-                if (!largest && NSPointInRect(NSEvent.mouseLocation, screen.frame)) best = screen;
-            }
-            NSRect work = (best ?: screens.firstObject).visibleFrame;
-            *area = (SIArea){NSMinX(work), top - NSMaxY(work), NSWidth(work), NSHeight(work)};
-        });
-        return area->width > 0 && area->height > 0;
-    }
-}
-
 void si_will_terminate(void (*stop)(void)) {
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillTerminateNotification
         object:NSApp queue:nil usingBlock:^(__unused NSNotification *event) { stop(); }];
-}
-
-void si_set_frame(uintptr_t native_window, SIArea frame) {
-    @autoreleasepool {
-        if (!NSThread.isMainThread) return;
-        for (NSWindow *window in NSApp.windows) {
-            if ((uintptr_t)(__bridge void *)window != native_window) continue;
-            window.level = NSStatusWindowLevel;
-            window.hidesOnDeactivate = NO;
-            window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary |
-                NSWindowCollectionBehaviorIgnoresCycle;
-            CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
-            [window setFrame:NSMakeRect(frame.x, top - frame.y - frame.height, frame.width, frame.height)
-                     display:YES animate:NO];
-            return;
-        }
-    }
 }

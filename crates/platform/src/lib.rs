@@ -32,16 +32,6 @@ pub struct Target {
     read: TextRead,
 }
 
-#[cfg(target_os = "macos")]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Area {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
 // Shared layout and flags: native/platform.h. Offsets are native text units,
 // not Rust byte indices. Negative offsets never index into text.
 #[repr(C)]
@@ -106,10 +96,6 @@ extern "C" {
     fn si_input_muted(uid: *const u8, size: usize) -> bool;
     fn si_mute(changed: *mut *mut c_void) -> bool;
     fn si_unmute(changed: *mut c_void);
-    #[cfg(target_os = "macos")]
-    fn si_area(area: *mut Area) -> bool;
-    #[cfg(target_os = "macos")]
-    fn si_set_frame(window: usize, frame: Area);
     #[cfg(target_os = "macos")]
     fn si_will_terminate(callback: extern "C" fn());
 }
@@ -408,33 +394,6 @@ impl Drop for OutputMute {
     fn drop(&mut self) {
         if let Some(token) = self.0 {
             unsafe { si_unmute(token.as_ptr()) }
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub fn area() -> Option<Area> {
-    let mut area = Area::default();
-    unsafe { si_area(&mut area) }.then_some(area)
-}
-
-#[cfg(target_os = "macos")]
-pub fn set_frame(native_window: usize, x: f64, y: f64, width: f64, height: f64) {
-    if native_window != 0
-        && width > 0.0
-        && height > 0.0
-        && [x, y, width, height].iter().all(|n| n.is_finite())
-    {
-        unsafe {
-            si_set_frame(
-                native_window,
-                Area {
-                    x,
-                    y,
-                    width,
-                    height,
-                },
-            )
         }
     }
 }

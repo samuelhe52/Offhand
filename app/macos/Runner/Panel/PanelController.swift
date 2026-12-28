@@ -112,6 +112,75 @@ final class PanelModel {
 private final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    init(frame: NSRect, model: PanelModel) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary,
+                              .stationary, .ignoresCycle]
+        canHide = false
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        let host = OverlayHost(rootView: OverlayView(model: model))
+        host.sizingOptions = []
+        contentView = host
+    }
+}
+
+private extension NSScreen {
+    var panelDisplayID: NSNumber? {
+        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    }
+
+    /// Prefer the screen containing most of the focused window, then the pointer.
+    static func panelScreen(retaining display: NSNumber?) -> NSScreen? {
+        let screens = NSScreen.screens
+        guard let first = screens.first, screens.count > 1 else { return screens.first }
+        if let display, let retained = screens.first(where: { $0.panelDisplayID == display }) {
+            return retained
+        }
+        if var target = focusedWindowFrame() {
+            // Accessibility measures down from the top of the primary screen.
+            target.origin.y = first.frame.maxY - target.maxY
+            var largest: CGFloat = 0
+            var best: NSScreen?
+            for screen in screens {
+                let overlap = screen.frame.intersection(target)
+                let area = overlap.width * overlap.height
+                if area > largest { largest = area; best = screen }
+            }
+            if let best { return best }
+        }
+        let pointer = NSEvent.mouseLocation
+        return screens.first { $0.frame.contains(pointer) } ?? first
+    }
+
+    private static func focusedWindowFrame() -> CGRect? {
+        guard let app = NSWorkspace.shared.frontmostApplication, AXIsProcessTrusted() else { return nil }
+        let owner = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(owner, 0.18)
+        func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+            return value
+        }
+        guard let focused = attribute(owner, kAXFocusedWindowAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let window = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, 0.18)
+        var frame = CGRect.zero
+        guard let position = attribute(window, kAXPositionAttribute),
+              let size = attribute(window, kAXSizeAttribute),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &frame.size) else { return nil }
+        return frame
+    }
 }
 
 private final class OverlayHost<Content: View>: NSHostingView<Content> {
@@ -120,7 +189,7 @@ private final class OverlayHost<Content: View>: NSHostingView<Content> {
 }
 
 @MainActor
-final class PanelController {
+final class PanelController: NSObject {
     static let shared = PanelController()
 
     /// One size for every state to avoid flicker when the content changes.
@@ -128,23 +197,84 @@ final class PanelController {
     static let buttonSize: CGFloat = 26
 
     let model = PanelModel()
-    private let window: NSPanel
+    private var window: OverlayPanel?
+    private var display: NSNumber?
+    private var refresh: Task<Void, Never>?
     private var indicator = CGRect.zero
     private var localMovement: Any?
     private var globalMovement: Any?
 
-    private init() {
-        window = OverlayPanel(
-            contentRect: NSRect(origin: .zero, size: Self.size),
-            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        let host = OverlayHost(rootView: OverlayView(model: model))
-        host.sizingOptions = []
-        window.contentView = host
+    private override init() {
+        super.init()
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            workspace.addObserver(self, selector: #selector(displayChanged), name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(displayChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    @objc private func spaceChanged(_ note: Notification) {
+        guard let window, !model.closing else { return }
+        // An ordered-in window can still be stranded on the previous desktop.
+        if window.isOnActiveSpace {
+            window.orderFrontRegardless()
+        } else {
+            closePanel()
+            show()
+        }
+    }
+
+    @objc private func displayChanged(_ note: Notification) {
+        guard model.state.kind != .hidden, !model.closing else { return }
+        // Display geometry settles over several notifications after wake.
+        refresh?.cancel()
+        refresh = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, !model.closing else { return }
+            show()
+        }
+    }
+
+    private func show() {
+        guard let screen = NSScreen.panelScreen(retaining: display) else {
+            closePanel()
+            return
+        }
+        display = screen.panelDisplayID
+        let work = screen.visibleFrame
+        let frame = NSRect(x: work.midX - Self.size.width / 2, y: work.minY + 18,
+                           width: Self.size.width, height: min(Self.size.height, max(1, work.height - 18)))
+        if let window {
+            window.setFrame(frame, display: true, animate: false)
+        } else {
+            window = OverlayPanel(frame: frame, model: model)
+        }
+        trackPointer()
+        window?.orderFrontRegardless()
+    }
+
+    private func closePanel() {
+        stopTracking()
+        indicator = .zero
+        window?.close()
+        window = nil
+    }
+
+    private func endTurn() {
+        refresh?.cancel()
+        refresh = nil
+        closePanel()
+        display = nil
+    }
+
+    private func stopTracking() {
+        if let localMovement { NSEvent.removeMonitor(localMovement) }
+        if let globalMovement { NSEvent.removeMonitor(globalMovement) }
+        localMovement = nil
+        globalMovement = nil
+        model.overIndicator = false
     }
 
     func positionIndicator(_ frame: CGRect) {
@@ -155,13 +285,10 @@ final class PanelController {
     // A click-through window doesn't get SwiftUI hover events. Watch motion
     // in both Offhand and other apps, only while the pill has controls.
     private func trackPointer() {
+        guard let window else { return }
         let state = model.state
-        if state.isCard || state.inserting || state.kind == .hidden {
-            if let localMovement { NSEvent.removeMonitor(localMovement) }
-            if let globalMovement { NSEvent.removeMonitor(globalMovement) }
-            localMovement = nil
-            globalMovement = nil
-            model.overIndicator = false
+        if state.isCard || state.inserting {
+            stopTracking()
             window.ignoresMouseEvents = !state.isCard
             return
         }
@@ -179,7 +306,7 @@ final class PanelController {
     }
 
     private func updatePointer() {
-        guard localMovement != nil, let host = window.contentView else { return }
+        guard localMovement != nil, let window, let host = window.contentView else { return }
         let point = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
         let over = indicator.contains(point)
         if model.overIndicator != over { model.overIndicator = over }
@@ -196,9 +323,9 @@ final class PanelController {
     }
 
     func present(_ state: PanelState) {
-        let visible = window.isVisible, turn = model.state.turn, card = model.state.isCard
+        let turn = model.state.turn, card = model.state.isCard
         guard state.turn >= turn else { return }
-        if state.phase == "idle", card || model.state.inserting, visible, state.turn == turn,
+        if state.phase == "idle", card || model.state.inserting, window != nil, state.turn == turn,
            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             guard !model.closing else { return }
             let exit = card
@@ -208,24 +335,20 @@ final class PanelController {
                 model.closing = true
             } completion: {
                 guard self.model.closing, self.model.state.turn == turn else { return }
-                self.window.orderOut(nil)
+                self.endTurn()
                 self.model.apply(state)
             }
             return
         }
-        let place = state.kind != .hidden && (!visible || state.turn != turn)
+        let start = state.turn != turn || model.state.kind == .hidden
         let changed = state.kind != model.state.kind || state.inserting != model.state.inserting
+        if state.turn != turn || state.kind == .hidden { endTurn() }
         model.apply(state)
-        if place {
-            // Keep the same bottom center throughout the turn, including the result.
-            oh_place(UInt(bitPattern: Unmanaged.passUnretained(window).toOpaque()),
-                     Self.size.width, Self.size.height)
-        }
-        if place || changed { trackPointer() }
-        if state.kind == .hidden {
-            window.orderOut(nil)
-        } else if place {
-            window.orderFrontRegardless()
+        guard state.kind != .hidden else { return }
+        if start {
+            show()
+        } else if changed {
+            trackPointer()
         }
     }
 }

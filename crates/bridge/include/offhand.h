@@ -42,7 +42,6 @@ char *oh_palette(const char *settings);
 
 // The recording panel. It can only control the turn on screen.
 void oh_panel(const char *name, const char *args, void (*failed)(char *error));
-void oh_place(uintptr_t window, double width, double height);
 
 // Menus: toggle, ask, translate or toggle-default-ai.
 void oh_command(const char *action);

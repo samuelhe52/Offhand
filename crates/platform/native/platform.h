@@ -57,9 +57,6 @@ bool si_input_muted(const char *uid, size_t size);
 bool si_mute(void **changed);
 void si_unmute(void *changed);
 #ifdef __APPLE__
-typedef struct { double x, y, width, height; } SIArea;
-bool si_area(SIArea *area);
-void si_set_frame(uintptr_t native_window, SIArea frame);
 bool si_running(const char *bundle);
 void si_will_terminate(void (*stop)(void));
 #endif

@@ -1391,7 +1391,6 @@ name = "offhand-bridge"
 version = "0.5.0"
 dependencies = [
  "offhand-app",
- "offhand-platform",
  "offhand-speech",
  "serde",
  "serde_json",
