@@ -124,7 +124,10 @@ std::wstring PillState::Label() const {
     return label;
   }
   if (phase == L"muted") return Text(L"overlay.warnMicMuted");
-  if (phase == L"empty") return Text(L"overlay.toastNoText");
+  if (phase == L"empty") {
+    return Text(detail == L"formatted" ? L"overlay.toastNoOutput"
+                                       : L"overlay.toastNoText");
+  }
   if (phase == L"interrupted") return Text(L"overlay.interrupted");
   if (phase == L"timeout") return Text(L"recorder.processingTimeoutTitle");
   if (phase == L"error") {

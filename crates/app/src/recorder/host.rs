@@ -150,6 +150,7 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
                 Feedback::Muted => (Phase::Muted, String::new(), String::new()),
                 Feedback::Timeout => (Phase::Timeout, String::new(), String::new()),
                 Feedback::Empty => (Phase::Empty, String::new(), String::new()),
+                Feedback::FormattedEmpty => (Phase::Empty, String::new(), "formatted".into()),
                 Feedback::Error(detail) => (Phase::Error, String::new(), detail),
                 Feedback::Paste { text, detail } => (Phase::Paste, text, detail),
                 Feedback::TranslationError { text, detail } => {

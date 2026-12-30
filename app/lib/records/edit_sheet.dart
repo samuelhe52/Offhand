@@ -20,8 +20,8 @@ class _EditCard extends StatefulWidget {
 }
 
 class _EditCardState extends State<_EditCard> {
-  late final _before = widget.dictation.entry.words;
-  late final _text = TextEditingController(text: _before);
+  late final _before = widget.dictation.entry;
+  late final _text = TextEditingController(text: _before.editText);
   bool _saving = false;
   String _problem = '';
 
@@ -33,8 +33,10 @@ class _EditCardState extends State<_EditCard> {
 
   Future<void> _save(Desktop desktop) async {
     if (_saving) return;
-    if (_text.text == _before) return Navigator.of(context).pop();
-    if (widget.dictation.entry.words != _before) {
+    if (_text.text == _before.words) return Navigator.of(context).pop();
+    final current = widget.dictation.entry;
+    if (current.words != _before.words ||
+        current.editText != _before.editText) {
       setState(
         () => _problem = desktop.t(
           'This dictation has changed in the meantime. Copy your text before '
@@ -70,7 +72,7 @@ class _EditCardState extends State<_EditCard> {
       final desktop = Desktop.of(context);
       return EditorPanel(
         title: desktop.l('record.editText'),
-        dirty: _text.text != _before,
+        dirty: _text.text != _before.editText,
         busy: _saving,
         status: _problem,
         failed: true,

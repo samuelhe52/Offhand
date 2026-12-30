@@ -362,7 +362,7 @@ class _NoWords extends StatelessWidget {
                 : entry.canceled
                 ? entry.details(desktop)
                 : !failed && entry.heard.isNotEmpty
-                ? desktop.t('No text to insert', '没有可插入的文字')
+                ? l('overlay.toastNoOutput')
                 : !failed
                 ? l('record.noSpeech')
                 : entry.timedOut
@@ -476,7 +476,7 @@ class _Details extends StatelessWidget {
                           working: mine && player.loading,
                           onPressed: () => player.toggle(entry.id, desktop),
                         ),
-                      if (entry.words.isNotEmpty)
+                      if (entry.editText.isNotEmpty)
                         _Action(
                           glyph: AppGlyphs.edit,
                           label: l('record.editText'),

@@ -112,6 +112,13 @@ extension type const Entry(Json json) {
       number(key)?.toDouble() ?? 0,
   ].firstWhere((seconds) => seconds > 0, orElse: () => 0);
 
+  /// Formatting may have left nothing to insert. Keep the source editable
+  /// without bringing back text that someone deliberately erased.
+  String get editText {
+    final output = words;
+    return output.isEmpty && _code == 'done' && !edited ? heard : output;
+  }
+
   String get _code {
     final code = text('failReasonCode');
     return code.isNotEmpty ? code : text('status');

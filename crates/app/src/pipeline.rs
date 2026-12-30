@@ -27,6 +27,12 @@ pub struct ResultText {
     pub sources: Vec<String>,
 }
 
+impl ResultText {
+    pub fn formatted_empty(&self) -> bool {
+        self.text.is_empty() && !self.record.asr_text.is_empty()
+    }
+}
+
 fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
     if p.flag("lowercaseAllCaps")
         && !raw.chars().any(char::is_lowercase)
@@ -263,6 +269,9 @@ pub fn retry(
         lease,
     }
     .run_until(core, None)?;
+    if result.formatted_empty() {
+        return Err("formatted_empty".into());
+    }
     if result.text.is_empty() {
         return Err("nothing_heard_again".into());
     }

@@ -271,11 +271,20 @@ void main() {
         'aiReason': 'punctuation_only',
       });
     }
-    core.entries.last['isEmpty'] = true;
+    core.entries.last.addAll({'isEmpty': true, 'hasAudio': false});
     final desktop = await openApp(tester, core, page: AppPage.history);
     expect(find.text('……', findRichText: true), findsOneWidget);
     await _open(tester, 'No text to insert', desktop);
     expect(find.textContaining('only punctuation, no cleanup'), findsOneWidget);
+    await tap(tester, find.text('Edit'));
+    final field = find.byType(TextField).last;
+    expect(tester.widget<TextField>(field).controller!.text, '……');
+    await tester.enterText(field, 'Recovered words');
+    await tap(tester, find.text('Save'));
+    expect(core.argsOf('edit_record').single, {
+      'id': 'r1',
+      'patch': {'llmText': 'Recovered words'},
+    });
   });
 
   testApp('recognizing again asks when it matters', (tester) async {
