@@ -172,7 +172,8 @@ pub async fn test_service(
             let text = spawn_blocking(move || {
                 let config = core.models.config(&p)?;
                 let analysis = offhand_speech::analyze(&pcm).ok();
-                lease.decode(&config, &pcm, analysis.as_ref(), || false)
+                let hints = policy::local_hints(&p).map(|h| h.words).unwrap_or_default();
+                lease.decode(&config, &pcm, analysis.as_ref(), hints, || false)
             })
             .await
             .map_err(message)??;

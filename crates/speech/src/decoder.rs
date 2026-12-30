@@ -106,7 +106,7 @@ fn volume(path: &Path) -> Option<u8> {
 
 pub(crate) enum Request<'a> {
     Preload,
-    Decode(Clip<'a>),
+    Decode(Clip<'a>, Vec<String>),
 }
 
 pub(crate) struct Decoder {
@@ -158,7 +158,7 @@ impl Decoder {
     pub fn process(
         slot: &mut Option<Self>,
         config: &Config,
-        request: Request<'_>,
+        mut request: Request<'_>,
         mut mark_loaded: impl FnMut(bool),
     ) -> Result<String, String> {
         BACKENDS.as_ref().map_err(Clone::clone)?;
@@ -182,10 +182,24 @@ impl Decoder {
                 }
                 let decoder = slot.as_mut().unwrap();
                 gpu = decoder.gpu;
-                match &request {
-                    Request::Decode(clip) => {
+                match &mut request {
+                    Request::Decode(clip, vocabulary) => {
                         decoder.options.language = language(&config.language, &decoder.languages);
-                        decoder.decode(clip)
+                        // Return hints to the request even on failure: a CPU replay
+                        // needs them, but a warm decoder must not keep them (docs-ai 037).
+                        std::mem::swap(&mut decoder.options.vocabulary, vocabulary);
+                        let result = decoder.decode(clip);
+                        std::mem::swap(&mut decoder.options.vocabulary, vocabulary);
+                        // Native tokenizers can reject model-specific control literals
+                        // before decoding. Don't lose the recording over an optional hint.
+                        if !vocabulary.is_empty()
+                            && matches!(result, Err(Error::InvalidArgument(_) | Error::Nul(_)))
+                        {
+                            vocabulary.clear();
+                            decoder.decode(clip)
+                        } else {
+                            result
+                        }
                     }
                     Request::Preload => {
                         if cold && gpu {

@@ -16,6 +16,12 @@ use std::{
 
 use crate::{preferences::Preferences, store::message};
 
+#[derive(Clone, Copy)]
+pub(crate) enum Vocabulary {
+    Multilingual,
+    Ascii,
+}
+
 #[derive(Serialize, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
 pub struct Weight {
@@ -31,6 +37,8 @@ pub struct Weight {
     earlier: Option<(u64, &'static str)>,
     memory_mb: u16,
     languages: &'static [&'static str],
+    #[serde(skip)]
+    pub(crate) vocabulary: Option<Vocabulary>,
 }
 
 const MULTI: &[&str] = &["zh", "en", "ja", "ko", "yue"];
@@ -39,6 +47,7 @@ const MULTI: &[&str] = &["zh", "en", "ja", "ko", "yue"];
 const WEIGHTS: &[Weight] = &[
     Weight {
         id: "parakeet-unified-en-0.6b-gguf",
+        vocabulary: Some(Vocabulary::Ascii),
         name: "Parakeet Unified EN",
         repo: "handy-computer/parakeet-unified-en-0.6b-gguf",
         revision: "843b1b175ace04f5a89d379c79e2518c0d065b25",
@@ -51,6 +60,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "sensevoice-small-gguf",
+        vocabulary: None,
         name: "SenseVoice Small",
         repo: "handy-computer/SenseVoiceSmall-gguf",
         revision: "ff8f085a8fa2e5ccae0e849ef19ebc6dc18e608b",
@@ -63,6 +73,8 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "nemotron-asr-streaming-0.6b-gguf",
+        // Avoid the risk of displacing Chinese words with hints (docs-ai 037).
+        vocabulary: None,
         name: "Nemotron 3.5 ASR",
         repo: "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
         revision: "53ce288f69326b415aeef030cfcb02a08a8096dd",
@@ -75,6 +87,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "funasr-nano-2512-gguf",
+        vocabulary: Some(Vocabulary::Multilingual),
         name: "Fun-ASR Nano",
         repo: "handy-computer/Fun-ASR-Nano-2512-gguf",
         revision: "3f66330195d91d51e9a70703bd21e570bdb19d75",
@@ -90,6 +103,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "qwen3-asr-0.6b-gguf",
+        vocabulary: Some(Vocabulary::Multilingual),
         name: "Qwen3-ASR 0.6B",
         repo: "handy-computer/Qwen3-ASR-0.6B-gguf",
         revision: "7e7c69a577fa2725dfedbe34b5e999336e30a19b",
@@ -102,6 +116,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "qwen3-asr-1.7b-q4-gguf",
+        vocabulary: Some(Vocabulary::Multilingual),
         name: "Qwen3-ASR 1.7B · Q4",
         repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
         revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",
@@ -114,6 +129,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "qwen3-asr-1.7b-gguf",
+        vocabulary: Some(Vocabulary::Multilingual),
         name: "Qwen3-ASR 1.7B · Q5",
         repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
         revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",
