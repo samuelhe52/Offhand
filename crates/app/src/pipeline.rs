@@ -59,7 +59,6 @@ impl Job {
         let analysis = offhand_speech::analyze(&self.samples).ok();
         let voiced = analysis.as_ref().map(|a| a.voiced_samples);
         let p = &self.prefs;
-        let skip = self.session.plan.skip(p, voiced, self.session.integrated());
         let record = &mut self.record;
         let meta = &mut record.meta;
         meta.insert("speechMs".into(), json!(voiced.map(|n| n as f64 / 16.)));
@@ -121,7 +120,7 @@ impl Job {
         if text.is_empty() {
             record.status = "no_text".into();
             meta.insert("aiReason".into(), "empty".into());
-        } else if let Some(reason) = skip {
+        } else if let Some(reason) = plan.skip(p, voiced, self.session.integrated(), &text) {
             meta.insert("aiReason".into(), reason.into());
         } else if let Some(profile) = &plan.profile {
             if let ("ask", Some(clock)) = (plan.action, clock) {

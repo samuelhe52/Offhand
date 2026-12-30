@@ -259,6 +259,21 @@ void main() {
     expect(find.text('Dictation 1.'), findsOneWidget);
   });
 
+  testApp('punctuation stays in History with a reason for skipping cleanup', (
+    tester,
+  ) async {
+    final core = _History();
+    core.entries.first.addAll({
+      'asrText': '……',
+      'llmText': '',
+      'aiStatus': 'skipped',
+      'aiReason': 'punctuation_only',
+    });
+    final desktop = await openApp(tester, core, page: AppPage.history);
+    await _open(tester, '……', desktop);
+    expect(find.textContaining('only punctuation, no cleanup'), findsOneWidget);
+  });
+
   testApp('recognizing again asks when it matters', (tester) async {
     final (core, desktop) = await history(tester);
     final again = find.text('Transcribe again');
