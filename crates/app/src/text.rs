@@ -36,8 +36,112 @@ fn spans(text: &str, mut visit: impl FnMut(&str, bool)) {
     }
 }
 
-fn word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+fn word_char(ch: char) -> bool {
+    if ch.is_ascii() {
+        return ch.is_ascii_alphanumeric() || ch == '_';
+    }
+    // Latin words can touch prose in another script. Keep decomposed accents
+    // with their base letter rather than treating them as word boundaries.
+    static WORD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[\p{Latin}\p{M}\p{Nd}\p{Pc}]").expect("Latin word character")
+    });
+    WORD.is_match(ch.encode_utf8(&mut [0; 4]))
+}
+
+fn is_han(ch: char) -> bool {
+    matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+}
+
+fn horizontal(ch: char) -> bool {
+    ch.is_whitespace()
+        && !matches!(
+            ch,
+            '\n' | '\r' | '\x0b' | '\x0c' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+}
+
+fn continues_word(mut chars: impl Iterator<Item = char>) -> bool {
+    match chars.next() {
+        // Contractions are not isolated initials. A possessive can follow an acronym.
+        Some('\'' | '’') => chars
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() && !ch.eq_ignore_ascii_case(&'s')),
+        Some(ch) => word_char(ch),
+        None => false,
+    }
+}
+
+fn initial(mut chars: impl Iterator<Item = char>) -> bool {
+    chars.next().is_some_and(|ch| ch.is_ascii_uppercase()) && !continues_word(chars)
+}
+
+fn list_neighbor(mut chars: impl Iterator<Item = char>) -> bool {
+    matches!(
+        chars.next(),
+        Some('、' | '，' | ',' | '；' | ';' | '.' | '·' | '-')
+    ) && initial(chars.skip_while(|&ch| horizontal(ch)))
+}
+
+// Take the whole run, even when only a prefix (or suffix) is a known term.
+// Otherwise an ambiguous "A P I X" can turn into "API X". (docs-ai 038)
+fn capitals(s: &str) -> &str {
+    let mut rest = s;
+    let mut end = 0;
+    while initial(rest.chars()) {
+        let tail = &rest[1..];
+        end = s.len() - tail.len();
+        rest = tail.trim_start_matches(horizontal);
+        if rest.len() == tail.len() {
+            break;
+        }
+    }
+    &s[..end]
+}
+
+fn previous_word(before: &str) -> &str {
+    before.split_whitespace().next_back().unwrap_or_default()
+}
+
+fn enumeration(before: &str, run: &str, after: &str) -> bool {
+    // A label followed by the subject of the next clause: “option A I will …”.
+    (run[1..].trim_start_matches(horizontal) == "I"
+        && ["option", "plan"]
+            .iter()
+            .any(|cue| previous_word(before).eq_ignore_ascii_case(cue)))
+        || ["分为", "分成", "分别是", "选项"]
+            .iter()
+            .any(|cue| before.ends_with(cue))
+        || (after.starts_with(['中', '里'])
+            && (before.ends_with(['选', '从']) || before.ends_with("选择")))
+        || (before.ends_with('在') && after.starts_with("之间"))
+        || after
+            .strip_prefix(['两', '二', '三', '四', '五', '六', '2', '3', '4', '5', '6'])
+            .is_some_and(|tail| {
+                tail.trim_start_matches(horizontal)
+                    .starts_with(['组', '类', '项', '种', '个', '档', '级'])
+            })
+}
+
+const TECHNICAL: &[&str] = &[
+    "AI", "API", "ASR", "CLI", "CPU", "CSS", "DNS", "GPU", "GPT", "GUI", "HTML", "HTTP", "HTTPS",
+    "IDE", "IP", "JSON", "LLM", "MCP", "ML", "NLP", "OCR", "OS", "PDF", "RAM", "RPC", "SDK", "SQL",
+    "SSH", "SSL", "TCP", "TLS", "TTS", "UI", "URI", "URL", "USB", "UX", "VPN", "XML",
+];
+
+fn article_context(before: &str) -> bool {
+    let word = previous_word(before);
+    ["need", "want", "use", "have", "get", "buy", "with", "for"]
+        .iter()
+        .any(|cue| word.eq_ignore_ascii_case(cue))
+}
+
+fn technical(run: &str) -> Option<(usize, &'static str)> {
+    let letters = run.bytes().filter(u8::is_ascii_uppercase);
+    TECHNICAL
+        .iter()
+        .copied()
+        .find(|word| letters.clone().eq(word.bytes()))
+        .map(|word| (run.len(), word))
 }
 
 #[derive(Default)]
@@ -47,12 +151,23 @@ struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    fn longest(&self, text: &str) -> Option<(usize, &'a str)> {
+    fn longest(&self, text: &str, run: usize, lower: bool) -> Option<(usize, &'a str)> {
+        let first = text.as_bytes()[0];
+        let first = if lower {
+            first.to_ascii_lowercase()
+        } else {
+            first
+        };
         let mut node = 0;
         let mut found = None;
         let mut split = false;
         for (offset, ch) in text.char_indices() {
             if ch.is_whitespace() {
+                // If another initial follows the complete horizontal run,
+                // getting to it would cross a line break.
+                if offset == run && initial(text[offset..].trim_start().chars()) {
+                    break;
+                }
                 split = true;
                 continue;
             }
@@ -65,8 +180,9 @@ impl<'a> Words<'a> {
             node = child;
             if let Some(&word) = self.spelling.get(&node) {
                 let end = offset + 1;
-                if !text.as_bytes().get(end).is_some_and(|&b| word_byte(b))
-                    && (!split || word.as_bytes()[0] == text.as_bytes()[0])
+                if end >= run
+                    && !continues_word(text[end..].chars())
+                    && (!split || end == run || word.as_bytes()[0] == first)
                 {
                     found = Some((end, word));
                 }
@@ -74,13 +190,51 @@ impl<'a> Words<'a> {
         }
         found
     }
+
+    fn recognized(
+        &self,
+        text: &str,
+        run: &str,
+        before: &str,
+        lower: bool,
+    ) -> Option<(std::ops::Range<usize>, &'a str)> {
+        if let Some((end, word)) = self.longest(text, run.len(), lower) {
+            return Some((0..end, word));
+        }
+        if run.len() < 2 {
+            return None;
+        }
+        let whole = technical(run);
+        // An article may precede a known term, even before Chinese prose.
+        // Keep a known whole run unless a spelling extends beyond it (A I PHONE).
+        if run.starts_with('A') && article_context(before) {
+            let rest = run[1..].trim_start_matches(horizontal);
+            let start = run.len() - rest.len();
+            if let Some((len, word)) = self
+                .longest(&text[start..], rest.len(), lower)
+                .or_else(|| technical(rest))
+            {
+                if whole.is_none() || len > rest.len() {
+                    return Some((start..start + len, word));
+                }
+            }
+        }
+        whole.map(|(end, word)| (0..end, word))
+    }
 }
 
-/// Applied to recognition, before optional cleanup. A split word needs the same
-/// initial case, so the ordinary phrase “say it” isn't turned into a product name.
-pub fn restore_hotwords(text: &str, words: &[String]) -> String {
-    if words.is_empty() || !text.bytes().any(|b| b.is_ascii_alphabetic()) {
-        return text.to_owned();
+/// Except for spelled-out capitals, a split word needs the same initial case
+/// so the ordinary phrase “say it” isn't turned into a product name.
+pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
+    if !text
+        .bytes()
+        .any(|b| b.is_ascii_uppercase() || (!words.is_empty() && b.is_ascii_lowercase()))
+    {
+        return if lower {
+            text.to_lowercase()
+        } else {
+            text.to_owned()
+        };
     }
     let mut root = Words::default();
     for word in words.iter().map(|w| w.trim()) {
@@ -101,25 +255,84 @@ pub fn restore_hotwords(text: &str, words: &[String]) -> String {
         }
         root.spelling.insert(node, word);
     }
-    let mut out = String::with_capacity(text.len());
-    spans(text, |s, protected| {
-        let mut copied = 0;
-        if !protected {
-            for (i, ch) in s.char_indices() {
-                if i < copied
-                    || !ch.is_ascii_alphanumeric()
-                    || (i > 0 && word_byte(s.as_bytes()[i - 1]))
-                {
-                    continue;
-                }
-                if let Some((len, word)) = root.longest(&s[i..]) {
-                    out.push_str(&s[copied..i]);
-                    out.push_str(word);
-                    copied = i + len;
-                }
-            }
+    // Only lowercase unmatched prose. Addresses and restored spellings are literal.
+    let plain = |s: &str, out: &mut String| {
+        if !lower {
+            out.push_str(s);
+        } else if s.is_ascii() {
+            out.extend(s.bytes().map(|b| b.to_ascii_lowercase() as char));
+        } else {
+            out.push_str(&s.to_lowercase());
         }
-        out.push_str(&s[copied..]);
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    spans(text, |s, protected| {
+        at += s.len();
+        if protected {
+            out.push_str(s);
+            return;
+        }
+        // An address like X@example.org can supply the last initial of
+        // this run. Do not restore a shorter term just before the address.
+        let address_initial = initial(text[at..].chars());
+        let mut copied = 0;
+        for (i, ch) in s.char_indices() {
+            let prefix = &s[..i];
+            if i < copied
+                || !ch.is_ascii_alphanumeric()
+                || prefix
+                    .strip_suffix(['\'', '’'])
+                    .unwrap_or(prefix)
+                    .ends_with(word_char)
+            {
+                continue;
+            }
+            let tail = &s[i..];
+            let run = capitals(tail);
+            if run.is_empty() && root.spelling.is_empty() {
+                continue;
+            }
+            let before = prefix.trim_end_matches(horizontal);
+            let after = tail[run.len()..].trim_start_matches(horizontal);
+            let literal = if run.len() > 1
+                && (enumeration(before, run, after) || (after.is_empty() && address_initial))
+            {
+                Some((0..run.len(), run))
+            } else {
+                root.recognized(tail, run, before, lower)
+            };
+            if let Some((range, word)) = literal {
+                plain(&s[copied..i + range.start], &mut out);
+                out.push_str(word);
+                copied = i + range.end;
+                continue;
+            }
+            if run.is_empty() {
+                continue;
+            }
+            let chinese = before.ends_with(is_han) || after.starts_with(is_han);
+            if run.len() == 1
+                && !(chinese || list_neighbor(before.chars().rev()) || list_neighbor(after.chars()))
+            {
+                continue;
+            }
+            plain(&s[copied..i], &mut out);
+            if run.len() == 1 {
+                out.push_str(run);
+            } else if chinese {
+                let start = out.len();
+                out.extend(run.chars().filter(char::is_ascii_uppercase).take(7));
+                if !(3..=6).contains(&(out.len() - start)) {
+                    out.truncate(start);
+                    out.push_str(run);
+                }
+            } else {
+                plain(run, &mut out);
+            }
+            copied = i + run.len();
+        }
+        plain(&s[copied..], &mut out);
     });
     out
 }
@@ -248,7 +461,7 @@ fn chinese(text: &str, segment: bool, numbers: bool) -> String {
                 ':' if han => '：',
                 _ => ch,
             });
-            han = matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}');
+            han = is_han(ch);
         }
     });
     if segment {
