@@ -41,12 +41,35 @@ fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
     text::restore_hotwords(raw, words)
 }
 
-fn finish(action: &str, p: &Preferences, applied: bool, result: String) -> String {
-    if action == "dictate" || (applied && matches!(action, "translate" | "selection")) {
+fn finish(
+    record: &mut Record,
+    action: &str,
+    p: &Preferences,
+    applied: bool,
+    result: String,
+) -> String {
+    record.llm_text.clear();
+    if action == "ask" {
+        // The answer may quote private selections or search results. Only
+        // the spoken question belongs in History and Usage.
+        record.char_count = record.asr_text.chars().count();
+        return result;
+    }
+    let result = if action == "dictate" || (applied && matches!(action, "translate" | "selection"))
+    {
         text::finish(&result, p, !applied)
     } else {
         result
+    };
+    if result != record.asr_text || applied {
+        record.llm_text.push_str(&result);
+        // Without this flag History falls back to the raw transcript for empty output.
+        if result.trim().is_empty() {
+            record.meta.insert("isEmpty".into(), true.into());
+        }
     }
+    record.char_count = result.chars().count();
+    result
 }
 
 impl Job {
@@ -113,7 +136,6 @@ impl Job {
         }
         record.asr_text = raw.trim().into();
         let text = transcript(&record.asr_text, p, &plan.words);
-        record.llm_text.clear();
         record.status = "done".into();
         let mut output = None;
         let mut sources = Vec::new();
@@ -210,18 +232,7 @@ impl Job {
             "skipped"
         };
         meta.insert("aiStatus".into(), status.into());
-        let result = output.unwrap_or(text);
-        let result = finish(plan.action, p, applied, result);
-        if plan.action == "ask" {
-            // The answer may quote private selections or search results. Only
-            // the spoken question belongs in History and Usage.
-            record.char_count = record.asr_text.chars().count();
-        } else {
-            if result != record.asr_text || applied {
-                record.llm_text = result.clone();
-            }
-            record.char_count = result.chars().count();
-        }
+        let result = finish(record, plan.action, p, applied, output.unwrap_or(text));
         Ok(ResultText {
             record: self.record,
             text: result,
@@ -287,12 +298,32 @@ mod tests {
             "textReplacements".into(),
             json!([{"from":"one","to":"two"},{"from":"two","to":"three"}]),
         );
+        let run =
+            |action, applied| finish(&mut Record::default(), action, &p, applied, "one".into());
         for action in ["translate", "selection"] {
-            assert_eq!(finish(action, &p, true, "one".into()), "three");
-            assert_eq!(finish(action, &p, false, "one".into()), "one");
+            assert_eq!(run(action, true), "three");
+            assert_eq!(run(action, false), "one");
         }
-        assert_eq!(finish("ask", &p, true, "one".into()), "one");
+        assert_eq!(run("ask", true), "one");
     }
+
+    #[test]
+    fn stripped_punctuation_stays_in_history_only_as_raw_recognition() {
+        let mut p = Preferences::default();
+        p.extra.insert(
+            "textPostProcess".into(),
+            json!({"stripTrailingPunctuation":true}),
+        );
+        let mut record = Record {
+            asr_text: "……".into(),
+            ..Default::default()
+        };
+        let result = finish(&mut record, "dictate", &p, false, "……".into());
+        assert!(result.is_empty());
+        assert_eq!(record.asr_text, "……");
+        assert_eq!(record.meta.get("isEmpty"), Some(&Value::Bool(true)));
+    }
+
     #[test]
     #[ignore = "requires the verified SenseVoice Small GGUF directory in OFFHAND_TEST_MODELS"]
     fn decode_offline_in_two_languages_and_reload() {

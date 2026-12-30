@@ -381,8 +381,10 @@ impl Plan {
         text: &str,
     ) -> Option<&'static str> {
         // The formatter treats ⋯, ~ and ～ as punctuation despite their Unicode math category.
-        static CONTENT: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"[^\s\p{P}⋯~～]").expect("transcript content pattern"));
+        static CONTENT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"[^\s\p{P}\p{Default_Ignorable_Code_Point}⋯~～]")
+                .expect("transcript content pattern")
+        });
 
         if self.action != "dictate" {
             return None;
@@ -692,10 +694,12 @@ mod tests {
             "〜〜",
             "~~",
             "。？！、　「，」\n—",
+            "…\u{200b}",
+            "\u{feff}？\u{200d}",
         ] {
             assert_eq!(skip(text), Some("punctuation_only"), "{text:?}");
         }
-        for text in ["7", "＋", "$", "✓", "谁？", "Why?"] {
+        for text in ["7", "＋", "$", "✓", "谁？", "Why?", "\u{200b}∞"] {
             assert_eq!(skip(text), None, "{text:?}");
         }
         for action in ["ask", "translate", "selection"] {
