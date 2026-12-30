@@ -565,7 +565,7 @@
   "configTransfer.fullDataTitle": "导入这些数据？",
   "configTransfer.rollbackHint": "想保留退路，请先导出全部数据。",
   "configTransfer.importDone": "导入成功",
-  "configTransfer.hotwordLimitWarning": "这会打开 {current} 个自定义词语，但只有前 {limit} 个会被使用。",
+  "configTransfer.hotwordLimitWarning": "这会启用 {current} 个自定义词语。拼写校正最多使用 {limit} 个已启用的词。",
   "configTransfer.missingConfirmation": "这个文件出了点问题，请重新选择。",
   "diagnostics.title": "诊断",
   "diagnostics.checking": "检测中...",

@@ -5,7 +5,8 @@ import 'lists.dart';
 String countedWords(Desktop desktop, int count) =>
     desktop.t(count == 1 ? '1 word' : '$count words', '$count 个词');
 
-/// The core uses this many hotwords at most.
+/// Spelling and cloud requests use at most this many active words. Local
+/// recognition selects its own shorter list from all eligible words.
 const wordLimit = 1000;
 
 /// A group of hotwords: the person's own, or one of ours when it has
@@ -99,11 +100,11 @@ extension Words on Desktop {
     ];
   }
 
-  /// The words that count, in the core's order: ours come first.
+  /// All enabled words in spelling order, including those beyond its limit.
   Set<String> get activeWords => {
     for (final group in [...builtInGroups, ...ownGroups])
       if (group.active) ...group.words,
-  }.take(wordLimit).toSet();
+  };
 
   WordGroup? wordGroup(String key) => [
     ...ownGroups,

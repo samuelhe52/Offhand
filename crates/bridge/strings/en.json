@@ -565,7 +565,7 @@
   "configTransfer.fullDataTitle": "Import all of this data?",
   "configTransfer.rollbackHint": "To be able to go back, export everything first.",
   "configTransfer.importDone": "Import complete",
-  "configTransfer.hotwordLimitWarning": "This turns on {current} words of your own, but only the first {limit} are used.",
+  "configTransfer.hotwordLimitWarning": "This turns on {current} words of your own. Spelling uses up to {limit} active words.",
   "configTransfer.missingConfirmation": "Something went wrong with this file. Select it again.",
   "diagnostics.title": "Diagnostics",
   "diagnostics.checking": "Checking…",

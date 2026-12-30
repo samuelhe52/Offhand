@@ -57,9 +57,9 @@ class _WordsPageState extends State<WordsPage> {
 
     return SortableSection(
       title: l('dict.title'),
-      caption: activeWords.length < wordLimit
+      caption: activeWords.length <= wordLimit
           ? null
-          : t('Only the first $wordLimit are used', '只会使用前 $wordLimit 个'),
+          : t('Spelling uses up to $wordLimit words', '拼写校正最多使用 $wordLimit 个词'),
       actions: [
         IconButtonData(
           glyph: AppGlyphs.importFile,
