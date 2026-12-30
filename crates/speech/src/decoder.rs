@@ -290,7 +290,7 @@ fn decode_chunk(
     // Parakeet boosts token scores; only these families can copy a text prompt.
     let text = decoded.text.trim_start();
     let list = match arch {
-        "funasr_nano" => text.strip_prefix("热词列表：[").unwrap_or(text),
+        "funasr_nano" => funasr_list(text, options.language.as_deref()),
         "qwen3_asr" => text,
         _ => return Ok(decoded),
     };
@@ -306,8 +306,38 @@ fn decode_chunk(
     heard(retry)
 }
 
-fn significant(ch: &char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '+' | '#')
+// Match only the framing emitted by transcribe-cpp's Fun-ASR Nano prompt.
+fn funasr_list<'a>(text: &'a str, language: Option<&str>) -> &'a str {
+    const CONTEXT: &str = concat!(
+        "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
+        "\n\n\n**上下文信息：**\n\n\n"
+    );
+    let Some(block) = text
+        .strip_prefix(CONTEXT)
+        .unwrap_or(text)
+        .strip_prefix("热词列表：[")
+    else {
+        return text;
+    };
+    let Some((list, instruction)) = block.trim_end().rsplit_once("]\n语音转写") else {
+        return block;
+    };
+    match instruction
+        .strip_suffix("，不进行文本规整：")
+        .or_else(|| instruction.strip_suffix('：'))
+    {
+        Some("") if language.is_none() => list,
+        Some(rest) if language.is_some() && rest.strip_prefix('成') == language => list,
+        _ => text,
+    }
+}
+
+fn prompt_char(ch: char) -> Option<char> {
+    match ch {
+        ',' | '，' | '、' | ';' | '；' | '\n' | '|' => Some(','),
+        '+' | '#' => Some(ch),
+        _ => ch.is_alphanumeric().then_some(ch),
+    }
 }
 
 fn echoes_prompt(text: &str, vocabulary: &[String], stopped: bool) -> bool {
@@ -321,15 +351,11 @@ fn echoes_prompt(text: &str, vocabulary: &[String], stopped: bool) -> bool {
     let mut boundary = Vec::new();
     let mut separated = true;
     for ch in text.chars().flat_map(char::to_lowercase) {
-        if significant(&ch) {
-            boundary.push(separated);
-            letters.push(ch);
-            separated = false;
+        if let Some(letter) = prompt_char(ch) {
+            boundary.push(separated || letter == ',');
+            letters.push(letter);
+            separated = letter == ',';
         } else {
-            if matches!(ch, ',' | '，' | '、' | ';' | '；' | '\n' | '|') {
-                boundary.push(true);
-                letters.push(',');
-            }
             separated = true;
         }
     }
@@ -364,7 +390,7 @@ fn matches_list(
             for ch in hint
                 .chars()
                 .flat_map(char::to_lowercase)
-                .filter(significant)
+                .filter_map(prompt_char)
             {
                 if end == letters.len() {
                     // A native stop can cut off the last name. A fragment
@@ -595,6 +621,13 @@ mod tests {
         let languages = ["C", "C++", "C#"].map(String::from);
         assert!(recites_vocabulary("C, C++, C#", &languages));
         assert!(!recites_vocabulary("C, C++, and C#", &languages));
+
+        let titles = ["君と、波にのれたら", "東京", "京都"].map(String::from);
+        assert!(!recites_vocabulary(
+            "今日は君と、波にのれたら 東京 京都",
+            &titles
+        ));
+        assert!(recites_vocabulary("君と、波にのれたら 東京 京都", &titles));
     }
 
     #[test]
@@ -604,7 +637,11 @@ mod tests {
             language: Some("en".into()),
             ..RunOptions::default()
         };
-        let mut responses = ["Swift, Rust, Dart.", "Just Rust.", "Thanks."].into_iter();
+        let prompt = concat!(
+            "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
+            "\n\n\n**上下文信息：**\n\n\n热词列表：[Swift, Rust, Dart]\n语音转写成en，不进行文本规整："
+        );
+        let mut responses = [prompt, "Just Rust.", "Thanks."].into_iter();
         let mut run = |opts: &RunOptions| {
             let text = responses.next().unwrap();
             assert_eq!(opts.language.as_deref(), Some("en"));
@@ -661,6 +698,11 @@ mod tests {
         let prose = "ChatGPT, OpenAI, Claude today";
         let labeled = "热词列表：[ChatGPT, OpenAI, Claude]";
         let sentence = "这是热词列表：[ChatGPT, OpenAI, Claude]";
+        let prompt = concat!(
+            "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
+            "\n\n\n**上下文信息：**\n\n\n热词列表：[ChatGPT, OpenAI, Claude]\n语音转写："
+        );
+        let prose_after = "热词列表：[ChatGPT, OpenAI, Claude]\n语音转写成文章：";
         for (arch, stopped, text, expected) in [
             ("parakeet", false, wrapped, list),
             ("qwen3_asr", false, wrapped, "Hello"),
@@ -671,6 +713,8 @@ mod tests {
             ("funasr_nano", false, sentence, sentence),
             ("qwen3_asr", false, labeled, labeled),
             ("funasr_nano", false, labeled, "Hello"),
+            ("funasr_nano", false, prose_after, prose_after),
+            ("funasr_nano", false, prompt, "Hello"),
         ] {
             let decoded = decode_chunk(arch, &mut options, &|| false, |opts| {
                 let hinted = !opts.vocabulary.is_empty();
