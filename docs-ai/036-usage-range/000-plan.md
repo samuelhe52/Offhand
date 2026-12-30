@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Planned |
+| **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-31 |
 | **Related** | [030.003 Dashboard](../030-interface/003-dashboard.md) |
 
