@@ -3,7 +3,7 @@ use offhand_platform::TextRead;
 use offhand_routes::{catalog, AiProfile, Cloud, Context, Profile};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 fn strings(v: &Value) -> impl Iterator<Item = &str> {
     v.as_array()
@@ -14,24 +14,7 @@ fn strings(v: &Value) -> impl Iterator<Item = &str> {
         .filter(|s| !s.is_empty())
 }
 
-struct Word<'a> {
-    text: &'a str,
-    user: bool,
-}
-
-// Keep the existing order for cloud requests, cleanup and spelling (last
-// spelling wins). An exact duplicate can still promote a default to a hint.
-fn words<'a>(p: &'a Preferences) -> Vec<Word<'a>> {
-    let mut seen = HashMap::<&str, usize>::new();
-    let mut result = Vec::<Word>::new();
-    let mut add = |text: &'a str, user: bool| {
-        if let Some(&index) = seen.get(text) {
-            result[index].user |= user;
-        } else if result.len() < 1000 {
-            seen.insert(text, result.len());
-            result.push(Word { text, user });
-        }
-    };
+fn visit_words<'a>(p: &'a Preferences, mut add: impl FnMut(&'a str, bool)) {
     let map = |k: &str| p.value(k);
     for group in content()["groups"].as_array().unwrap() {
         let id = group["id"].as_str().unwrap();
@@ -61,7 +44,6 @@ fn words<'a>(p: &'a Preferences) -> Vec<Word<'a>> {
             }
         }
     }
-    result
 }
 
 pub(crate) const LOCAL_HINT_LIMIT: usize = 50;
@@ -71,31 +53,53 @@ pub(crate) struct LocalHints {
     pub ascii_only: bool,
 }
 
-impl LocalHints {
-    fn select(p: &Preferences, active: &[Word<'_>]) -> Option<Self> {
-        if p.work_mode != "local" {
-            return None;
-        }
-        let mode = models::weight(&p.model).ok()?.vocabulary?;
-        let ascii_only = matches!(mode, models::Vocabulary::Ascii);
-        // A long prompt invites recitation. Spend its limited space on the
-        // person's additions first, without reordering the full list (docs-ai 037).
-        let words = active
-            .iter()
-            .filter(|w| w.user)
-            .chain(active.iter().filter(|w| !w.user))
-            .map(|w| w.text)
-            .filter(|w| !ascii_only || w.is_ascii())
-            .filter(|w| !w.chars().any(char::is_control) && !w.contains("<|"))
-            .take(LOCAL_HINT_LIMIT)
-            .map(str::to_owned)
-            .collect();
-        Some(Self { words, ascii_only })
+// Spelling, cleanup and cloud keep their original order and limit. Collect
+// hints independently: Parakeet's first eligible name might come after 1,000
+// non-ASCII terms. Only the first 50 distinct candidates per source can win
+// a place, even when user additions duplicate defaults (docs-ai 037).
+fn vocabulary(p: &Preferences, mut spellings: Option<&mut Vec<String>>) -> Option<LocalHints> {
+    let mode = if p.work_mode == "local" {
+        models::weight(&p.model).ok().and_then(|w| w.vocabulary)
+    } else {
+        None
+    };
+    if mode.is_none() && spellings.is_none() {
+        return None;
     }
+    let ascii_only = matches!(mode, Some(models::Vocabulary::Ascii));
+    let mut seen = HashSet::new();
+    let mut additions = Vec::new();
+    let mut defaults = Vec::new();
+    visit_words(p, |word, user| {
+        if let Some(words) = &mut spellings {
+            if words.len() < 1000 && seen.insert(word) {
+                words.push(word.to_owned());
+            }
+        }
+        let candidates = if user { &mut additions } else { &mut defaults };
+        if mode.is_some()
+            && candidates.len() < LOCAL_HINT_LIMIT
+            && (!ascii_only || word.is_ascii())
+            && !word.chars().any(char::is_control)
+            && !word.contains("<|")
+            && !candidates.contains(&word)
+        {
+            candidates.push(word);
+        }
+    });
+    mode?;
+    let words = additions
+        .iter()
+        .copied()
+        .chain(defaults.into_iter().filter(|w| !additions.contains(w)))
+        .take(LOCAL_HINT_LIMIT)
+        .map(str::to_owned)
+        .collect();
+    Some(LocalHints { words, ascii_only })
 }
 
 pub(crate) fn local_hints(p: &Preferences) -> Option<LocalHints> {
-    LocalHints::select(p, &words(p))
+    vocabulary(p, None)
 }
 
 fn saved_ai<'a>(p: &'a Preferences, id: &str) -> Option<&'a Value> {
@@ -295,11 +299,10 @@ impl Plan {
         action: &'static str,
         target: Option<&offhand_platform::Target>,
     ) -> Self {
-        let active = words(p);
-        let hints = LocalHints::select(p, &active)
+        let mut words = Vec::new();
+        let hints = vocabulary(p, Some(&mut words))
             .map(|h| h.words)
             .unwrap_or_default();
-        let words: Vec<_> = active.into_iter().map(|w| w.text.to_owned()).collect();
         let safe = target.filter(|t| !t.secure);
         let app = safe.map_or_else(String::new, |t| t.app.clone());
         let context = match text_read(p, action) {
@@ -753,10 +756,7 @@ mod tests {
         assert!(hints.ascii_only);
         assert_eq!(hints.words, terms[4..54]);
         let plan = Plan::new(&p, "dictate", None);
-        assert_eq!(
-            crate::text::restore_hotwords("term50", &plan.words),
-            "Term50"
-        );
+        assert_eq!(plan.words, terms);
         for id in [
             "sensevoice-small-gguf",
             "nemotron-asr-streaming-0.6b-gguf",
@@ -765,6 +765,31 @@ mod tests {
             p.model = id.into();
             assert!(local_hints(&p).is_none());
         }
+    }
+
+    #[test]
+    fn local_hints_reach_eligible_names_beyond_the_spelling_limit() {
+        let mut p = Preferences {
+            model: "parakeet-unified-en-0.6b-gguf".into(),
+            ..Preferences::default()
+        };
+        p.extra
+            .insert("builtinSetActive".into(), json!({"ai":true}));
+        p.extra
+            .insert("builtinSetWords".into(), json!({"ai":["OpenAI"]}));
+        let mut terms: Vec<_> = (0..1000).map(|i| format!("名称{i}")).collect();
+        terms.extend((0..51).map(|i| format!("Name{i}")));
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"g","words":terms}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        let plan = Plan::new(&p, "dictate", None);
+        assert_eq!(plan.hints, terms[1000..1050]);
+        assert_eq!(local_hints(&p).unwrap().words, plan.hints);
+        assert_eq!(plan.words[0], "OpenAI");
+        assert_eq!(plan.words[1..], terms[..999]);
     }
 
     #[test]
@@ -793,16 +818,12 @@ mod tests {
             ["Extra", "oPenAi", "TerraX", "OpenAI", "ChatGPT"]
         );
         assert_eq!(
-            crate::text::restore_hotwords("openai", &plan.words),
-            "oPenAi"
+            plan.words,
+            ["OpenAI", "ChatGPT", "Extra", "oPenAi", "TerraX"]
         );
         p.work_mode = "cloud_api".into();
         let cloud = Plan::new(&p, "dictate", None);
         assert!(cloud.hints.is_empty());
-        assert_eq!(
-            cloud.words,
-            ["OpenAI", "ChatGPT", "Extra", "oPenAi", "TerraX"]
-        );
         assert_eq!(plan.words, cloud.words);
     }
 
