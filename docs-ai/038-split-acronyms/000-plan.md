@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Planned |
+| **Status** | Implemented ([action](001-action.md)) |
 | **Anchor date** | 2026-12-31 |
 | **Related** | [018 Routes](../018-recognition-routes/000-plan.md) |
 
