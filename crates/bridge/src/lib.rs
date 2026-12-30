@@ -371,6 +371,11 @@ mod tests {
                 "Tiny is damaged. Download it again.",
                 "Tiny 已损坏，请重新下载。",
             ),
+            (
+                "formatted_empty",
+                "Formatting removed all the text.",
+                "格式处理后没有留下文字。",
+            ),
             ("download_paused", "download_paused", "download_paused"),
             (
                 "HTTP 401: bad key",

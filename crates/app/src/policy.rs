@@ -1,9 +1,10 @@
 use crate::{models, preferences::Preferences, store::SAMPLE_RATE, styles, system::content};
 use offhand_platform::TextRead;
 use offhand_routes::{catalog, AiProfile, Cloud, Context, Profile};
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::LazyLock};
 
 fn strings(v: &Value) -> impl Iterator<Item = &str> {
     v.as_array()
@@ -434,7 +435,14 @@ impl Plan {
         p: &Preferences,
         samples: Option<usize>,
         integrated: bool,
+        text: &str,
     ) -> Option<&'static str> {
+        // The formatter treats ⋯, ~ and ～ as punctuation despite their Unicode math category.
+        static CONTENT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"[^\s\p{P}\p{Default_Ignorable_Code_Point}⋯~～]")
+                .expect("transcript content pattern")
+        });
+
         if self.action != "dictate" {
             return None;
         }
@@ -450,6 +458,7 @@ impl Plan {
             Some(n) if (n as f64) < p.ai_min_duration_sec * f64::from(SAMPLE_RATE) => {
                 Some("speech_below_min")
             }
+            _ if !CONTENT.is_match(text) => Some("punctuation_only"),
             _ => None,
         }
     }
@@ -716,16 +725,48 @@ mod tests {
             p.ai_min_duration_sec = row["minSec"].as_f64().unwrap();
             let n = row["voicedMs"].as_u64().map(|ms| ms as usize * 16);
             assert_eq!(
-                plan.skip(&p, n, false).is_none(),
+                plan.skip(&p, n, false, "Hello").is_none(),
                 row["cleanup"],
                 "{}",
                 row["case"]
             );
         }
-        for action in ["ask", "translate"] {
-            assert!(Plan::new(&p, action, None).skip(&p, None, true).is_none())
+    }
+
+    #[test]
+    fn cleanup_skips_punctuation_only_in_ordinary_dictation() {
+        let p = Preferences {
+            ai_enabled: true,
+            ai_min_duration_sec: 0.,
+            ..Default::default()
+        };
+        let plan = Plan::new(&p, "dictate", None);
+        let skip = |text| plan.skip(&p, Some(16000), false, text);
+        for text in [
+            " \t\n",
+            "...",
+            "……",
+            "⋯⋯",
+            "～～",
+            "〜〜",
+            "~~",
+            "。？！、　「，」\n—",
+            "…\u{200b}",
+            "\u{feff}？\u{200d}",
+        ] {
+            assert_eq!(skip(text), Some("punctuation_only"), "{text:?}");
         }
-        assert_eq!(plan.skip(&p, Some(90_000), true), Some("integrated_asr"));
+        for text in ["7", "＋", "$", "✓", "谁？", "Why?", "\u{200b}∞"] {
+            assert_eq!(skip(text), None, "{text:?}");
+        }
+        for action in ["ask", "translate", "selection"] {
+            let explicit = Plan::new(&p, action, None);
+            assert_eq!(explicit.skip(&p, None, true, "？"), None);
+        }
+        assert_eq!(
+            plan.skip(&p, Some(16000), true, "…"),
+            Some("integrated_asr")
+        );
     }
     #[test]
     fn local_hints_follow_the_model_and_filter_before_the_limit() {

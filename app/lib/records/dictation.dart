@@ -112,6 +112,13 @@ extension type const Entry(Json json) {
       number(key)?.toDouble() ?? 0,
   ].firstWhere((seconds) => seconds > 0, orElse: () => 0);
 
+  /// Formatting may have left nothing to insert. Keep the source editable
+  /// without bringing back text that someone deliberately erased.
+  String get editText {
+    final output = words;
+    return output.isEmpty && _code == 'done' && !edited ? heard : output;
+  }
+
   String get _code {
     final code = text('failReasonCode');
     return code.isNotEmpty ? code : text('status');
@@ -166,6 +173,9 @@ extension type const Entry(Json json) {
         ...switch (text('aiReason')) {
           'failed' => [desktop.t('cleanup failed', '整理失败')],
           'speech_below_min' => [desktop.t('too short for cleanup', '太短，未整理')],
+          'punctuation_only' => [
+            desktop.t('only punctuation, no cleanup', '只有标点，未整理'),
+          ],
           'not_configured' => [
             desktop.t('no AI service for cleanup', '没有 AI 服务，未整理'),
           ],
