@@ -267,62 +267,85 @@ fn recites_vocabulary(text: &str, vocabulary: &[String]) -> bool {
         return false;
     }
 
-    // Ignore separators for coverage, but remember word boundaries so e.g.
-    // "API" can't match inside "capital". Chinese and Japanese need no spaces.
+    // Allow spelling variants like Open-AI, but never join two list entries
+    // or collapse C, C++ and C# into one name.
+    let significant = |ch: &char| ch.is_alphanumeric() || matches!(ch, '+' | '#');
     let mut letters = Vec::new();
     let mut boundary = Vec::new();
     let mut separated = true;
     for ch in text.chars().flat_map(char::to_lowercase) {
-        if ch.is_alphanumeric() {
+        if significant(&ch) {
             let standalone = unspaced(ch);
             boundary.push(separated || standalone);
             letters.push(ch);
             separated = standalone;
         } else {
+            if matches!(ch, ',' | '，' | '、' | ';' | '；' | '\n' | '|') {
+                boundary.push(true);
+                letters.push(',');
+            }
             separated = true;
         }
     }
     boundary.push(true);
 
-    // Prefer the longest name at each start, regardless of vocabulary order.
-    let mut longest = vec![0; letters.len()];
-    let mut term = Vec::new();
-    for hint in vocabulary {
-        term.clear();
-        term.extend(
-            hint.chars()
-                .flat_map(char::to_lowercase)
-                .filter(|c| c.is_alphanumeric()),
-        );
-        if term.is_empty() {
-            continue;
-        }
-        for (i, part) in letters.windows(term.len()).enumerate() {
-            if boundary[i] && boundary[i + term.len()] && part == term {
-                longest[i] = longest[i].max(term.len());
-            }
-        }
-    }
-
     let mut distinct: [&[char]; 3] = [&[]; 3];
     let mut count = 0;
     let mut covered = 0;
+    let mut joining = false;
+    let mut extra = 0;
     let mut i = 0;
     while i < letters.len() {
-        let len = longest[i];
-        if len == 0 {
+        if letters[i] == ',' {
             i += 1;
             continue;
         }
-        let name = &letters[i..i + len];
-        if count < distinct.len() && !distinct.contains(&name) {
-            distinct[count] = name;
-            count += 1;
+        // Advance only by whole names, preferring the longest at each start.
+        let prefix = |hint: &str| {
+            let mut end = i;
+            for ch in hint
+                .chars()
+                .flat_map(char::to_lowercase)
+                .filter(significant)
+            {
+                if letters.get(end) != Some(&ch) {
+                    return None;
+                }
+                end += 1;
+            }
+            (end > i && boundary[end]).then_some(&letters[i..end])
+        };
+        let name = vocabulary
+            .iter()
+            .filter_map(|hint| prefix(hint))
+            .max_by_key(|name| name.len());
+        if let Some(name) = name {
+            if count < distinct.len() && !distinct.contains(&name) {
+                distinct[count] = name;
+                count += 1;
+            }
+            covered += name.len();
+            i += name.len();
+            joining = false;
+        } else {
+            // Even a short verb can turn a list into a genuine instruction.
+            // Only allow conjunctions between names, not other dictation.
+            if count == 0 || joining {
+                return false;
+            }
+            let Some(join) = ["and", "or", "和", "与", "與", "或", "及", "以及", "と"]
+                .into_iter()
+                .find_map(prefix)
+            else {
+                return false;
+            };
+            extra += join.len();
+            i += join.len();
+            joining = true;
         }
-        covered += len;
-        i += len;
     }
-    count == distinct.len() && covered * 4 >= letters.len() * 3
+    // Names must account for at least three quarters of the list.
+    !joining && count == distinct.len() && covered >= 3 * extra
 }
 
 /// The engine stops when one phrase keeps repeating, or when the text grows too long
@@ -457,13 +480,40 @@ mod tests {
     fn a_list_needs_three_distinct_whole_names_and_little_else() {
         let hints = ["OpenAI", "Rust", "API", "Open AI", "東京", "中文"].map(String::from);
         assert!(recites_vocabulary("OPEN-AI、東京中文。", &hints));
-        assert!(recites_vocabulary("Rust, API, 東京 now", &hints));
+        assert!(recites_vocabulary("Rust, API, and 東京", &hints));
         assert!(!recites_vocabulary("Rust, API, 東京 soon", &hints));
         assert!(!recites_vocabulary("Open AI, OpenAI, RUST", &hints));
         assert!(!recites_vocabulary("OpenAI, API, rusty", &hints));
 
         let overlapping = ["机器", "学习", "机器学习", "Rust"].map(String::from);
         assert!(!recites_vocabulary("机器学习、Rust", &overlapping));
+
+        let tools = ["OpenAI", "Claude Code", "Codex"].map(String::from);
+        assert!(!recites_vocabulary(
+            "Use OpenAI, Claude Code, and Codex",
+            &tools
+        ));
+        assert!(recites_vocabulary("OpenAI, Claude Code, and Codex", &tools));
+
+        let places = [
+            "Hong Kong",
+            "Disneyland",
+            "Hong Kong Disneyland",
+            "Ocean Park",
+        ]
+        .map(String::from);
+        assert!(recites_vocabulary(
+            "Hong Kong, Disneyland, Hong Kong Disneyland, Ocean Park",
+            &places
+        ));
+        assert!(recites_vocabulary(
+            "Hong Kong、Disneyland、Hong Kong Disneyland、Ocean Park",
+            &places
+        ));
+
+        let languages = ["C", "C++", "C#"].map(String::from);
+        assert!(recites_vocabulary("C, C++, C#", &languages));
+        assert!(!recites_vocabulary("C, C++, and C#", &languages));
     }
 
     #[test]
