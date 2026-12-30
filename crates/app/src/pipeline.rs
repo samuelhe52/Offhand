@@ -274,8 +274,36 @@ mod tests {
             transcript("TRY OFFHAND", &p, &["Offhand".into()]),
             "try Offhand"
         );
+        let words = ["OpenAI", "iPhone"].map(String::from);
+        let input = "PLEASE OPEN AI SETTINGS ON MY I PHONE";
+        assert_eq!(
+            transcript(input, &p, &words),
+            "please open ai settings on my iPhone"
+        );
         p.extra.insert("lowercaseAllCaps".into(), false.into());
         assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "CAFÉ AT 5!");
+        assert_eq!(
+            transcript(input, &p, &words),
+            "PLEASE OpenAI SETTINGS ON MY I PHONE"
+        );
+    }
+
+    #[test]
+    fn punctuation_alone_does_not_make_a_list() {
+        let p = Preferences::default();
+        assert_eq!(
+            transcript("YES, A NEW ONE. OPTIONS: A, B, C.", &p, &[]),
+            "yes, a new one. options: A, B, C."
+        );
+    }
+
+    #[test]
+    fn split_acronyms_respect_non_ascii_word_boundaries() {
+        let p = Preferences::default();
+        assert_eq!(
+            transcript("ENVÍALO A IÑAKI Y A MARÍA I", &p, &[]),
+            "envíalo a iñaki y a maría i"
+        );
     }
 
     #[test]
@@ -295,7 +323,7 @@ mod tests {
             let plan = Plan::new(&p, "dictate", None);
             let raw = "TRY A C M E, A I, A P I, OFFHAND: HTTPS://EXAMPLE.ORG/GPU";
             assert_eq!(
-                finish("dictate", &p, false, transcript(raw, &p, &plan.words)),
+                transcript(raw, &p, &plan.words),
                 format!("{verb} AcMe, Ai, API, Offhand: HTTPS://EXAMPLE.ORG/GPU")
             );
             for input in [
@@ -303,6 +331,7 @@ mod tests {
                 "选 A 还是 B",
                 "选 A B 两组",
                 "分为 A B C 三类",
+                "支持 A B C 3 类",
                 "A、P、I",
                 "A, B, C",
             ] {

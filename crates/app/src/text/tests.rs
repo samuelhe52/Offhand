@@ -238,11 +238,13 @@ fn join_complete_initialisms_only_in_their_own_context() {
         "不是 A B C D E F G 缩写",
         "用 a p i 和 A p I 接口",
         "fooA P I, A P I2, _A P I",
+        "Mari\u{301}A I and A I\u{301}ndice",
         "https://example.org/A P I or A P I@example.org",
+        "Send the logs to A I X@example.org",
     ] {
         assert_eq!(restore_hotwords(input, &[], false), input);
     }
-    for input in ["A P I X and X A P I", "A P\nI"] {
+    for input in ["A P I X and X A P I", "A P\nI", "Email A P I X@example.org"] {
         assert_eq!(restore_hotwords(input, &["API".into()], false), input);
     }
 }

@@ -36,8 +36,14 @@ fn spans(text: &str, mut visit: impl FnMut(&str, bool)) {
     }
 }
 
-fn word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+fn word_char(ch: char) -> bool {
+    if ch.is_ascii() {
+        return ch.is_ascii_alphanumeric() || ch == '_';
+    }
+    // Han prose may touch a term directly. Other letters and combining marks
+    // belong to their word, including accents supplied in decomposed form.
+    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w").expect("word character"));
+    !is_han(ch) && WORD.is_match(ch.encode_utf8(&mut [0; 4]))
 }
 
 fn is_han(ch: char) -> bool {
@@ -52,14 +58,23 @@ fn horizontal(ch: char) -> bool {
         )
 }
 
+fn initial(mut chars: impl Iterator<Item = char>) -> bool {
+    chars.next().is_some_and(|ch| ch.is_ascii_uppercase()) && !chars.next().is_some_and(word_char)
+}
+
+fn list_neighbor(mut chars: impl Iterator<Item = char>) -> bool {
+    matches!(
+        chars.next(),
+        Some('、' | '，' | ',' | '；' | ';' | '.' | '·' | '-')
+    ) && initial(chars.skip_while(|&ch| horizontal(ch)))
+}
+
 // Take the whole run, even when only a prefix (or suffix) is a known term.
 // Otherwise an ambiguous "A P I X" can turn into "API X". (docs-ai 038)
 fn capitals(s: &str) -> &str {
     let mut rest = s;
     let mut end = 0;
-    while rest.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
-        && !rest.as_bytes().get(1).is_some_and(|&b| word_byte(b))
-    {
+    while initial(rest.chars()) {
         let tail = &rest[1..];
         end = s.len() - tail.len();
         rest = tail.trim_start_matches(horizontal);
@@ -76,7 +91,10 @@ fn enumeration(before: &str, after: &str) -> bool {
         .any(|cue| before.ends_with(cue))
         || after
             .strip_prefix(['两', '二', '三', '四', '五', '六', '2', '3', '4', '5', '6'])
-            .is_some_and(|tail| tail.starts_with(['组', '类', '项', '种', '个', '档', '级']))
+            .is_some_and(|tail| {
+                tail.trim_start_matches(horizontal)
+                    .starts_with(['组', '类', '项', '种', '个', '档', '级'])
+            })
 }
 
 const TECHNICAL: &[&str] = &[
@@ -107,12 +125,23 @@ struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    fn longest(&self, text: &str, run: usize) -> Option<(usize, &'a str)> {
+    fn longest(&self, text: &str, run: usize, lower: bool) -> Option<(usize, &'a str)> {
+        let first = text.as_bytes()[0];
+        let first = if lower {
+            first.to_ascii_lowercase()
+        } else {
+            first
+        };
         let mut node = 0;
         let mut found = None;
         let mut split = false;
         for (offset, ch) in text.char_indices() {
-            if horizontal(ch) {
+            if ch.is_whitespace() {
+                // If another initial follows the complete horizontal run,
+                // getting to it would cross a line break.
+                if offset == run && initial(text[offset..].trim_start().chars()) {
+                    break;
+                }
                 split = true;
                 continue;
             }
@@ -126,8 +155,8 @@ impl<'a> Words<'a> {
             if let Some(&word) = self.spelling.get(&node) {
                 let end = offset + 1;
                 if end >= run
-                    && !text.as_bytes().get(end).is_some_and(|&b| word_byte(b))
-                    && (!split || end == run || word.as_bytes()[0] == text.as_bytes()[0])
+                    && !text[end..].starts_with(word_char)
+                    && (!split || end == run || word.as_bytes()[0] == first)
                 {
                     found = Some((end, word));
                 }
@@ -179,13 +208,20 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
             out.push_str(&s.to_lowercase());
         }
     };
-    prose(text, |s, out| {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    spans(text, |s, protected| {
+        at += s.len();
+        if protected {
+            out.push_str(s);
+            return;
+        }
+        // An address like X@example.org can supply the last initial of
+        // this run. Do not restore a shorter term just before the address.
+        let address_initial = initial(text[at..].chars());
         let mut copied = 0;
         for (i, ch) in s.char_indices() {
-            if i < copied
-                || !ch.is_ascii_alphanumeric()
-                || (i > 0 && word_byte(s.as_bytes()[i - 1]))
-            {
+            if i < copied || !ch.is_ascii_alphanumeric() || s[..i].ends_with(word_char) {
                 continue;
             }
             let tail = &s[i..];
@@ -195,13 +231,15 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
             }
             let before = s[..i].trim_end_matches(horizontal);
             let after = tail[run.len()..].trim_start_matches(horizontal);
-            let literal = if run.len() > 1 && enumeration(before, after) {
+            let literal = if run.len() > 1
+                && (enumeration(before, after) || (after.is_empty() && address_initial))
+            {
                 Some((run.len(), run))
             } else {
-                root.longest(tail, run.len())
+                root.longest(tail, run.len(), lower)
             };
             if let Some((len, word)) = literal {
-                plain(&s[copied..i], out);
+                plain(&s[copied..i], &mut out);
                 out.push_str(word);
                 copied = i + len;
                 continue;
@@ -210,22 +248,22 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
                 continue;
             }
             let chinese = before.ends_with(is_han) || after.starts_with(is_han);
-            let separators = ['、', '，', ',', '；', ';', '.', '·', '-'];
             if run.len() == 1
-                && !(chinese || before.ends_with(separators) || after.starts_with(separators))
+                && !(chinese || list_neighbor(before.chars().rev()) || list_neighbor(after.chars()))
             {
                 continue;
             }
-            plain(&s[copied..i], out);
+            plain(&s[copied..i], &mut out);
             if run.len() == 1 {
                 out.push_str(run);
             } else {
-                append_run(out, run, chinese, lower);
+                append_run(&mut out, run, chinese, lower);
             }
             copied = i + run.len();
         }
-        plain(&s[copied..], out);
-    })
+        plain(&s[copied..], &mut out);
+    });
+    out
 }
 
 const TOPICS: &[&str] = &[
