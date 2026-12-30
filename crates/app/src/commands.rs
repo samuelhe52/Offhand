@@ -82,7 +82,7 @@ impl App {
             ),
             "library" => Ok(system::content().clone()),
             "catalog" => Ok(system::catalog()),
-            "active_model" => value(services::active_model(self)),
+            "active_model" => services::active_model(self),
             "search_options" => {
                 value(arg(args, "profileId").and_then(|id| services::search_options(self, id)))
             }

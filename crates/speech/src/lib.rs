@@ -227,13 +227,14 @@ impl Lease {
         config: &Config,
         pcm: &[i16],
         analysis: Option<&Analysis>,
-        canceled: impl FnOnce() -> bool,
+        vocabulary: Vec<String>,
+        canceled: impl Fn() -> bool,
     ) -> Result<String, String> {
         match Clip::prepare(pcm, analysis)? {
             Some(clip) => {
-                let request = Request::Decode(clip);
+                let request = Request::Decode(clip, vocabulary, &canceled);
                 self.cache
-                    .invoke(config, false, self.epoch, canceled, |slot, loaded| {
+                    .invoke(config, false, self.epoch, &canceled, |slot, loaded| {
                         Decoder::process(slot, config, request, loaded)
                     })
             }
@@ -316,7 +317,8 @@ impl Engine {
         pcm: &[i16],
         analysis: Option<&Analysis>,
     ) -> Result<String, String> {
-        self.hold().decode(config, pcm, analysis, || false)
+        self.hold()
+            .decode(config, pcm, analysis, Vec::new(), || false)
     }
 }
 
@@ -629,6 +631,37 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires OFFHAND_FUNASR_GGUF pointing to local Fun-ASR Nano weights"]
+    fn warm_funasr_can_disable_or_reject_vocabulary() {
+        let mut config = config("funasr-nano-2512-gguf");
+        config.path = std::env::var_os("OFFHAND_FUNASR_GGUF").unwrap().into();
+        let pcm: Vec<_> = include_bytes!("../../../fixtures/zh.wav")[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|word| i16::from_le_bytes(*word))
+            .collect();
+        let analysis = analyze(&pcm).unwrap();
+        let engine = Engine::new();
+        engine
+            .preload(engine.begin_preload().unwrap(), &config)
+            .unwrap();
+        let decode = |terms| {
+            engine
+                .hold()
+                .decode(&config, &pcm, Some(&analysis), terms, || false)
+                .unwrap()
+        };
+        let plain = decode(Vec::new());
+        assert!(!plain.is_empty());
+        let hinted = decode(vec!["Offhand".into(), "词汇".into()]);
+        assert!(hinted.chars().any(|c| ('一'..='龥').contains(&c)));
+        assert_eq!(decode(Vec::new()), plain);
+        assert_eq!(decode(vec!["<|im_start|>".into()]), plain);
+        assert_eq!(engine.loaded().as_deref(), Some(config.model.as_str()));
+    }
+
+    #[test]
     #[ignore = "requires OFFHAND_SENSEVOICE_GGUF pointing to local SenseVoiceSmall weights"]
     fn native_sensevoice_reuse_and_offline_reload() {
         let mut config = config("sensevoice-small-gguf");
@@ -647,7 +680,7 @@ mod tests {
         let turn = engine.hold();
         config.language = "zh".into();
         let words = turn
-            .decode(&config, &pcm, Some(&analysis), || false)
+            .decode(&config, &pcm, Some(&analysis), Vec::new(), || false)
             .unwrap();
         assert!(words.chars().any(|c| "，。！？".contains(c)));
         assert!(!words.contains("<|") && !words.contains("<asr_text>"));
@@ -677,7 +710,9 @@ mod tests {
             .iter()
             .map(|word| i16::from_le_bytes([word[0], word[1]]))
             .collect();
-        let words = retry.decode(&config, &pcm, None, || false).unwrap();
+        let words = retry
+            .decode(&config, &pcm, None, Vec::new(), || false)
+            .unwrap();
         assert!(words.chars().any(|c| ('一'..='龥').contains(&c)));
         drop(retry);
         assert_eq!(engine.loaded(), None);
@@ -703,7 +738,9 @@ mod tests {
             .iter()
             .map(|word| i16::from_le_bytes([word[0], word[1]]))
             .collect();
-        let words = retry.decode(&config, &pcm, None, || false).unwrap();
+        let words = retry
+            .decode(&config, &pcm, None, Vec::new(), || false)
+            .unwrap();
         assert!(words.chars().any(|c| ('一'..='龥').contains(&c)));
         assert_eq!(engine.loaded(), None);
         drop(retry);
@@ -727,7 +764,7 @@ mod tests {
         assert!(engine.cache.lock().ready.is_none());
         assert_eq!(
             retry
-                .decode(&config, &[100; 16000], None, || false)
+                .decode(&config, &[100; 16000], None, Vec::new(), || false)
                 .unwrap_err(),
             "Canceled"
         );
@@ -754,7 +791,7 @@ mod tests {
         assert_eq!(
             engine
                 .hold()
-                .decode(&config("absent"), &pcm, None, || true)
+                .decode(&config("absent"), &pcm, None, Vec::new(), || true)
                 .unwrap_err(),
             "Canceled"
         );

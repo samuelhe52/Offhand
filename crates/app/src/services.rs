@@ -12,15 +12,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn active_model(app: &App) -> Result<Option<Model>, String> {
+/// The Words page shows the same selection the local decoder receives.
+pub fn active_model(app: &App) -> Result<Value, String> {
     let p = app.core.store.prefs()?;
     if p.work_mode != "cloud_api" {
-        return Ok(None);
+        return Ok(policy::local_hints(&p).map_or(Value::Null, |hints| {
+            json!({
+                "hints": hints.words,
+                "asciiOnly": hints.ascii_only,
+                "limit": policy::LOCAL_HINT_LIMIT,
+            })
+        }));
     }
-    Ok(policy::cloud(&p, Vec::new()).ok().map(|c| Model {
+    Ok(json!(policy::cloud(&p, Vec::new()).ok().map(|c| Model {
         live: policy::live_eligible(&c),
         ..c.model
-    }))
+    })))
 }
 /// How the service for Ask anything can search the web, or null without one.
 pub fn search_options(app: &App, profile_id: String) -> Result<Value, String> {
@@ -172,7 +179,8 @@ pub async fn test_service(
             let text = spawn_blocking(move || {
                 let config = core.models.config(&p)?;
                 let analysis = offhand_speech::analyze(&pcm).ok();
-                lease.decode(&config, &pcm, analysis.as_ref(), || false)
+                let hints = policy::local_hints(&p).map(|h| h.words).unwrap_or_default();
+                lease.decode(&config, &pcm, analysis.as_ref(), hints, || false)
             })
             .await
             .map_err(message)??;

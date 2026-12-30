@@ -102,9 +102,11 @@ pub fn open_link(app: &App, url: &str) -> Result<(), String> {
     app.shell.open_url(uri.as_str())
 }
 
+const WORD_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
 pub fn read_words(path: PathBuf) -> Result<String, String> {
     let m = path.metadata().map_err(message)?;
-    if !m.is_file() || m.len() > 2_097_152 {
+    if !m.is_file() || m.len() > WORD_FILE_BYTES {
         return Err("word_file_too_large".into());
     }
     std::fs::read_to_string(path).map_err(message)
@@ -117,6 +119,7 @@ pub fn content() -> &'static Value {
     static LIBRARY: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         let mut value: Value = serde_json::from_str(include_str!("../content/library.json"))
             .expect("embedded prompts");
+        value["wordFileBytes"] = WORD_FILE_BYTES.into();
         value["rules"] = serde_json::from_str(if cfg!(target_os = "macos") {
             include_str!("../content/macos.json")
         } else {

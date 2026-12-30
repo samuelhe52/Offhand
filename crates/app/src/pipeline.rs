@@ -107,9 +107,13 @@ impl Job {
         }
         let (raw, model, provider) = if let Some(lease) = self.lease.take() {
             let config = core.models.config(p)?;
-            let raw = lease.decode(&config, &self.samples, analysis.as_ref(), || {
-                self.cancel.is_cancelled()
-            })?;
+            let raw = lease.decode(
+                &config,
+                &self.samples,
+                analysis.as_ref(),
+                std::mem::take(&mut self.session.plan.hints),
+                || self.cancel.is_cancelled(),
+            )?;
             (raw, config.model, "local".to_owned())
         } else {
             let r = tasks::runtime().block_on(async {

@@ -106,11 +106,12 @@ fn volume(path: &Path) -> Option<u8> {
 
 pub(crate) enum Request<'a> {
     Preload,
-    Decode(Clip<'a>),
+    Decode(Clip<'a>, Vec<String>, &'a dyn Fn() -> bool),
 }
 
 pub(crate) struct Decoder {
     session: Session,
+    arch: String,
     languages: Vec<String>,
     options: RunOptions,
     limit: usize,
@@ -142,6 +143,7 @@ impl Decoder {
         };
         Ok(Self {
             session,
+            arch: model.arch(),
             languages: capabilities.languages,
             options,
             limit,
@@ -158,7 +160,7 @@ impl Decoder {
     pub fn process(
         slot: &mut Option<Self>,
         config: &Config,
-        request: Request<'_>,
+        mut request: Request<'_>,
         mut mark_loaded: impl FnMut(bool),
     ) -> Result<String, String> {
         BACKENDS.as_ref().map_err(Clone::clone)?;
@@ -182,10 +184,24 @@ impl Decoder {
                 }
                 let decoder = slot.as_mut().unwrap();
                 gpu = decoder.gpu;
-                match &request {
-                    Request::Decode(clip) => {
+                match &mut request {
+                    Request::Decode(clip, vocabulary, canceled) => {
                         decoder.options.language = language(&config.language, &decoder.languages);
-                        decoder.decode(clip)
+                        // Return hints to the request even on failure: a CPU replay
+                        // needs them, but a warm decoder must not keep them (docs-ai 037).
+                        std::mem::swap(&mut decoder.options.vocabulary, vocabulary);
+                        let result = decoder.decode(clip, *canceled);
+                        std::mem::swap(&mut decoder.options.vocabulary, vocabulary);
+                        // Native tokenizers can reject model-specific control literals
+                        // before decoding. Don't lose the recording over an optional hint.
+                        if !vocabulary.is_empty()
+                            && matches!(result, Err(Error::InvalidArgument(_) | Error::Nul(_)))
+                        {
+                            vocabulary.clear();
+                            decoder.decode(clip, *canceled)
+                        } else {
+                            result
+                        }
                     }
                     Request::Preload => {
                         if cold && gpu {
@@ -204,6 +220,7 @@ impl Decoder {
                     *slot = None;
                     cpu_only = true;
                 }
+                Err(Error::Aborted { .. }) => return Err("Canceled".into()),
                 other => return other.map_err(|e| e.to_string()),
             }
         }
@@ -223,7 +240,11 @@ impl Decoder {
         self.session.run(&samples, &self.options).map(|_| ())
     }
 
-    fn decode(&mut self, clip: &Clip<'_>) -> transcribe_cpp::Result<String> {
+    fn decode(
+        &mut self,
+        clip: &Clip<'_>,
+        canceled: &dyn Fn() -> bool,
+    ) -> transcribe_cpp::Result<String> {
         let mut input = Vec::new();
         let mut output = String::new();
         for part in clip.chunks(self.limit) {
@@ -236,18 +257,195 @@ impl Decoder {
             if input.len() < minimum {
                 input.resize(minimum, 0.0);
             }
-            let decoded = heard(self.session.run(&input, &self.options))?;
+            let decoded = decode_chunk(&self.arch, &mut self.options, canceled, |options| {
+                self.session.run(&input, options)
+            })?;
             append(&mut output, decoded.text);
         }
         Ok(output)
     }
 }
 
+fn decode_chunk(
+    arch: &str,
+    options: &mut RunOptions,
+    canceled: &dyn Fn() -> bool,
+    mut run: impl FnMut(&RunOptions) -> transcribe_cpp::Result<Transcript>,
+) -> transcribe_cpp::Result<Transcript> {
+    // A turn may have ended while the previous native pass held the compute
+    // lock. Don't start another chunk or unhinted retry for a discarded turn.
+    let mut run = |opts: &RunOptions| {
+        if canceled() {
+            Err(Error::Aborted {
+                message: String::new(),
+                partial: None,
+            })
+        } else {
+            run(opts)
+        }
+    };
+    let first = run(options);
+    let stopped = first.is_err();
+    let decoded = heard(first)?;
+    // Parakeet boosts token scores; only these families can copy a text prompt.
+    let text = decoded.text.trim();
+    let echo = match arch {
+        "funasr_nano" => echoes_funasr(text, &options.vocabulary, stopped),
+        "qwen3_asr" => echoes_prompt(text, &options.vocabulary, stopped),
+        _ => false,
+    };
+    if !echo {
+        return Ok(decoded);
+    }
+
+    // Change only the prompt for this chunk. Restore it even on a device error
+    // so the caller can replay the recording with the same hints. (docs-ai 017)
+    let vocabulary = std::mem::take(&mut options.vocabulary);
+    let retry = run(options);
+    options.vocabulary = vocabulary;
+    heard(retry)
+}
+
+fn echoes_funasr(text: &str, vocabulary: &[String], stopped: bool) -> bool {
+    const FRAME: &str = concat!(
+        "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
+        "\n\n\n**上下文信息：**\n\n\n热词列表：["
+    );
+    let Some(block) = text.strip_prefix(FRAME) else {
+        let list = text.strip_prefix("热词列表：[").unwrap_or(text);
+        return echoes_prompt(list, vocabulary, stopped);
+    };
+
+    // The exact native preamble plus one complete hint identifies a copy
+    // even if the instruction after the list was cut short or followed by speech.
+    let list = block.split_once(']').map_or(block, |(list, _)| list);
+    vocabulary.iter().any(|hint| {
+        !hint.is_empty()
+            && list.match_indices(hint).any(|(start, _)| {
+                let end = start + hint.len();
+                (start == 0 || list[..start].ends_with(", "))
+                    && (end == list.len() || list[end..].starts_with(','))
+            })
+    })
+}
+
+fn prompt_char(ch: char) -> Option<char> {
+    match ch {
+        ',' | '，' | '、' | ';' | '；' | '\n' | '|' => Some(','),
+        '+' | '#' => Some(ch),
+        _ => ch.is_alphanumeric().then_some(ch),
+    }
+}
+
+fn echoes_prompt(text: &str, vocabulary: &[String], stopped: bool) -> bool {
+    if vocabulary.len() < 3 || text.is_empty() {
+        return false;
+    }
+
+    // Keep Fun-ASR's commas as hard breaks. A space can be inside a name
+    // (Claude Code) or between two entries in Qwen3-ASR's ordered prompt.
+    let mut letters = Vec::new();
+    let mut boundary = Vec::new();
+    let mut separated = true;
+    for ch in text.chars().flat_map(char::to_lowercase) {
+        if let Some(letter) = prompt_char(ch) {
+            boundary.push(separated || letter == ',');
+            letters.push(letter);
+            separated = letter == ',';
+        } else {
+            separated = true;
+        }
+    }
+    boundary.push(true);
+
+    // Try the actual prompt order before resolving ambiguous names by length.
+    let matches = |ordered| matches_list(&letters, &boundary, vocabulary, stopped, ordered);
+    matches(true) || matches(false)
+}
+
+fn matches_list(
+    letters: &[char],
+    boundary: &[bool],
+    vocabulary: &[String],
+    stopped: bool,
+    ordered: bool,
+) -> bool {
+    let mut distinct: [&[char]; 3] = [&[]; 3];
+    let mut count = 0;
+    let mut covered = 0;
+    let mut joining = false;
+    let mut extra = 0;
+    let mut sequence = vocabulary.iter().cycle();
+    let mut i = 0;
+    while i < letters.len() {
+        if letters[i] == ',' {
+            i += 1;
+            continue;
+        }
+        let prefix = |hint: &str| {
+            let mut end = i;
+            for ch in hint
+                .chars()
+                .flat_map(char::to_lowercase)
+                .filter_map(prompt_char)
+            {
+                if end == letters.len() {
+                    // A native stop can cut off the last name. A fragment
+                    // cannot supply any of the three required distinct names.
+                    return (stopped && count == distinct.len()).then_some(&letters[i..]);
+                }
+                if letters[end] != ch {
+                    return None;
+                }
+                end += 1;
+            }
+            if end == i {
+                return None;
+            }
+            let whole = boundary[end]
+                || (!ordered && (unspaced(letters[end - 1]) || unspaced(letters[end])));
+            whole.then_some(&letters[i..end])
+        };
+        let name = if ordered {
+            sequence.next().and_then(|hint| prefix(hint))
+        } else {
+            vocabulary
+                .iter()
+                .filter_map(|hint| prefix(hint))
+                .max_by_key(|name| name.len())
+        };
+        if let Some(name) = name {
+            if count < distinct.len() && !distinct.contains(&name) {
+                distinct[count] = name;
+                count += 1;
+            }
+            covered += name.len();
+            i += name.len();
+            joining = false;
+        } else {
+            // Only conjunctions may interrupt a list, never ordinary prose.
+            if ordered || count == 0 || joining {
+                return false;
+            }
+            let Some(join) = ["and", "or", "和", "与", "與", "或", "及", "以及", "と"]
+                .into_iter()
+                .find_map(prefix)
+            else {
+                return false;
+            };
+            extra += join.len();
+            i += join.len();
+            joining = true;
+        }
+    }
+    !joining && count == distinct.len() && covered >= 3 * extra
+}
+
 /// The engine stops when one phrase keeps repeating, or when the text grows too long
 /// for the audio, and reports an error with the words so far. A retry would stop at
 /// the same place, so keep those words.
 fn heard(result: transcribe_cpp::Result<Transcript>) -> transcribe_cpp::Result<Transcript> {
-    match result {
+    let mut decoded = match result {
         Err(
             Error::OutputRepetition {
                 partial: Some(partial),
@@ -257,9 +455,11 @@ fn heard(result: transcribe_cpp::Result<Transcript>) -> transcribe_cpp::Result<T
                 partial: Some(partial),
                 ..
             },
-        ) => Ok(*partial),
-        other => other,
-    }
+        ) => *partial,
+        other => other?,
+    };
+    strip_wrappers(&mut decoded.text);
+    Ok(decoded)
 }
 
 // Cap single graphics submissions even on models advertising hours of context.
@@ -289,7 +489,7 @@ fn language(request: &str, available: &[String]) -> Option<String> {
         .cloned()
 }
 
-fn append(output: &mut String, mut text: String) {
+fn strip_wrappers(text: &mut String) {
     // The native family decoders normally strip their own control tokens.
     // Remove leaked tokens, not arbitrary angle-bracketed text or comparisons.
     if let Some((prefix, suffix)) = text.split_once("<asr_text>") {
@@ -306,6 +506,9 @@ fn append(output: &mut String, mut text: String) {
         text.drain(start..start + 2 + end + 2);
         cursor = start;
     }
+}
+
+fn append(output: &mut String, text: String) {
     let words = text.trim();
     if words.is_empty() {
         return;
@@ -372,6 +575,200 @@ mod tests {
     }
 
     #[test]
+    fn a_list_needs_three_distinct_whole_names_and_little_else() {
+        let recites_vocabulary = |text: &str, hints: &[String]| echoes_prompt(text, hints, false);
+        let hints = ["OpenAI", "Rust", "API", "Open AI", "東京", "中文"].map(String::from);
+        assert!(recites_vocabulary("OPEN-AI、東京中文。", &hints));
+        assert!(recites_vocabulary("Rust, API, and 東京", &hints));
+        assert!(!recites_vocabulary("Rust, API, 東京 soon", &hints));
+        assert!(!recites_vocabulary("Open AI, OpenAI, RUST", &hints));
+        assert!(!recites_vocabulary("OpenAI, API, rusty", &hints));
+
+        let overlapping = ["机器", "学习", "机器学习", "Rust"].map(String::from);
+        assert!(!recites_vocabulary("机器学习、Rust", &overlapping));
+
+        let tools = ["OpenAI", "Claude Code", "Codex"].map(String::from);
+        assert!(!recites_vocabulary(
+            "Use OpenAI, Claude Code, and Codex",
+            &tools
+        ));
+        assert!(recites_vocabulary("OpenAI, Claude Code, and Codex", &tools));
+
+        let places = [
+            "Hong Kong",
+            "Disneyland",
+            "Hong Kong Disneyland",
+            "Ocean Park",
+        ]
+        .map(String::from);
+        assert!(recites_vocabulary(
+            "Hong Kong, Disneyland, Hong Kong Disneyland, Ocean Park",
+            &places
+        ));
+        assert!(recites_vocabulary(
+            "Hong Kong、Disneyland、Hong Kong Disneyland、Ocean Park",
+            &places
+        ));
+
+        assert!(recites_vocabulary(
+            "Hong Kong Disneyland Hong Kong Disneyland Ocean Park",
+            &places
+        ));
+
+        let languages = ["C", "C++", "C#"].map(String::from);
+        assert!(recites_vocabulary("C, C++, C#", &languages));
+        assert!(!recites_vocabulary("C, C++, and C#", &languages));
+
+        let titles = ["君と、波にのれたら", "東京", "京都"].map(String::from);
+        assert!(!recites_vocabulary(
+            "今日は君と、波にのれたら 東京 京都",
+            &titles
+        ));
+        assert!(recites_vocabulary("君と、波にのれたら 東京 京都", &titles));
+    }
+
+    #[test]
+    fn only_the_recited_chunk_is_retried_without_hints() {
+        let mut options = RunOptions {
+            vocabulary: vec!["Swift".into(), "Rust".into()],
+            language: Some("en".into()),
+            ..RunOptions::default()
+        };
+        let prompt = concat!(
+            "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
+            "\n\n\n**上下文信息：**\n\n\n热词列表：[Swift, Rust]\n语音转写成en，不进行文本规整："
+        );
+        let mut responses = [prompt, "Just Rust.", "Thanks."].into_iter();
+        let mut run = |opts: &RunOptions| {
+            let text = responses.next().unwrap();
+            assert_eq!(opts.language.as_deref(), Some("en"));
+            assert_eq!(opts.vocabulary.is_empty(), text == "Just Rust.");
+            Ok(Transcript {
+                text: text.into(),
+                ..Transcript::default()
+            })
+        };
+        assert_eq!(
+            decode_chunk("funasr_nano", &mut options, &|| false, &mut run)
+                .unwrap()
+                .text,
+            "Just Rust."
+        );
+        assert_eq!(
+            decode_chunk("funasr_nano", &mut options, &|| false, run)
+                .unwrap()
+                .text,
+            "Thanks."
+        );
+    }
+
+    #[test]
+    fn canceling_during_an_echo_frees_the_decoder_before_the_retry() {
+        let mut options = RunOptions {
+            vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
+            ..RunOptions::default()
+        };
+        let canceled = std::cell::Cell::new(false);
+        let result = decode_chunk("qwen3_asr", &mut options, &|| canceled.get(), |_| {
+            assert!(
+                !canceled.replace(true),
+                "started another inference after cancel"
+            );
+            Ok(Transcript {
+                text: "Swift Rust Dart".into(),
+                ..Transcript::default()
+            })
+        });
+        assert!(matches!(result, Err(Error::Aborted { .. })));
+    }
+
+    #[test]
+    fn only_text_prompts_can_echo_and_only_native_stops_allow_unfinished_hints() {
+        let hints = ["ChatGPT", "OpenAI", "Claude"].map(String::from);
+        let list = "ChatGPT, OpenAI, Claude";
+        let wrapped = "language English<asr_text><|en|>ChatGPT, OpenAI, Claude";
+        let cut = "ChatGPT, OpenAI, Claude, Chat";
+        let short = "ChatGPT, OpenAI, Cla";
+        let prose = "ChatGPT, OpenAI, Claude today";
+        let labeled = "热词列表：[ChatGPT, OpenAI, Claude]";
+        let sentence = "这是热词列表：[ChatGPT, OpenAI, Claude]";
+        let frame = concat!(
+            "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
+            "\n\n\n**上下文信息：**\n\n\n热词列表：["
+        );
+        let prompt = format!("{frame}{list}]\n语音转写：");
+        let partial = format!("{frame}{list}]\n语音转");
+        let spoken = format!("{prompt}Hello there.");
+        let single = format!("{frame}ChatGPT]\n语音转写：");
+        let unrelated = format!("{frame}ChatGPTPlus]\n语音转写：");
+        let prose_after = "热词列表：[ChatGPT, OpenAI, Claude]\n语音转写成文章：";
+        let bare = "热词列表：[ChatGPT]";
+        let newline = "ChatGPT, OpenAI, Claude, Chat\n";
+        for (arch, n, stopped, text, expected) in [
+            ("parakeet", 3, false, wrapped, list),
+            ("qwen3_asr", 3, false, wrapped, "Hello"),
+            ("funasr_nano", 3, false, cut, cut),
+            ("funasr_nano", 3, true, cut, "Hello"),
+            ("funasr_nano", 3, true, short, short),
+            ("funasr_nano", 3, true, prose, prose),
+            ("funasr_nano", 3, false, sentence, sentence),
+            ("qwen3_asr", 3, false, labeled, labeled),
+            ("funasr_nano", 3, false, labeled, "Hello"),
+            ("funasr_nano", 3, false, prose_after, prose_after),
+            ("funasr_nano", 3, false, &prompt, "Hello"),
+            ("funasr_nano", 1, false, &unrelated, &unrelated),
+            ("funasr_nano", 1, false, bare, bare),
+            ("funasr_nano", 3, true, &partial, "Hello"),
+            ("funasr_nano", 3, false, &spoken, "Hello"),
+            ("funasr_nano", 1, false, &single, "Hello"),
+            ("funasr_nano", 3, true, newline, "Hello"),
+        ] {
+            let mut options = RunOptions {
+                vocabulary: hints[..n].to_vec(),
+                ..RunOptions::default()
+            };
+            let decoded = decode_chunk(arch, &mut options, &|| false, |opts| {
+                let hinted = !opts.vocabulary.is_empty();
+                let words = Transcript {
+                    text: if hinted { text } else { "<|en|>Hello" }.into(),
+                    ..Transcript::default()
+                };
+                if hinted && stopped {
+                    Err(Error::OutputTruncated {
+                        message: String::new(),
+                        partial: Some(Box::new(words)),
+                    })
+                } else {
+                    Ok(words)
+                }
+            });
+            assert_eq!(decoded.unwrap().text, expected, "{arch}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_device_loss_retrying_a_partial_list_reaches_gpu_fallback() {
+        let mut options = RunOptions {
+            vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
+            ..RunOptions::default()
+        };
+        let result = decode_chunk("funasr_nano", &mut options, &|| false, |opts| {
+            if opts.vocabulary.is_empty() {
+                return Err(Error::Backend("lost".into()));
+            }
+            Err(Error::OutputRepetition {
+                message: String::new(),
+                partial: Some(Box::new(Transcript {
+                    text: "Swift, Rust, Dart, Swift, Rust, Dart".into(),
+                    ..Transcript::default()
+                })),
+            })
+        });
+        assert!(matches!(result, Err(Error::Backend(_))));
+        assert_eq!(options.vocabulary, ["Swift", "Rust", "Dart"]);
+    }
+
+    #[test]
     fn a_model_on_another_drive_is_copied_into_memory() {
         let here = std::env::temp_dir();
         assert!(!detachable(&here));
@@ -402,7 +799,9 @@ mod tests {
             " <button> now.",
             "Thanks!",
         ] {
-            append(&mut text, part.into());
+            let mut chunk = part.to_owned();
+            strip_wrappers(&mut chunk);
+            append(&mut text, chunk);
         }
         assert_eq!(text, "你好世界。Say <button> now. Thanks!");
     }
