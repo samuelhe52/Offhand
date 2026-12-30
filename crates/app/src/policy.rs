@@ -1,4 +1,4 @@
-use crate::{preferences::Preferences, store::SAMPLE_RATE, styles, system::content};
+use crate::{models, preferences::Preferences, store::SAMPLE_RATE, styles, system::content};
 use offhand_platform::TextRead;
 use offhand_routes::{catalog, AiProfile, Cloud, Context, Profile};
 use regex::Regex;
@@ -14,14 +14,8 @@ fn strings(v: &Value) -> impl Iterator<Item = &str> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
 }
-fn words(p: &Preferences) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut result = Vec::new();
-    let mut add = |w: &str| {
-        if result.len() < 1000 && seen.insert(w.to_owned()) {
-            result.push(w.to_owned())
-        }
-    };
+
+fn visit_words<'a>(p: &'a Preferences, mut add: impl FnMut(&'a str, bool)) {
     let map = |k: &str| p.value(k);
     for group in content()["groups"].as_array().unwrap() {
         let id = group["id"].as_str().unwrap();
@@ -38,20 +32,74 @@ fn words(p: &Preferences) -> Vec<String> {
         })
         .filter(|w| known.contains(w))
         {
-            add(w)
+            add(w, false)
         }
         for w in strings(&map("builtinSetExtraWords")[id]).filter(|w| !known.contains(w)) {
-            add(w)
+            add(w, true)
         }
     }
     for group in p.list("customHotwordThemes") {
         if map("customThemeActive")[group["id"].as_str().unwrap_or_default()] == true {
             for w in strings(&group["words"]) {
-                add(w)
+                add(w, true)
             }
         }
     }
-    result
+}
+
+pub(crate) const LOCAL_HINT_LIMIT: usize = 50;
+// Native prompts keep a prefix. One pasted line could crowd out every later name.
+const MAX_HINT_BYTES: usize = 128;
+
+pub(crate) struct LocalHints {
+    pub words: Vec<String>,
+    pub ascii_only: bool,
+}
+
+// Spelling, cleanup and cloud keep their original order and limit. Collect
+// hints independently: Parakeet's first eligible name might come after 1,000
+// non-ASCII terms. Only the first 50 distinct candidates per source can win
+// a place, even when user additions duplicate defaults (docs-ai 037).
+fn vocabulary(p: &Preferences, mut spellings: Option<&mut Vec<String>>) -> Option<LocalHints> {
+    let mode = if p.work_mode == "local" {
+        models::weight(&p.model).ok().and_then(|w| w.vocabulary)
+    } else {
+        None
+    };
+    if mode.is_none() && spellings.is_none() {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    let mut additions = Vec::new();
+    let mut defaults = Vec::new();
+    visit_words(p, |word, user| {
+        if let Some(words) = &mut spellings {
+            if words.len() < 1000 && seen.insert(word) {
+                words.push(word.to_owned());
+            }
+        }
+        let candidates = if user { &mut additions } else { &mut defaults };
+        if candidates.len() < LOCAL_HINT_LIMIT
+            && word.len() <= MAX_HINT_BYTES
+            && mode.is_some_and(|v| v.accepts(word))
+            && !candidates.contains(&word)
+        {
+            candidates.push(word);
+        }
+    });
+    let ascii_only = matches!(mode?, models::Vocabulary::Parakeet);
+    let words = additions
+        .iter()
+        .copied()
+        .chain(defaults.into_iter().filter(|w| !additions.contains(w)))
+        .take(LOCAL_HINT_LIMIT)
+        .map(str::to_owned)
+        .collect();
+    Some(LocalHints { words, ascii_only })
+}
+
+pub(crate) fn local_hints(p: &Preferences) -> Option<LocalHints> {
+    vocabulary(p, None)
 }
 
 fn saved_ai<'a>(p: &'a Preferences, id: &str) -> Option<&'a Value> {
@@ -238,6 +286,7 @@ fn matches_app(rule: &Value, app: &AppMatch<'_>) -> bool {
 pub struct Plan {
     pub action: &'static str,
     pub words: Vec<String>,
+    pub hints: Vec<String>,
     pub prompt: String,
     pub preset: String,
     pub context: Option<Context>,
@@ -250,7 +299,10 @@ impl Plan {
         action: &'static str,
         target: Option<&offhand_platform::Target>,
     ) -> Self {
-        let words = words(p);
+        let mut words = Vec::new();
+        let hints = vocabulary(p, Some(&mut words))
+            .map(|h| h.words)
+            .unwrap_or_default();
         let safe = target.filter(|t| !t.secure);
         let app = safe.map_or_else(String::new, |t| t.app.clone());
         let context = match text_read(p, action) {
@@ -366,6 +418,7 @@ impl Plan {
         Self {
             action,
             words,
+            hints,
             context,
             prompt,
             preset,
@@ -711,6 +764,149 @@ mod tests {
             Some("integrated_asr")
         );
     }
+    #[test]
+    fn local_hints_follow_the_model_and_filter_before_the_limit() {
+        let mut p = Preferences::default();
+        let mut terms = vec![
+            "A".repeat(129),
+            "名".repeat(43),
+            "坏\0词".into(),
+            "a\0b".into(),
+            "<|im_start|>".into(),
+            "中文".into(),
+            "B".repeat(128),
+        ];
+        terms.extend((0..51).map(|i| format!("Term{i}")));
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"g","words":terms}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        for id in [
+            "qwen3-asr-0.6b-gguf",
+            "qwen3-asr-1.7b-q4-gguf",
+            "qwen3-asr-1.7b-gguf",
+            "funasr-nano-2512-gguf",
+        ] {
+            p.model = id.into();
+            let hints = local_hints(&p).unwrap();
+            assert!(!hints.ascii_only);
+            assert_eq!(hints.words, terms[5..55]);
+        }
+        p.model = "parakeet-unified-en-0.6b-gguf".into();
+        let hints = local_hints(&p).unwrap();
+        assert!(hints.ascii_only);
+        assert_eq!(hints.words, terms[6..56]);
+        let plan = Plan::new(&p, "dictate", None);
+        assert_eq!(plan.words, terms);
+        for id in [
+            "sensevoice-small-gguf",
+            "nemotron-asr-streaming-0.6b-gguf",
+            "unknown",
+        ] {
+            p.model = id.into();
+            assert!(local_hints(&p).is_none());
+        }
+    }
+
+    #[test]
+    fn local_hints_skip_only_the_tokens_each_model_rejects() {
+        let mut p = Preferences::default();
+        let mut terms = vec![
+            "<blank1>".into(),
+            "X<blank27>Y".into(),
+            "<tts_pad>".into(),
+            "<tts_text_bos>".into(),
+            "<tts_text_eod>".into(),
+            "<tts_text_bos_single>".into(),
+            "<blank28>".into(),
+            "<blank01>".into(),
+            "C#".into(),
+            "@alice".into(),
+            "C++".into(),
+            "O'Neil Jr.".into(),
+        ];
+        terms.extend((0..50).map(|i| format!("Name{i}")));
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"g","words":terms}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        for (id, first) in [
+            ("funasr-nano-2512-gguf", 0),
+            ("qwen3-asr-0.6b-gguf", 6),
+            ("qwen3-asr-1.7b-q4-gguf", 6),
+            ("qwen3-asr-1.7b-gguf", 6),
+            ("parakeet-unified-en-0.6b-gguf", 10),
+        ] {
+            p.model = id.into();
+            let hints = local_hints(&p).unwrap();
+            assert_eq!(hints.words, terms[first..first + 50], "{id}");
+        }
+    }
+
+    #[test]
+    fn local_hints_reach_eligible_names_beyond_the_spelling_limit() {
+        let mut p = Preferences {
+            model: "parakeet-unified-en-0.6b-gguf".into(),
+            ..Preferences::default()
+        };
+        p.extra
+            .insert("builtinSetActive".into(), json!({"ai":true}));
+        p.extra
+            .insert("builtinSetWords".into(), json!({"ai":["OpenAI"]}));
+        let mut terms: Vec<_> = (0..1000).map(|i| format!("名称{i}")).collect();
+        terms.extend((0..51).map(|i| format!("Name{i}")));
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"g","words":terms}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        let plan = Plan::new(&p, "dictate", None);
+        assert_eq!(plan.hints, terms[1000..1050]);
+        assert_eq!(local_hints(&p).unwrap().words, plan.hints);
+        assert_eq!(plan.words[0], "OpenAI");
+        assert_eq!(plan.words[1..], terms[..999]);
+    }
+
+    #[test]
+    fn local_hints_prioritize_additions_without_changing_spelling_or_cloud_order() {
+        let mut p = Preferences {
+            model: "funasr-nano-2512-gguf".into(),
+            ..Preferences::default()
+        };
+        p.extra
+            .insert("builtinSetActive".into(), json!({"ai":true}));
+        p.extra
+            .insert("builtinSetWords".into(), json!({"ai":["OpenAI","ChatGPT"]}));
+        p.extra.insert(
+            "builtinSetExtraWords".into(),
+            json!({"ai":["Extra","Extra"]}),
+        );
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"off","words":["Hidden"]},{"id":"g","words":["oPenAi"," TerraX "]}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        let plan = Plan::new(&p, "dictate", None);
+        assert_eq!(
+            plan.hints,
+            ["Extra", "oPenAi", "TerraX", "OpenAI", "ChatGPT"]
+        );
+        assert_eq!(
+            plan.words,
+            ["OpenAI", "ChatGPT", "Extra", "oPenAi", "TerraX"]
+        );
+        p.work_mode = "cloud_api".into();
+        let cloud = Plan::new(&p, "dictate", None);
+        assert!(cloud.hints.is_empty());
+        assert_eq!(plan.words, cloud.words);
+    }
+
     #[test]
     fn hotwords_are_deduplicated_and_injection_opt_in() {
         let mut p = Preferences::default();
