@@ -139,6 +139,7 @@
   "settings.prefs.pasteMethod.directTyping": "Type it",
   "settings.prefs.pasteMethod.remoteTyping": "Press keys (remote desktop)",
   "settings.prefs.pasteMethod.remoteTypingDesc": "Both computers need the same keyboard layout",
+  "settings.prefs.lowercaseAllCaps": "Convert all-caps transcripts to lowercase",
   "settings.prefs.protectClipboard": "Put my clipboard back afterwards",
   "settings.contextAware.title": "Use the text around the cursor",
   "settings.contextAware.model": "Change selected text with",

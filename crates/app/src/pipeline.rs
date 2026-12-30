@@ -27,6 +27,20 @@ pub struct ResultText {
     pub sources: Vec<String>,
 }
 
+fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
+    if p.flag("lowercaseAllCaps")
+        && !raw.chars().any(char::is_lowercase)
+        && raw.chars().any(char::is_uppercase)
+    {
+        let lower = raw.to_lowercase();
+        if words.is_empty() {
+            return lower;
+        }
+        return text::restore_hotwords(&lower, words);
+    }
+    text::restore_hotwords(raw, words)
+}
+
 fn finish(action: &str, p: &Preferences, applied: bool, result: String) -> String {
     if action == "dictate" || (applied && matches!(action, "translate" | "selection")) {
         text::finish(&result, p, !applied)
@@ -98,8 +112,8 @@ impl Job {
         if !plan.words.is_empty() {
             meta.insert("autoAppliedHotwords".into(), json!(plan.words));
         }
-        let text = text::restore_hotwords(raw.trim(), &plan.words);
         record.asr_text = raw.trim().into();
+        let text = transcript(&record.asr_text, p, &plan.words);
         record.llm_text.clear();
         record.status = "done".into();
         let mut output = None;
@@ -254,6 +268,19 @@ mod tests {
         models::Models,
         store::{read_pcm, Store},
     };
+    #[test]
+    fn only_all_caps_speech_is_lowercased_before_restoring_spellings() {
+        let mut p = Preferences::default();
+        assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "café at 5!");
+        assert_eq!(transcript("Try NASA", &p, &[]), "Try NASA");
+        assert_eq!(
+            transcript("TRY OFFHAND", &p, &["Offhand".into()]),
+            "try Offhand"
+        );
+        p.extra.insert("lowercaseAllCaps".into(), false.into());
+        assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "CAFÉ AT 5!");
+    }
+
     #[test]
     fn replacements_follow_successful_edits_but_not_answers_or_errors() {
         let mut p = Preferences::default();

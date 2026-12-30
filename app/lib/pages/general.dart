@@ -31,6 +31,10 @@ class GeneralPage extends StatelessWidget {
               'muteSystemAudioWhileRecording',
               title: l('settings.prefs.muteSystemAudio'),
             ),
+            PrefToggle(
+              'lowercaseAllCaps',
+              title: l('settings.prefs.lowercaseAllCaps'),
+            ),
             if (mac)
               OptionsRow(
                 title: l('settings.prefs.pasteMethod'),

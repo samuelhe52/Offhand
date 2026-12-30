@@ -139,6 +139,7 @@
   "settings.prefs.pasteMethod.directTyping": "逐字输入",
   "settings.prefs.pasteMethod.remoteTyping": "模拟按键（远程桌面）",
   "settings.prefs.pasteMethod.remoteTypingDesc": "两台电脑的键盘布局要一致",
+  "settings.prefs.lowercaseAllCaps": "将全大写的听写结果转为小写",
   "settings.prefs.protectClipboard": "插入后恢复剪贴板",
   "settings.contextAware.title": "使用光标附近的文字",
   "settings.contextAware.model": "处理选中文字使用",

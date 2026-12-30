@@ -89,6 +89,7 @@ const PORTABLE: &[(&str, Kind)] = &[
     ("overlayWidth", Kind::Text),
     ("streamingDisplayEnabled", Kind::Flag),
     ("injectHotwordsToPrompt", Kind::Flag),
+    ("lowercaseAllCaps", Kind::Flag),
     ("textPostProcess", Kind::Flags),
     ("textReplacements", Kind::Rows),
     ("activePresetId", Kind::Text),

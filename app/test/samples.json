@@ -1035,6 +1035,7 @@
     "localAsr.modelId": "sensevoice-small-gguf",
     "localAsr.unloadIdleSeconds": null,
     "logRetentionDays": 30,
+    "lowercaseAllCaps": true,
     "micNoiseSuppression": true,
     "muteSystemAudioWhileRecording": false,
     "onboardingComplete": false,

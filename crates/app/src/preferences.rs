@@ -56,6 +56,7 @@ pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
         // The built-in rules are off until the person saves them.
         "appPromptRules": [],
 
+        "lowercaseAllCaps": true,
         "textPostProcess": {
             "autoSegment": true,
             "normalizeNumbers": true,
