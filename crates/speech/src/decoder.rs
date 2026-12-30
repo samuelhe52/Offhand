@@ -236,11 +236,93 @@ impl Decoder {
             if input.len() < minimum {
                 input.resize(minimum, 0.0);
             }
-            let decoded = heard(self.session.run(&input, &self.options))?;
+            let decoded = decode_chunk(&mut self.options, |options| {
+                self.session.run(&input, options)
+            })?;
             append(&mut output, decoded.text);
         }
         Ok(output)
     }
+}
+
+fn decode_chunk(
+    options: &mut RunOptions,
+    mut run: impl FnMut(&RunOptions) -> transcribe_cpp::Result<Transcript>,
+) -> transcribe_cpp::Result<Transcript> {
+    let decoded = heard(run(options))?;
+    if !recites_vocabulary(&decoded.text, &options.vocabulary) {
+        return Ok(decoded);
+    }
+
+    // Change only the prompt for this chunk. Restore it even on a device error
+    // so the caller can replay the recording with the same hints. (docs-ai 017)
+    let vocabulary = std::mem::take(&mut options.vocabulary);
+    let retry = run(options);
+    options.vocabulary = vocabulary;
+    heard(retry)
+}
+
+fn recites_vocabulary(text: &str, vocabulary: &[String]) -> bool {
+    if vocabulary.len() < 3 || text.is_empty() {
+        return false;
+    }
+
+    // Ignore separators for coverage, but remember word boundaries so e.g.
+    // "API" can't match inside "capital". Chinese and Japanese need no spaces.
+    let mut letters = Vec::new();
+    let mut boundary = Vec::new();
+    let mut separated = true;
+    for ch in text.chars().flat_map(char::to_lowercase) {
+        if ch.is_alphanumeric() {
+            let standalone = unspaced(ch);
+            boundary.push(separated || standalone);
+            letters.push(ch);
+            separated = standalone;
+        } else {
+            separated = true;
+        }
+    }
+    boundary.push(true);
+
+    // Prefer the longest name at each start, regardless of vocabulary order.
+    let mut longest = vec![0; letters.len()];
+    let mut term = Vec::new();
+    for hint in vocabulary {
+        term.clear();
+        term.extend(
+            hint.chars()
+                .flat_map(char::to_lowercase)
+                .filter(|c| c.is_alphanumeric()),
+        );
+        if term.is_empty() {
+            continue;
+        }
+        for (i, part) in letters.windows(term.len()).enumerate() {
+            if boundary[i] && boundary[i + term.len()] && part == term {
+                longest[i] = longest[i].max(term.len());
+            }
+        }
+    }
+
+    let mut distinct: [&[char]; 3] = [&[]; 3];
+    let mut count = 0;
+    let mut covered = 0;
+    let mut i = 0;
+    while i < letters.len() {
+        let len = longest[i];
+        if len == 0 {
+            i += 1;
+            continue;
+        }
+        let name = &letters[i..i + len];
+        if count < distinct.len() && !distinct.contains(&name) {
+            distinct[count] = name;
+            count += 1;
+        }
+        covered += len;
+        i += len;
+    }
+    count == distinct.len() && covered * 4 >= letters.len() * 3
 }
 
 /// The engine stops when one phrase keeps repeating, or when the text grows too long
@@ -369,6 +451,65 @@ mod tests {
         };
         assert!(heard(Err(empty)).is_err());
         assert!(heard(Err(Error::Backend("lost".into()))).is_err());
+    }
+
+    #[test]
+    fn a_list_needs_three_distinct_whole_names_and_little_else() {
+        let hints = ["OpenAI", "Rust", "API", "Open AI", "東京", "中文"].map(String::from);
+        assert!(recites_vocabulary("OPEN-AI、東京中文。", &hints));
+        assert!(recites_vocabulary("Rust, API, 東京 now", &hints));
+        assert!(!recites_vocabulary("Rust, API, 東京 soon", &hints));
+        assert!(!recites_vocabulary("Open AI, OpenAI, RUST", &hints));
+        assert!(!recites_vocabulary("OpenAI, API, rusty", &hints));
+
+        let overlapping = ["机器", "学习", "机器学习", "Rust"].map(String::from);
+        assert!(!recites_vocabulary("机器学习、Rust", &overlapping));
+    }
+
+    #[test]
+    fn only_the_recited_chunk_is_retried_without_hints() {
+        let mut options = RunOptions {
+            vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
+            language: Some("en".into()),
+            ..RunOptions::default()
+        };
+        let mut responses = ["Swift, Rust, Dart.", "Just Rust.", "Thanks."].into_iter();
+        let mut run = |opts: &RunOptions| {
+            let text = responses.next().unwrap();
+            assert_eq!(opts.language.as_deref(), Some("en"));
+            assert_eq!(opts.vocabulary.is_empty(), text == "Just Rust.");
+            Ok(Transcript {
+                text: text.into(),
+                ..Transcript::default()
+            })
+        };
+        assert_eq!(
+            decode_chunk(&mut options, &mut run).unwrap().text,
+            "Just Rust."
+        );
+        assert_eq!(decode_chunk(&mut options, run).unwrap().text, "Thanks.");
+    }
+
+    #[test]
+    fn a_device_loss_retrying_a_partial_list_reaches_gpu_fallback() {
+        let mut options = RunOptions {
+            vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
+            ..RunOptions::default()
+        };
+        let result = decode_chunk(&mut options, |opts| {
+            if opts.vocabulary.is_empty() {
+                return Err(Error::Backend("lost".into()));
+            }
+            Err(Error::OutputRepetition {
+                message: String::new(),
+                partial: Some(Box::new(Transcript {
+                    text: "Swift, Rust, Dart, Swift, Rust, Dart".into(),
+                    ..Transcript::default()
+                })),
+            })
+        });
+        assert!(matches!(result, Err(Error::Backend(_))));
+        assert_eq!(options.vocabulary, ["Swift", "Rust", "Dart"]);
     }
 
     #[test]
