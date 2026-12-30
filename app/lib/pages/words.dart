@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../app_page.dart';
@@ -116,8 +117,15 @@ class _WordsPageState extends State<WordsPage> {
 }
 
 /// Who else is told about the words, and what keeps them from being used.
-class _UsedBy extends StatelessWidget {
+class _UsedBy extends StatefulWidget {
   const _UsedBy();
+
+  @override
+  State<_UsedBy> createState() => _UsedByState();
+}
+
+class _UsedByState extends State<_UsedBy> {
+  bool _showHints = false;
 
   /// Services with a word list take this many in one request.
   static const _cap = 100;
@@ -128,13 +136,14 @@ class _UsedBy extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:prefs, :l) = desktop;
+    final Desktop(:prefs, :l, :t) = desktop;
     final cloud = prefs.text('workMode') == 'cloud_api';
     final count = desktop.activeWords.length;
     return ActiveModel(
       builder: (model, {required known}) {
+        final hints = model?['hints'] as List?;
         final path = _path(model, live: prefs.flag('streamingDisplayEnabled'));
-        final status = !known || cloud && model == null
+        final status = !known || hints != null || cloud && model == null
             ? ''
             : path == null || path == 'none'
             ? 'notSent'
@@ -145,6 +154,34 @@ class _UsedBy extends StatelessWidget {
             : '';
         return SettingSection(
           rows: [
+            if (hints != null && hints.length < count) ...[
+              SettingRow(
+                key: const ValueKey('hints'),
+                title: t(
+                  'Recognition hints: ${hints.length} of $count words',
+                  '识别提示词：${hints.length} / $count',
+                ),
+                subtitle: model!['asciiOnly'] == true
+                    ? t(
+                        'Up to ${model['limit']} ASCII words, yours first.',
+                        '最多使用 ${model['limit']} 个 ASCII 词语，优先使用你添加的词。',
+                      )
+                    : t(
+                        'Up to ${model['limit']} words, yours first.',
+                        '最多使用 ${model['limit']} 个词，优先使用你添加的词。',
+                      ),
+                end: hints.isEmpty ? null : Glyphs.chevronDown,
+                turned: _showHints,
+                onTap: hints.isEmpty
+                    ? null
+                    : () => setState(() => _showHints = !_showHints),
+              ),
+              if (_showHints && hints.isNotEmpty)
+                ExplanationRow(
+                  hints.join(t(', ', '、')),
+                  key: const ValueKey('hintWords'),
+                ),
+            ],
             if (status.isNotEmpty)
               WarningRow(
                 key: ValueKey(status),
