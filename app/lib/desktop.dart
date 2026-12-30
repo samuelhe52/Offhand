@@ -163,13 +163,18 @@ class Desktop extends ChangeNotifier {
       }
       // The figures of today and of the last days. A timer until midnight
       // would stand still while the computer sleeps.
-      if (!ready || _readingHistory != null) return;
+      if (!ready || _readingHistory != null || _zoneDelay != null) return;
+      if (historyProblem.isNotEmpty) {
+        if (_retryOnce) unawaited(refreshHistory());
+        return;
+      }
       final now = _now();
-      if (now.year != today.year ||
+      if ((now.timeZoneName, now.timeZoneOffset) != _zone) {
+        timeChanged();
+      } else if (now.year != today.year ||
           now.month != today.month ||
-          now.day != today.day ||
-          (now.timeZoneName, now.timeZoneOffset, _clockVersion) != _zone) {
-        unawaited(refreshHistory().catchError(error));
+          now.day != today.day) {
+        unawaited(refreshHistory());
       } else if (hour != now.hour) {
         hour = now.hour;
         if (prefs.json['usageRange'] == 'today') notifyListeners();
@@ -267,27 +272,41 @@ class Desktop extends ChangeNotifier {
     refreshHealth().catchError(error),
     readPrefs().catchError(error),
     devices().catchError(error),
+    if (historyProblem.isNotEmpty && _readingHistory == null) refreshHistory(),
   ]);
 
   final DateTime Function() _now;
   // A local DateTime can report a different offset after a system change.
   // Remember the values at query time, not the instant that supplied them.
-  (String, Duration, int)? _zone;
+  (String, Duration)? _zone;
+  Timer? _zoneDelay;
 
-  // Two zones can agree now but place past dictations on different days.
-  // Coalesce system notifications at the next clock check, including any
-  // received during a History read.
-  int _clockVersion = 0;
-  void timeChanged() => _clockVersion++;
+  /// Two zones can agree now but place past dictations on different days.
+  /// Chrono caches zone rules per worker for one second. Drop any read in
+  /// flight and fold edits during that second into the fresh read.
+  void timeChanged() {
+    _readingHistory = null;
+    _zoneDelay?.cancel();
+    _zoneDelay = Timer(const Duration(milliseconds: 1100), () {
+      _zoneDelay = null;
+      unawaited(refreshHistory().catchError(error));
+    });
+  }
 
   /// Local calendar components in UTC, never converted as an instant.
   late DateTime today = _now();
   late int hour = today.hour;
   Future<List<Object?>>? _readingHistory;
 
+  /// Keep the last snapshot on screen. Retry once on the next tick, then
+  /// when the window returns or the person asks from Usage.
+  String historyProblem = '';
+  bool _retryOnce = false;
+
   Future<void> refreshHistory() async {
+    if (_zoneDelay != null && ready) return;
     final now = _now();
-    final zone = (now.timeZoneName, now.timeZoneOffset, _clockVersion);
+    final zone = (now.timeZoneName, now.timeZoneOffset);
     final request = _readingHistory = Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
@@ -301,7 +320,15 @@ class Desktop extends ChangeNotifier {
       _zone = zone;
       hour = now.hour;
       recent = (rows! as List).cast<Json>();
+      historyProblem = '';
       historyVersion++;
+      notifyListeners();
+    } catch (failure) {
+      if (request != _readingHistory) return;
+      if (!ready) rethrow;
+      _retryOnce = historyProblem.isEmpty;
+      historyProblem = '$failure';
+      if (_retryOnce && page.value != AppPage.usage) error(failure);
       notifyListeners();
     } finally {
       if (request == _readingHistory) _readingHistory = null;
@@ -395,6 +422,8 @@ class Desktop extends ChangeNotifier {
   @override
   void dispose() {
     _retry?.cancel();
+    _zoneDelay?.cancel();
+    _readingHistory = null;
     unawaited(_events.cancel());
     unawaited(_notices.close());
     download.dispose();

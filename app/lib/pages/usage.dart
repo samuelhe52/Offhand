@@ -31,6 +31,19 @@ class UsagePage extends StatelessWidget {
           onChanged: (range) => desktop.save({'usageRange': range}),
         ),
         const SizedBox(key: ValueKey('gap'), height: 16),
+        if (desktop.historyProblem.isNotEmpty)
+          SettingSection(
+            key: const ValueKey('problem'),
+            rows: [
+              WarningRow(
+                desktop.historyProblem,
+                action: TextButton(
+                  onPressed: desktop.refreshHistory,
+                  child: Text(l('common.retry')),
+                ),
+              ),
+            ],
+          ),
         Padding(
           key: const ValueKey('words'),
           padding: const EdgeInsets.only(bottom: 12),

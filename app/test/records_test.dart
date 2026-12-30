@@ -483,13 +483,50 @@ void main() {
       };
       await openApp(tester, core);
       expect(find.text('0'), findsOneWidget);
-      back = 6;
+      // The clock tick and a History edit both arrive while the native
+      // worker can still return the old zone's dates.
+      await tester.pump(const Duration(milliseconds: 900));
       await fromWindow(tester, 'timeChanged', null);
+      await tester.pump(const Duration(milliseconds: 200));
+      core.send('history-changed', null);
+      await tester.pump(const Duration(milliseconds: 800));
+      back = 6;
       await tester.pump(const Duration(seconds: 2));
       await settle(tester);
       expect(find.text('45'), findsOneWidget);
     },
   );
+
+  testApp('Usage catches up after a transient failure reading a restore', (
+    tester,
+  ) async {
+    final core = filled();
+    await openApp(tester, core, page: AppPage.usage);
+    core.replies.remove('statistics');
+    core.failures['statistics'] = 'History is busy';
+    await tell(tester, core, 'history-changed', {'replaced': true});
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+    await closePanel(tester);
+    expect(find.text('0'), findsOneWidget);
+  });
+
+  testApp('Usage offers a retry if History remains unavailable', (
+    tester,
+  ) async {
+    final core = filled();
+    await openApp(tester, core, page: AppPage.usage);
+    core.replies.remove('statistics');
+    core.replies['query_history'] = (_) => throw CoreError('History is busy');
+    await tell(tester, core, 'history-changed');
+    await tester.pump(const Duration(seconds: 6));
+    expect(inPanel(find.text('History is busy')), findsOneWidget);
+    core.replies.remove('query_history');
+    await tap(tester, inPanel(find.text('Retry')));
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+    expect(find.text('History is busy'), findsNothing);
+  });
 
   testApp('a same-day offset change moves the words to the new hour', (
     tester,
@@ -505,7 +542,7 @@ void main() {
     await desktop.load();
     expect(desktop.totals.hours[9], 16);
     clock.timeZoneOffset = const Duration(hours: -5);
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 4));
     expect(desktop.totals.hours[9], 0);
     expect(desktop.totals.hours[12], 16);
   });
