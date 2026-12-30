@@ -252,7 +252,16 @@ void main() {
         everyElement(lessThanOrEqualTo(9)),
       );
       expect(files.map((f) => f['path']).toSet(), hasLength(files.length));
-      expect(parts.expand(parseWords), orderedEquals(words));
+      final saved = {for (final f in files) f['path'] as String: f['text']};
+      core.replies['read_words'] = (args) => saved[args['path']];
+      answer(
+        tester,
+        'offhand/files',
+        (_) => saved.keys.toList().reversed.toList(),
+      );
+      await tap(tester, await reach(tester, _button('Import words')));
+      await tap(tester, find.widgetWithText(TextButton, 'Import'));
+      expect(desktop.ownGroups.single.words, orderedEquals(words));
       await tester.pump(const Duration(seconds: 10));
     },
   );

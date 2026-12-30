@@ -113,11 +113,15 @@ Future<void> exportWords(Desktop desktop, Iterable<String> words) async {
     final title = desktop.t('Export words', '导出词语');
     for (final (i, text) in files.indexed) {
       final part = i + 1;
+      final number = part.toString().padLeft(
+        files.length.toString().length,
+        '0',
+      );
       final path = await Files.save(
         title: files.length == 1 ? title : '$title ($part/${files.length})',
         name: files.length == 1
             ? 'offhand-hotwords.txt'
-            : 'offhand-hotwords-$part.txt',
+            : 'offhand-hotwords-$number.txt',
         extensions: _files,
       );
       if (path == null) return;
@@ -129,24 +133,28 @@ Future<void> exportWords(Desktop desktop, Iterable<String> words) async {
   }
 }
 
-/// Asks for a file, and then where its words go.
+/// Import selected files together in filename order, including numbered parts.
 Future<void> importWords(BuildContext context) async {
   final desktop = Desktop.of(context);
   final root = Navigator.of(context, rootNavigator: true).context;
   final Desktop(:core, :t) = desktop;
   try {
-    final path = (await Files.open(
+    final files = await Files.open(
       title: t('Import words', '导入词语'),
       extensions: _files,
-    )).firstOrNull;
-    if (path == null) return;
-    final words = parseWords(
-      await core.call('read_words', {'path': path}) as String,
+      multiple: true,
     );
+    if (files.isEmpty) return;
+    final paths = files.length == 1 ? files : (files.toList()..sort());
+    final words = <String>{};
+    for (final path in paths) {
+      final text = await core.call('read_words', {'path': path}) as String;
+      words.addAll(parseWords(text));
+    }
     if (words.isEmpty) {
       return desktop.inform(t('There are no words in this file.', '文件中没有词语。'));
     }
-    final name = path
+    final name = paths.first
         .split(RegExp(r'[\\/]'))
         .last
         .replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '');
@@ -154,7 +162,7 @@ Future<void> importWords(BuildContext context) async {
       await showFloatingDialog<void>(
         context: root,
         dismissible: false,
-        child: _ImportDialog(name: name, words: words),
+        child: _ImportDialog(name: name, words: words.toList()),
       );
     }
   } catch (failure) {
