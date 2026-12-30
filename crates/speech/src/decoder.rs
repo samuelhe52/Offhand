@@ -106,7 +106,7 @@ fn volume(path: &Path) -> Option<u8> {
 
 pub(crate) enum Request<'a> {
     Preload,
-    Decode(Clip<'a>, Vec<String>),
+    Decode(Clip<'a>, Vec<String>, &'a dyn Fn() -> bool),
 }
 
 pub(crate) struct Decoder {
@@ -185,12 +185,12 @@ impl Decoder {
                 let decoder = slot.as_mut().unwrap();
                 gpu = decoder.gpu;
                 match &mut request {
-                    Request::Decode(clip, vocabulary) => {
+                    Request::Decode(clip, vocabulary, canceled) => {
                         decoder.options.language = language(&config.language, &decoder.languages);
                         // Return hints to the request even on failure: a CPU replay
                         // needs them, but a warm decoder must not keep them (docs-ai 037).
                         std::mem::swap(&mut decoder.options.vocabulary, vocabulary);
-                        let result = decoder.decode(clip);
+                        let result = decoder.decode(clip, *canceled);
                         std::mem::swap(&mut decoder.options.vocabulary, vocabulary);
                         // Native tokenizers can reject model-specific control literals
                         // before decoding. Don't lose the recording over an optional hint.
@@ -198,7 +198,7 @@ impl Decoder {
                             && matches!(result, Err(Error::InvalidArgument(_) | Error::Nul(_)))
                         {
                             vocabulary.clear();
-                            decoder.decode(clip)
+                            decoder.decode(clip, *canceled)
                         } else {
                             result
                         }
@@ -220,6 +220,7 @@ impl Decoder {
                     *slot = None;
                     cpu_only = true;
                 }
+                Err(Error::Aborted { .. }) => return Err("Canceled".into()),
                 other => return other.map_err(|e| e.to_string()),
             }
         }
@@ -239,7 +240,11 @@ impl Decoder {
         self.session.run(&samples, &self.options).map(|_| ())
     }
 
-    fn decode(&mut self, clip: &Clip<'_>) -> transcribe_cpp::Result<String> {
+    fn decode(
+        &mut self,
+        clip: &Clip<'_>,
+        canceled: &dyn Fn() -> bool,
+    ) -> transcribe_cpp::Result<String> {
         let mut input = Vec::new();
         let mut output = String::new();
         for part in clip.chunks(self.limit) {
@@ -252,7 +257,7 @@ impl Decoder {
             if input.len() < minimum {
                 input.resize(minimum, 0.0);
             }
-            let decoded = decode_chunk(&self.arch, &mut self.options, |options| {
+            let decoded = decode_chunk(&self.arch, &mut self.options, canceled, |options| {
                 self.session.run(&input, options)
             })?;
             append(&mut output, decoded.text);
@@ -264,8 +269,21 @@ impl Decoder {
 fn decode_chunk(
     arch: &str,
     options: &mut RunOptions,
+    canceled: &dyn Fn() -> bool,
     mut run: impl FnMut(&RunOptions) -> transcribe_cpp::Result<Transcript>,
 ) -> transcribe_cpp::Result<Transcript> {
+    // A turn may have ended while the previous native pass held the compute
+    // lock. Don't start another chunk or unhinted retry for a discarded turn.
+    let mut run = |opts: &RunOptions| {
+        if canceled() {
+            Err(Error::Aborted {
+                message: String::new(),
+                partial: None,
+            })
+        } else {
+            run(opts)
+        }
+    };
     let first = run(options);
     let stopped = first.is_err();
     let decoded = heard(first)?;
@@ -597,15 +615,37 @@ mod tests {
             })
         };
         assert_eq!(
-            decode_chunk("funasr_nano", &mut options, &mut run)
+            decode_chunk("funasr_nano", &mut options, &|| false, &mut run)
                 .unwrap()
                 .text,
             "Just Rust."
         );
         assert_eq!(
-            decode_chunk("funasr_nano", &mut options, run).unwrap().text,
+            decode_chunk("funasr_nano", &mut options, &|| false, run)
+                .unwrap()
+                .text,
             "Thanks."
         );
+    }
+
+    #[test]
+    fn canceling_during_an_echo_frees_the_decoder_before_the_retry() {
+        let mut options = RunOptions {
+            vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
+            ..RunOptions::default()
+        };
+        let canceled = std::cell::Cell::new(false);
+        let result = decode_chunk("qwen3_asr", &mut options, &|| canceled.get(), |_| {
+            assert!(
+                !canceled.replace(true),
+                "started another inference after cancel"
+            );
+            Ok(Transcript {
+                text: "Swift Rust Dart".into(),
+                ..Transcript::default()
+            })
+        });
+        assert!(matches!(result, Err(Error::Aborted { .. })));
     }
 
     #[test]
@@ -632,7 +672,7 @@ mod tests {
             ("qwen3_asr", false, labeled, labeled),
             ("funasr_nano", false, labeled, "Hello"),
         ] {
-            let decoded = decode_chunk(arch, &mut options, |opts| {
+            let decoded = decode_chunk(arch, &mut options, &|| false, |opts| {
                 let hinted = !opts.vocabulary.is_empty();
                 let words = Transcript {
                     text: if hinted { text } else { "<|en|>Hello" }.into(),
@@ -657,7 +697,7 @@ mod tests {
             vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
             ..RunOptions::default()
         };
-        let result = decode_chunk("funasr_nano", &mut options, |opts| {
+        let result = decode_chunk("funasr_nano", &mut options, &|| false, |opts| {
             if opts.vocabulary.is_empty() {
                 return Err(Error::Backend("lost".into()));
             }

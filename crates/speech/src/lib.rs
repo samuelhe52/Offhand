@@ -228,13 +228,13 @@ impl Lease {
         pcm: &[i16],
         analysis: Option<&Analysis>,
         vocabulary: Vec<String>,
-        canceled: impl FnOnce() -> bool,
+        canceled: impl Fn() -> bool,
     ) -> Result<String, String> {
         match Clip::prepare(pcm, analysis)? {
             Some(clip) => {
-                let request = Request::Decode(clip, vocabulary);
+                let request = Request::Decode(clip, vocabulary, &canceled);
                 self.cache
-                    .invoke(config, false, self.epoch, canceled, |slot, loaded| {
+                    .invoke(config, false, self.epoch, &canceled, |slot, loaded| {
                         Decoder::process(slot, config, request, loaded)
                     })
             }
