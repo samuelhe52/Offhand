@@ -256,13 +256,13 @@ fn decode_chunk(
     let stopped = first.is_err();
     let decoded = heard(first)?;
     // Parakeet boosts token scores; only these families can copy a text prompt.
-    let text = decoded.text.trim_start();
-    let list = match arch {
-        "funasr_nano" => funasr_list(text, options.language.as_deref()),
-        "qwen3_asr" => text,
-        _ => return Ok(decoded),
+    let text = decoded.text.trim();
+    let echo = match arch {
+        "funasr_nano" => echoes_funasr(text, &options.vocabulary, stopped),
+        "qwen3_asr" => echoes_prompt(text, &options.vocabulary, stopped),
+        _ => false,
     };
-    if !echoes_prompt(list, &options.vocabulary, stopped) {
+    if !echo {
         return Ok(decoded);
     }
 
@@ -274,30 +274,27 @@ fn decode_chunk(
     heard(retry)
 }
 
-// Match only the framing emitted by transcribe-cpp's Fun-ASR Nano prompt.
-fn funasr_list<'a>(text: &'a str, language: Option<&str>) -> &'a str {
-    const CONTEXT: &str = concat!(
+fn echoes_funasr(text: &str, vocabulary: &[String], stopped: bool) -> bool {
+    const FRAME: &str = concat!(
         "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
-        "\n\n\n**上下文信息：**\n\n\n"
+        "\n\n\n**上下文信息：**\n\n\n热词列表：["
     );
-    let Some(block) = text
-        .strip_prefix(CONTEXT)
-        .unwrap_or(text)
-        .strip_prefix("热词列表：[")
-    else {
-        return text;
+    let Some(block) = text.strip_prefix(FRAME) else {
+        let list = text.strip_prefix("热词列表：[").unwrap_or(text);
+        return echoes_prompt(list, vocabulary, stopped);
     };
-    let Some((list, instruction)) = block.trim_end().rsplit_once("]\n语音转写") else {
-        return block;
-    };
-    match instruction
-        .strip_suffix("，不进行文本规整：")
-        .or_else(|| instruction.strip_suffix('：'))
-    {
-        Some("") if language.is_none() => list,
-        Some(rest) if language.is_some() && rest.strip_prefix('成') == language => list,
-        _ => text,
-    }
+
+    // The exact native preamble plus one complete hint identifies a copy
+    // even if the instruction after the list was cut short or followed by speech.
+    let list = block.split_once(']').map_or(block, |(list, _)| list);
+    vocabulary.iter().any(|hint| {
+        !hint.is_empty()
+            && list.match_indices(hint).any(|(start, _)| {
+                let end = start + hint.len();
+                (start == 0 || list[..start].ends_with(", "))
+                    && (end == list.len() || list[end..].starts_with(','))
+            })
+    })
 }
 
 fn prompt_char(ch: char) -> Option<char> {
@@ -601,13 +598,13 @@ mod tests {
     #[test]
     fn only_the_recited_chunk_is_retried_without_hints() {
         let mut options = RunOptions {
-            vocabulary: vec!["Swift".into(), "Rust".into(), "Dart".into()],
+            vocabulary: vec!["Swift".into(), "Rust".into()],
             language: Some("en".into()),
             ..RunOptions::default()
         };
         let prompt = concat!(
             "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
-            "\n\n\n**上下文信息：**\n\n\n热词列表：[Swift, Rust, Dart]\n语音转写成en，不进行文本规整："
+            "\n\n\n**上下文信息：**\n\n\n热词列表：[Swift, Rust]\n语音转写成en，不进行文本规整："
         );
         let mut responses = [prompt, "Just Rust.", "Thanks."].into_iter();
         let mut run = |opts: &RunOptions| {
@@ -633,10 +630,7 @@ mod tests {
 
     #[test]
     fn only_text_prompts_can_echo_and_only_native_stops_allow_unfinished_hints() {
-        let mut options = RunOptions {
-            vocabulary: vec!["ChatGPT".into(), "OpenAI".into(), "Claude".into()],
-            ..RunOptions::default()
-        };
+        let hints = ["ChatGPT", "OpenAI", "Claude"].map(String::from);
         let list = "ChatGPT, OpenAI, Claude";
         let wrapped = "language English<asr_text><|en|>ChatGPT, OpenAI, Claude";
         let cut = "ChatGPT, OpenAI, Claude, Chat";
@@ -644,24 +638,41 @@ mod tests {
         let prose = "ChatGPT, OpenAI, Claude today";
         let labeled = "热词列表：[ChatGPT, OpenAI, Claude]";
         let sentence = "这是热词列表：[ChatGPT, OpenAI, Claude]";
-        let prompt = concat!(
+        let frame = concat!(
             "请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。",
-            "\n\n\n**上下文信息：**\n\n\n热词列表：[ChatGPT, OpenAI, Claude]\n语音转写："
+            "\n\n\n**上下文信息：**\n\n\n热词列表：["
         );
+        let prompt = format!("{frame}{list}]\n语音转写：");
+        let partial = format!("{frame}{list}]\n语音转");
+        let spoken = format!("{prompt}Hello there.");
+        let single = format!("{frame}ChatGPT]\n语音转写：");
+        let unrelated = format!("{frame}ChatGPTPlus]\n语音转写：");
         let prose_after = "热词列表：[ChatGPT, OpenAI, Claude]\n语音转写成文章：";
-        for (arch, stopped, text, expected) in [
-            ("parakeet", false, wrapped, list),
-            ("qwen3_asr", false, wrapped, "Hello"),
-            ("funasr_nano", false, cut, cut),
-            ("funasr_nano", true, cut, "Hello"),
-            ("funasr_nano", true, short, short),
-            ("funasr_nano", true, prose, prose),
-            ("funasr_nano", false, sentence, sentence),
-            ("qwen3_asr", false, labeled, labeled),
-            ("funasr_nano", false, labeled, "Hello"),
-            ("funasr_nano", false, prose_after, prose_after),
-            ("funasr_nano", false, prompt, "Hello"),
+        let bare = "热词列表：[ChatGPT]";
+        let newline = "ChatGPT, OpenAI, Claude, Chat\n";
+        for (arch, n, stopped, text, expected) in [
+            ("parakeet", 3, false, wrapped, list),
+            ("qwen3_asr", 3, false, wrapped, "Hello"),
+            ("funasr_nano", 3, false, cut, cut),
+            ("funasr_nano", 3, true, cut, "Hello"),
+            ("funasr_nano", 3, true, short, short),
+            ("funasr_nano", 3, true, prose, prose),
+            ("funasr_nano", 3, false, sentence, sentence),
+            ("qwen3_asr", 3, false, labeled, labeled),
+            ("funasr_nano", 3, false, labeled, "Hello"),
+            ("funasr_nano", 3, false, prose_after, prose_after),
+            ("funasr_nano", 3, false, &prompt, "Hello"),
+            ("funasr_nano", 1, false, &unrelated, &unrelated),
+            ("funasr_nano", 1, false, bare, bare),
+            ("funasr_nano", 3, true, &partial, "Hello"),
+            ("funasr_nano", 3, false, &spoken, "Hello"),
+            ("funasr_nano", 1, false, &single, "Hello"),
+            ("funasr_nano", 3, true, newline, "Hello"),
         ] {
+            let mut options = RunOptions {
+                vocabulary: hints[..n].to_vec(),
+                ..RunOptions::default()
+            };
             let decoded = decode_chunk(arch, &mut options, |opts| {
                 let hinted = !opts.vocabulary.is_empty();
                 let words = Transcript {
