@@ -104,6 +104,14 @@ pub(super) fn export_record(mut record: Record, linked: bool) -> Result<Record, 
     Ok(record)
 }
 
+pub(super) fn canceled_ids(db: &Connection) -> Result<HashSet<String>, String> {
+    let mut query = db
+        .prepare("SELECT id FROM history WHERE json_extract(data,'$.status')='canceled'")
+        .map_err(message)?;
+    let ids = query.query_map([], |row| row.get(0)).map_err(message)?;
+    ids.collect::<Result<_, _>>().map_err(message)
+}
+
 impl Collections {
     pub(super) fn replaces_history(&self) -> bool {
         self.history.is_some()
@@ -113,18 +121,24 @@ impl Collections {
         data: &mut Value,
         recordings: &mut Recordings,
         sections: &mut Vec<Value>,
+        canceled: &HashSet<String>,
     ) -> Result<Self, String> {
         let mut result = Self::default();
         if let Some(history) = data.get_mut("history") {
             let entries = history.as_array_mut().ok_or(INVALID)?;
             let mut records = Vec::with_capacity(entries.len());
             let mut ids = HashSet::with_capacity(entries.len());
-            for entry in entries.drain(..) {
-                let record = parse_record(entry, recordings)?;
-                if !ids.insert(record.id.clone()) {
+            for mut entry in entries.drain(..) {
+                let id = entry["id"].as_str().ok_or(INVALID)?;
+                if !ids.insert(id.to_owned()) {
                     return Err(INVALID.into());
                 }
-                records.push(record);
+                // A snapshot can predate cancellation. Assign the imported
+                // row its own ID before linking any audio from the archive.
+                if canceled.contains(id) {
+                    entry["id"] = json!(uuid::Uuid::new_v4().to_string());
+                }
+                records.push(parse_record(entry, recordings)?);
             }
             sections.push(json!({"kind":"history", "total":records.len()}));
             result.history = Some(records);
@@ -134,7 +148,12 @@ impl Collections {
 
     pub fn write(&self, db: &Connection) -> Result<(), String> {
         if let Some(history) = &self.history {
-            db.execute("DELETE FROM history", []).map_err(message)?;
+            // Canceled clips are local only, outside the set being replaced (docs-ai 035).
+            db.execute(
+                "DELETE FROM history WHERE json_extract(data,'$.status') IS NOT 'canceled'",
+                [],
+            )
+            .map_err(message)?;
             let mut insert = db
                 .prepare("INSERT INTO history VALUES(?,?,?)")
                 .map_err(message)?;

@@ -157,16 +157,18 @@ class _DictationRowState extends State<DictationRow> {
         children: [
           if (entry.words.isNotEmpty)
             quiet(CopyButton(() => entry.words, style: _small)),
-          if (again && entry.failed(desktop))
+          if (again && (entry.canceled || entry.failed(desktop)))
             IconButton(
               style: _small,
-              tooltip: l('record.reprocess'),
+              tooltip: l(
+                entry.canceled ? 'history.recover' : 'record.reprocess',
+              ),
               onPressed: _recognizeAgain(context, desktop, dictation),
               icon: dictation.busy == 'retry'
                   ? const ActivityIndicator(size: 20)
                   : const GlyphIcon(AppGlyphs.sync),
             )
-          else
+          else if (!entry.canceled)
             quiet(
               always: entry.favorite,
               IconButton(
@@ -224,6 +226,7 @@ VoidCallback? _recognizeAgain(
   return () async {
     if (dictation.busy.isNotEmpty) return;
     final Desktop(:l, :t) = desktop;
+    final label = l(entry.canceled ? 'history.recover' : 'record.reprocess');
     // What was said to this computer alone would now leave it.
     final leaves =
         desktop.prefs.text('workMode') != 'local' &&
@@ -231,23 +234,21 @@ VoidCallback? _recognizeAgain(
     if ((leaves || entry.edited) &&
         !await confirm(
           context,
-          title: l('record.reprocess'),
+          title: label,
           message: [
             if (entry.edited) t('Your edits are replaced.', '你修改的内容会被替换。'),
             if (leaves)
               t('The recording goes to your cloud service.', '录音会发给你的云端服务。'),
           ].join(' '),
-          action: l('record.reprocess'),
+          action: label,
           destructive: entry.edited,
         )) {
       return;
     }
-    await dictation.run(
-      desktop,
-      'retry',
-      () => desktop.core.call('retry_record', {'id': entry.id}),
-      explain: (reason) => l('record.reprocessFailed', {'reason': reason}),
-    );
+    await dictation.run(desktop, 'retry', () async {
+      await desktop.core.call('retry_record', {'id': entry.id});
+      if (entry.canceled) desktop.inform(l('history.recovered'));
+    }, explain: (reason) => l('record.reprocessFailed', {'reason': reason}));
   };
 }
 
@@ -358,6 +359,8 @@ class _NoWords extends StatelessWidget {
           child: Text(
             entry.pending
                 ? l('common.processing')
+                : entry.canceled
+                ? entry.details(desktop)
                 : !failed
                 ? l('record.noSpeech')
                 : entry.timedOut
@@ -388,7 +391,9 @@ class _Details extends StatelessWidget {
     final entry = dictation.entry;
     if (!await confirm(
       context,
-      title: desktop.t('Delete this dictation?', '删除这条听写？'),
+      title: entry.canceled
+          ? desktop.l('history.deleteCanceled')
+          : desktop.t('Delete this dictation?', '删除这条听写？'),
       message: desktop.t('This cannot be undone.', '此操作无法撤销。'),
       action: desktop.l('record.delete'),
     )) {
@@ -439,7 +444,10 @@ class _Details extends StatelessWidget {
             found: found,
             style: caption,
           ),
-        SelectableText(entry.details(desktop), style: caption),
+        SelectableText(
+          entry.canceled ? l('history.recoverHint') : entry.details(desktop),
+          style: caption,
+        ),
         if (dictation.error.isNotEmpty) _Problem(dictation.error),
         ListenableBuilder(
           listenable: player,
@@ -485,7 +493,11 @@ class _Details extends StatelessWidget {
                         ),
                         _Action(
                           glyph: AppGlyphs.sync,
-                          label: l('record.reprocess'),
+                          label: l(
+                            entry.canceled
+                                ? 'history.recover'
+                                : 'record.reprocess',
+                          ),
                           working: dictation.busy == 'retry',
                           onPressed: _recognizeAgain(
                             context,

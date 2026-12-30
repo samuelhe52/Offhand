@@ -538,6 +538,57 @@ fn all_data_carries_unlinked_clips_without_associating_a_colliding_id() {
 }
 
 #[test]
+fn canceled_audio_is_not_handed_to_history_backups_even_as_a_loose_clip() {
+    let source = Fixture::new();
+    source.seed("kept");
+    let prefs = source.db.prefs().unwrap();
+    let mut item = Record::new(&prefs, 100, "dictate");
+    item.status = "canceled".into();
+    source.db.begin(&prefs, &mut item, &[3; 100]).unwrap();
+    let path = source.path("full.zip");
+    write_zip(&source.db, &path, true, true).unwrap();
+    let target = Fixture::new();
+    let preview = target.preview(&path);
+    assert_eq!(preview["unlinked"], 0);
+    target.apply(&preview);
+    assert_eq!(target.db.list(10, 0).unwrap().len(), 1);
+    assert!(target.db.recording("kept").is_ok());
+    assert!(target.db.recording(&item.id).is_err());
+
+    // Restoring ordinary History on the original device must preserve the
+    // only copy of the canceled clip, even if the backup has no dictations.
+    let mut data = backup();
+    data["history"] = json!([]);
+    data["appSettings"]["audioRetentionDays"] = json!(7);
+    let preview = source.preview(&source.archive(&data, &[]));
+    assert_eq!(preview["shorterRetention"], 7);
+    source.apply(&preview);
+    assert!(source.db.recording("kept").is_err());
+    assert!(source.db.recording(&item.id).is_ok());
+}
+
+#[test]
+fn restoring_a_snapshot_taken_before_cancellation_keeps_the_local_clip() {
+    let f = Fixture::new();
+    let prefs = f.db.prefs().unwrap();
+    let mut row = Record::new(&prefs, 8000, "dictate");
+    f.db.begin(&prefs, &mut row, &[3; 8000]).unwrap();
+    let text = f.path("text.zip");
+    let full = f.path("full.zip");
+    write_zip(&f.db, &text, true, false).unwrap();
+    write_zip(&f.db, &full, true, true).unwrap();
+    f.db.cancel_processing(&row.id).unwrap();
+    for (path, audio) in [(text, false), (full, true)] {
+        f.apply(&f.preview(&path));
+        let entries = f.db.list(10, 0).unwrap();
+        let clip = entries.iter().find(|r| r.status == "canceled").unwrap();
+        assert!(f.db.recording(&clip.id).is_ok());
+        let imported = entries.iter().find(|r| r.status == "interrupted").unwrap();
+        assert_eq!(f.db.recording(&imported.id).is_ok(), audio);
+    }
+}
+
+#[test]
 fn scopes_are_independent_across_profiles_and_downloads() {
     let source = Fixture::new();
     source.seed("same");

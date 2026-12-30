@@ -81,6 +81,7 @@ enum Update<'a> {
         cleanup: Option<bool>,
     },
     Caption(String),
+    CancelHint(bool),
     Processing,
     Writing,
     Grace(u64),
@@ -168,7 +169,7 @@ impl Capture {
             zeros: 0,
         }))
     }
-    fn drain(&mut self) -> Result<(), String> {
+    fn drain(&mut self, recognize: bool) -> Result<(), String> {
         loop {
             let data = match self.rx.try_recv() {
                 Ok(InputEvent::Fault(e)) => return Err(e),
@@ -201,17 +202,19 @@ impl Capture {
             self.level = (self.level * 0.84).max((peak as f32 / 32768.).sqrt());
             self.zeros = if peak == 0 { self.zeros + len } else { 0 };
             self.samples.extend_from_slice(chunk);
-            self.session.push(&self.samples, self.samples.len() - len);
+            if recognize {
+                self.session.push(&self.samples, self.samples.len() - len);
+            }
             if self.samples.len() == LIMIT {
                 break;
             }
         }
         Ok(())
     }
-    fn close(&mut self) -> Result<(), String> {
+    fn close(&mut self, recognize: bool) -> Result<(), String> {
         drop(self.input.take());
         drop(self.output.take());
-        self.drain()
+        self.drain(recognize)
     }
 }
 
@@ -510,12 +513,32 @@ impl Driver {
         if let Phase::Inserting(d) = &self.phase {
             d.permit.revoke();
         }
-        // Abandoning only during the grace period still lets a successful late final enter History.
-        if matches!(self.phase, Phase::Processing) {
+        if let Phase::Recording(capture) = &mut self.phase {
+            // Drain queued samples without sending them on to a streaming
+            // recognizer. Even a microphone fault can leave usable audio.
+            let _ = capture.close(false);
+            let prefs = &capture.request.prefs;
+            if capture.samples.len() >= MINIMUM
+                && prefs.history_enabled
+                && prefs.audio_retention_enabled
+            {
+                let mut record = Record::new(prefs, capture.samples.len(), capture.request.action);
+                record.status = "canceled".into();
+                match self.core.store.begin(prefs, &mut record, &capture.samples) {
+                    Err(_) => self.host.history(History::RecordingFailed),
+                    Ok(()) if record.has_audio => self.host.history(History::Changed),
+                    Ok(()) => (),
+                }
+            }
+        } else if matches!(self.phase, Phase::Processing | Phase::Grace(_)) {
+            // Unlike starting another turn during grace, explicit cancellation
+            // settles this one. Even a final already in the queue is ignored.
             if let Some(p) = self.pending.remove(&self.turn) {
                 p.cancel.cancel();
                 if p.archived {
-                    let _ = self.core.store.delete(&p.original.id);
+                    if self.core.store.cancel_processing(&p.original.id).is_err() {
+                        self.host.history(History::RecordingFailed);
+                    }
                     self.host.history(History::Changed);
                 }
             }
@@ -523,6 +546,21 @@ impl Driver {
         self.idle();
     }
     fn key(&mut self, key: Key) {
+        if let Some(turn) = key.turn {
+            if turn != self.turn || matches!(self.phase, Phase::Idle) {
+                return;
+            }
+            // A final may have arrived between the two threads. Never hide
+            // fresh feedback for an Escape intended for the recording.
+            if matches!(self.phase, Phase::Feedback { .. }) != (key.action == "dismiss") {
+                return;
+            }
+            if key.action == "cancel-hint" {
+                self.host
+                    .present(Update::CancelHint(key.edge == Edge::Down));
+                return;
+            }
+        }
         if key.action == "copy" {
             if key.edge == Edge::Down && matches!(self.phase, Phase::Feedback { .. }) {
                 if let Err(err) = self.host.app.copy_result(self.turn) {
@@ -638,7 +676,7 @@ impl Driver {
                 self.notice(Feedback::Interrupted);
                 return;
             }
-            if let Err(err) = c.drain() {
+            if let Err(err) = c.drain(true) {
                 return self.fault(err);
             }
             if c.mute_at.is_some_and(|at| now >= at) {
@@ -725,7 +763,7 @@ impl Driver {
         let Phase::Recording(mut capture) = mem::replace(&mut self.phase, Phase::Idle) else {
             return;
         };
-        if let Err(err) = capture.close() {
+        if let Err(err) = capture.close(true) {
             return self.fault(err);
         }
         let count = capture.samples.len();
@@ -938,8 +976,35 @@ mod tests {
         Key {
             action: name.into(),
             edge,
+            turn: None,
         }
     }
+    #[test]
+    fn queued_escape_cannot_cancel_the_next_turn_or_dismiss_a_new_result() {
+        let folder = tempfile::tempdir().unwrap();
+        let (app, _) = crate::app::tests::copying(folder.path());
+        let mut driver = Driver::new(app, mpsc::channel().0);
+        let escape = |turn, name| Key {
+            turn: Some(turn),
+            ..key(name, Edge::Down)
+        };
+        driver.turn = 2;
+        driver.phase = Phase::Processing;
+        driver.host.present(Update::Processing);
+        driver.key(escape(1, "cancel-hint"));
+        driver.key(escape(1, "cancel"));
+        assert!(!driver.host.app.session().cancel_hint);
+        assert!(matches!(driver.phase, Phase::Processing));
+        driver.key(escape(2, "cancel-hint"));
+        assert!(driver.host.app.session().cancel_hint);
+        driver.notice(Feedback::Empty);
+        driver.key(escape(2, "cancel"));
+        assert!(!driver.host.app.session().cancel_hint);
+        assert!(matches!(driver.phase, Phase::Feedback { .. }));
+        driver.key(escape(2, "dismiss"));
+        assert!(matches!(driver.phase, Phase::Idle));
+    }
+
     /// The listener only sends it when it may, such as for selected text.
     #[test]
     fn the_copy_key_works_for_every_result() {
@@ -1032,6 +1097,104 @@ mod tests {
         driver.notice(Feedback::Empty);
         driver.hovered(true);
         assert!(left(&driver).is_some(), "only a failed paste waits");
+    }
+
+    fn request(app: &App) -> Request {
+        Request {
+            prefs: Arc::default(),
+            action: "dictate",
+            hold: false,
+            lease: None,
+            _guard: app.maintenance.clone().try_read_owned().unwrap(),
+        }
+    }
+
+    #[test]
+    fn canceled_capture_keeps_the_tail_without_starting_recognition() {
+        for count in [MINIMUM - 1, MINIMUM] {
+            let folder = tempfile::tempdir().unwrap();
+            let (app, _) = crate::app::tests::copying(folder.path());
+            let mut driver = Driver::new(app.clone(), mpsc::channel().0);
+            let (tx, rx) = mpsc::channel();
+            tx.send(InputEvent::Samples(vec![2, 3])).unwrap();
+            let request = request(&app);
+            let prefs = &request.prefs;
+            let session = Session::new(prefs, Plan::new(prefs, "dictate", None), None).unwrap();
+            driver.phase = Phase::Recording(Box::new(Capture {
+                request,
+                #[cfg(windows)]
+                target: None,
+                input: None,
+                session,
+                output: None,
+                mute_at: None,
+                rx,
+                started: Instant::now(),
+                last_audio: Instant::now(),
+                samples: vec![1; count - 2],
+                level: 0.,
+                zeros: 0,
+            }));
+            driver.cancel();
+            assert!(matches!(driver.phase, Phase::Idle));
+            assert!(driver.pending.is_empty());
+            let mut entries = app.core.store.list(1, 0).unwrap();
+            if count < MINIMUM {
+                assert!(entries.is_empty());
+                continue;
+            }
+            let saved = entries.pop().unwrap();
+            assert_eq!(saved.status, "canceled");
+            let pcm = crate::store::read_pcm(&app.recording(&saved.id).unwrap()).unwrap();
+            assert_eq!(&pcm[MINIMUM - 2..], &[2, 3]);
+        }
+    }
+
+    #[test]
+    fn canceled_recognition_ignores_even_a_queued_final() {
+        for phase in [Phase::Processing, Phase::Grace(1)] {
+            let folder = tempfile::tempdir().unwrap();
+            let (app, copied) = crate::app::tests::copying(folder.path());
+            let mut driver = Driver::new(app.clone(), mpsc::channel().0);
+            let request = request(&app);
+            let mut record = Record::new(&request.prefs, MINIMUM, request.action);
+            app.core
+                .store
+                .begin(&request.prefs, &mut record, &[1; MINIMUM])
+                .unwrap();
+            let cancel = tokio_util::sync::CancellationToken::new();
+            driver.phase = phase;
+            driver.pending.insert(
+                driver.turn,
+                Pending {
+                    clock: Arc::new(TurnClock::new(Duration::from_secs(10))),
+                    cancel: cancel.clone(),
+                    archived: true,
+                    original: record.clone(),
+                    #[cfg(windows)]
+                    target: None,
+                    request,
+                },
+            );
+            driver.cancel();
+            assert!(cancel.is_cancelled());
+            record.status = "done".into();
+            record.asr_text = "late words".into();
+            driver.complete(
+                driver.turn,
+                Ok(ResultText {
+                    text: record.asr_text.clone(),
+                    record,
+                    sources: Vec::new(),
+                }),
+            );
+            assert!(matches!(driver.phase, Phase::Idle));
+            assert!(copied.lock().unwrap().is_empty());
+            let saved = app.core.store.list(1, 0).unwrap().pop().unwrap();
+            assert_eq!(saved.status, "canceled");
+            assert!(saved.asr_text.is_empty());
+            assert!(app.recording(&saved.id).is_ok());
+        }
     }
 
     #[test]

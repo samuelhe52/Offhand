@@ -227,12 +227,19 @@ fn stage(
             warnings
         }
     };
-    let shorter_retention = ((!zip || data.get("history").is_none())
-        && next.audio_retention_days >= 0
-        && (old.audio_retention_days < 0 || next.audio_retention_days < old.audio_retention_days))
-        .then_some(next.audio_retention_days);
+    let replaces_history = zip && data.get("history").is_some();
+    let canceled = if replaces_history {
+        records::canceled_ids(&store.lock())?
+    } else {
+        Default::default()
+    };
+    let days = next.audio_retention_days;
+    let shorter_retention = (days >= 0
+        && (old.audio_retention_days < 0 || days < old.audio_retention_days)
+        && (!replaces_history || !canceled.is_empty()))
+    .then_some(days);
     let collections = if zip {
-        records::Collections::parse(&mut data, &mut recordings, &mut sections)?
+        records::Collections::parse(&mut data, &mut recordings, &mut sections, &canceled)?
     } else {
         records::Collections::default()
     };

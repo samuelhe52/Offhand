@@ -26,7 +26,9 @@ To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 2. Under **Speech**, download a model.
 3. Click into any text field, press the shortcut shown on Home, speak, and press it again.
 
-Press Esc to cancel. If an app refuses the text, it is still on your clipboard.
+Press Esc twice within 1.5 seconds to cancel. The first press shows a reminder while recording or transcription continues. If you cancel by mistake and have History and recording storage turned on, click **Canceled recordings** beside the star in **History**. You can replay the clip or choose **Transcribe and recover**.
+
+If an app refuses the text, it is still on your clipboard.
 
 ## Choosing a model
 
@@ -66,6 +68,8 @@ What leaves your computer depends on what you turn on:
 | Translating or asking a question | As above | Always goes to your AI service |
 
 With **Use the text around the cursor** on, a little text around your cursor goes to the AI service too. Offhand has no account, no telemetry and no server of its own.
+
+Saved transcripts have no expiration date. The recording retention setting applies to audio, including canceled recordings. Expiring a recording does not delete its transcript. Canceled recordings stay out of backups until you recover them.
 
 Your settings, API keys, history and recordings are in `~/Library/Application Support/io.github.samuelhe52.offhand`. They are not encrypted, and neither are full backups, so treat both as private.
 

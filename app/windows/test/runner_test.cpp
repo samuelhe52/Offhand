@@ -119,7 +119,7 @@ void Pump(int milliseconds, const std::function<void()>& each = [] {}) {
 constexpr char kIdle[] = R"({"kind":"hidden","busy":false,"phase":"idle",
   "action":"dictate","detail":"","caption":"","elapsedMs":0,"secondsLeft":0,
   "remaining":0,"cleanup":null,"thinking":false,"showTime":true,"text":"",
-  "sources":[]})";
+  "cancelHint":false,"sources":[]})";
 constexpr char kPreparing[] = R"({"kind":"preparing","phase":"preparing"})";
 constexpr char kRecording[] = R"({"kind":"recording","phase":"recording",
   "elapsedMs":4200,"secondsLeft":296})";
@@ -213,6 +213,10 @@ std::vector<Scene> Scenes(bool chinese) {
       {L"28-refused", "black-rainbow", "short", kRecording,
        R"("action":"ask","caption":")" + text + "\"", 700, PillButton::kNone,
        L"This dictation is already over"},
+      {L"29-cancel-hint", "black-rainbow", "short", kRecording,
+       R"("cancelHint":true,"caption":")" + words + "\""},
+      {L"30-cancel-working", "black-blue", "short", kWorking,
+       R"("cancelHint":true,"action":"ask")"},
   };
 }
 

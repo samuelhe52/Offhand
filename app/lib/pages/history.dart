@@ -17,9 +17,13 @@ import '../records/history_watcher.dart';
 import '../records/playback.dart';
 import '../rows.dart';
 import '../shell/page.dart';
+import '../shell/panel.dart';
 
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key});
+  const HistoryPage({super.key}) : _canceled = false;
+  const HistoryPage._recovery() : _canceled = true;
+
+  final bool _canceled;
 
   @override
   State<HistoryPage> createState() => _HistoryPageState();
@@ -39,6 +43,7 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
 
   String _keyword = '';
   bool _starred = false;
+  bool get _canceled => widget._canceled;
 
   /// How many to show at most.
   int _limit = _batch;
@@ -94,8 +99,12 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
       // Always from the first one: a new dictation moves all others, so two
       // queries could miss or repeat one. One more tells whether there are more.
       final found = await desktop.core.call('query_history', {
-        'keyword': _keyword,
-        'favoriteOnly': _starred,
+        if (_canceled)
+          'canceledOnly': true
+        else ...{
+          'keyword': _keyword,
+          'favoriteOnly': _starred,
+        },
         'offset': 0,
         'limit': _limit + 1,
       });
@@ -231,7 +240,7 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
   Widget build(BuildContext context) {
     final Desktop(:prefs, :l, :t) = Desktop.of(context);
     final warnings = [
-      if (!prefs.flag('historyEnabled'))
+      if (!_canceled && !prefs.flag('historyEnabled'))
         (
           t('New dictations are not being saved', '新听写内容不会保存'),
           t('Save them', '开始保存'),
@@ -240,44 +249,60 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
       if (_problem.isNotEmpty)
         (_problem, l('common.retry'), () => setState(reload)),
     ];
+    Widget body(double margin) => Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            margin,
+            _canceled ? FadedTop.height : pageBarHeight,
+            margin,
+            0,
+          ),
+          child: AnimatedSections(
+            children: [
+              for (final (warning, name, action) in warnings)
+                Padding(
+                  key: ValueKey(warning),
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: SettingSection(
+                    header: const SizedBox.shrink(),
+                    rows: [
+                      WarningRow(
+                        warning,
+                        action: TextButton(
+                          onPressed: action,
+                          child: Text(name),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: _list(
+              context,
+              margin,
+              below: !_canceled && warnings.isEmpty,
+            ),
+          ),
+        ),
+      ],
+    );
+    if (_canceled) {
+      return Panel(
+        title: l('history.canceled'),
+        body: body(ListInsets.wide.margin),
+      );
+    }
     return PageFrame(
       page: AppPage.history,
       actions: _actions(context),
-      body: (margin) => Column(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(margin, pageBarHeight, margin, 0),
-            child: AnimatedSections(
-              children: [
-                for (final (warning, name, action) in warnings)
-                  Padding(
-                    key: ValueKey(warning),
-                    padding: const EdgeInsets.only(bottom: 20),
-                    child: SettingSection(
-                      header: const SizedBox.shrink(),
-                      rows: [
-                        WarningRow(
-                          warning,
-                          action: TextButton(
-                            onPressed: action,
-                            child: Text(name),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
-              child: _list(context, margin, below: warnings.isEmpty),
-            ),
-          ),
-        ],
-      ),
+      body: body,
     );
   }
 
@@ -299,6 +324,14 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
         isSelected: _starred,
         onPressed: () => _filter(starred: !_starred),
         icon: GlyphIcon(AppGlyphs.star, fill: _starred ? 1 : 0),
+      ),
+      IconButton(
+        tooltip: l('history.canceled'),
+        onPressed: () {
+          _player.stop();
+          showPanel<void>(context, const HistoryPage._recovery());
+        },
+        icon: const GlyphIcon(AppGlyphs.backupRestore),
       ),
       PopupAnchor(
         targetBuilder: (open) => IconButton(
@@ -348,8 +381,8 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
         : RegExp(RegExp.escape(_keyword), caseSensitive: false, unicode: true);
     return CustomScrollView(
       controller: _scroll,
-      clipBehavior: below ? Clip.none : Clip.hardEdge,
       physics: const _KeepsTop(),
+      clipBehavior: below ? Clip.none : Clip.hardEdge,
       center: _middle,
       slivers: [
         SliverPadding(
@@ -368,13 +401,17 @@ class _HistoryPageState extends State<HistoryPage> with HistoryWatcher {
                 ? null
                 : NullStatus(
                     description: l(
-                      _keyword.isNotEmpty
+                      _canceled
+                          ? 'history.emptyCanceled'
+                          : _keyword.isNotEmpty
                           ? 'history.emptyNoMatch'
                           : _starred
                           ? 'history.emptyFavorites'
                           : 'history.empty',
                     ),
-                    illustration: _keyword.isNotEmpty
+                    illustration: _canceled
+                        ? const _Picture(AppGlyphs.volume)
+                        : _keyword.isNotEmpty
                         ? Illustration.search
                         : _Picture(_starred ? AppGlyphs.star : AppGlyphs.clock),
                   ),

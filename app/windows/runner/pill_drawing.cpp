@@ -422,14 +422,15 @@ float PillDrawing::Reason(float bottom) {
 
 float PillDrawing::Mode(float bottom) {
   const Layout label = Lay(model_->state.Mode(), Font::kStrong);
-  const float width = WidthOf(label) + 16;
+  const float icon = model_->state.cancel_hint ? 0.f : 16.f;
+  const float width = WidthOf(label) + icon;
   const float left = Snap(kMiddle - width / 2);
   const D2D1_RECT_F area = RectF(Snap(left - 10), Snap(bottom - 22),
                                  Snap(left + width + 10), bottom);
   Panel(area, 11, kPanel);
   const float middle = (area.top + area.bottom) / 2;
-  Sparkle(left + 6, middle, 12, kWhite);
-  Write(label, left + 16, middle, kWhite);
+  if (icon > 0) Sparkle(left + 6, middle, 12, kWhite);
+  Write(label, left + icon, middle, kWhite);
   return area.top;
 }
 

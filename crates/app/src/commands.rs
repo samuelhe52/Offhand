@@ -120,6 +120,7 @@ impl App {
                     arg(a, "offset")?,
                     arg(a, "keyword")?,
                     arg(a, "favoriteOnly")?,
+                    arg::<Option<bool>>(a, "canceledOnly")?.unwrap_or(false),
                 )
                 .await,
             ),

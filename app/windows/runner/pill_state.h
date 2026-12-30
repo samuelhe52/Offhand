@@ -51,6 +51,7 @@ struct PillState {
   bool cleanup = false;
   // The AI is at work, not only the speech engine.
   bool thinking = false;
+  bool cancel_hint = false;
   bool show_time = true;
 
   // As 0xRRGGBB.

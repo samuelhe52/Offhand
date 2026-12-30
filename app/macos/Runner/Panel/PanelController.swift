@@ -30,6 +30,7 @@ struct PanelState: Decodable, Equatable {
     var cleanup: Bool?
     /// The AI is at work, not only the speech engine.
     var thinking = false
+    var cancelHint = false
     var detail = ""
     var text = ""
     var caption = ""

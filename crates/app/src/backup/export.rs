@@ -66,7 +66,7 @@ fn zip_manifest(db: &Connection, history: bool, audio: bool) -> Result<Vec<u8>, 
     if history {
         bytes.pop();
         bytes.extend_from_slice(b",\"history\":[");
-        let mut stmt = db.prepare("SELECT data, ?1 AND EXISTS(SELECT 1 FROM audio WHERE audio.id=history.id) FROM history ORDER BY timestamp DESC, rowid DESC").map_err(message)?;
+        let mut stmt = db.prepare("SELECT data, ?1 AND EXISTS(SELECT 1 FROM audio WHERE audio.id=dictations.id) FROM dictations ORDER BY timestamp DESC, rowid DESC").map_err(message)?;
         let mut rows = stmt.query([audio]).map_err(message)?;
         let mut separator = false;
         while let Some(row) = rows.next().map_err(message)? {
@@ -161,7 +161,7 @@ fn pack(
     if audio {
         (progress.total_files, progress.total_bytes) = db
             .query_row(
-                "SELECT count(*),coalesce(sum(length(wav)),0) FROM audio",
+                "SELECT count(*),coalesce(sum(length(wav)),0) FROM audio JOIN dictations USING(id)",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -179,7 +179,7 @@ fn pack(
         progress.percent = 10;
         emit(progress.clone());
         let mut stmt = db
-            .prepare("SELECT id,wav FROM audio ORDER BY rowid")
+            .prepare("SELECT id,wav FROM audio JOIN dictations USING(id) ORDER BY audio.rowid")
             .map_err(message)?;
         let mut rows = stmt.query([]).map_err(message)?;
         let mut last = Instant::now();

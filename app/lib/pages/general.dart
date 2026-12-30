@@ -95,7 +95,11 @@ class ShortcutSection extends StatelessWidget {
           ShortcutRow(name: name, title: l(title)),
         SettingRow(
           title: l('settings.shortcuts.cancel'),
-          trailing: const KeyCap('Esc'),
+          trailing: const Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [KeyCap('Esc'), Text('×2')],
+          ),
         ),
       ],
     );

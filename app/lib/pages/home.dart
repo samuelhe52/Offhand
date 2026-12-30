@@ -198,7 +198,7 @@ class _HowTo extends StatelessWidget {
     final shortcut = free.isEmpty ? held : free;
     if (shortcut.isEmpty && !busy) return const SizedBox.shrink();
     final text = busy
-        ? t('Press {key} to cancel', '按 {key} 取消')
+        ? t('Press {key} twice to cancel', '连按两次 {key} 取消')
         : free.isEmpty
         ? t('Hold {key} and speak', '按住 {key} 说话')
         : desktop.totals.all.words == 0
