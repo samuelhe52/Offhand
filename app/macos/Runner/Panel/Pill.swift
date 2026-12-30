@@ -132,7 +132,7 @@ struct Pill: View {
                 + Strings.l("recording.remainingSeconds", ["seconds": String(state.remaining)])
         case "grace": Strings.l("overlay.awaitingLateResult")
         case "muted": Strings.l("overlay.warnMicMuted")
-        case "empty": Strings.l("overlay.toastNoText")
+        case "empty": Strings.l(state.detail == "formatted" ? "overlay.toastNoOutput" : "overlay.toastNoText")
         case "interrupted": Strings.l("overlay.interrupted")
         default: ""
         }
