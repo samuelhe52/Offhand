@@ -135,11 +135,11 @@ mod tests {
                 session.toggle_cleanup(&mut turn);
                 assert_eq!(session.cleanup(&turn), Some(expected));
                 assert_eq!(
-                    session.plan.skip(&turn, Some(16000), false),
+                    session.plan.skip(&turn, Some(16000), false, "Hi"),
                     (!expected).then_some("ai_off")
                 );
                 assert_eq!(
-                    session.plan.skip(&turn, Some(8000), false),
+                    session.plan.skip(&turn, Some(8000), false, "Hi"),
                     Some(if expected {
                         "speech_below_min"
                     } else {

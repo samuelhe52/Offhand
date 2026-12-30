@@ -27,6 +27,12 @@ pub struct ResultText {
     pub sources: Vec<String>,
 }
 
+impl ResultText {
+    pub fn formatted_empty(&self) -> bool {
+        self.text.is_empty() && !self.record.asr_text.is_empty()
+    }
+}
+
 fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
     if p.flag("lowercaseAllCaps")
         && !raw.chars().any(char::is_lowercase)
@@ -41,12 +47,37 @@ fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
     text::restore_hotwords(raw, words)
 }
 
-fn finish(action: &str, p: &Preferences, applied: bool, result: String) -> String {
-    if action == "dictate" || (applied && matches!(action, "translate" | "selection")) {
-        text::finish(&result, p, !applied)
-    } else {
-        result
+fn finish(
+    record: &mut Record,
+    action: &str,
+    p: &Preferences,
+    applied: bool,
+    mut result: String,
+) -> String {
+    record.llm_text.clear();
+    if action == "ask" {
+        // The answer may quote private selections or search results. Only
+        // the spoken question belongs in History and Usage.
+        record.char_count = record.asr_text.chars().count();
+        return result;
     }
+    if action == "dictate" || (applied && matches!(action, "translate" | "selection")) {
+        result = text::finish(&result, p, !applied);
+        // Formatting can leave only line breaks. Neither paste nor retry should use them.
+        if result.trim().is_empty() {
+            result.clear();
+        }
+    }
+    if result != record.asr_text || applied {
+        if result.is_empty() {
+            // Otherwise History falls back to the raw transcript.
+            record.meta.insert("isEmpty".into(), true.into());
+        } else {
+            record.llm_text.push_str(&result);
+        }
+    }
+    record.char_count = result.chars().count();
+    result
 }
 
 impl Job {
@@ -59,7 +90,6 @@ impl Job {
         let analysis = offhand_speech::analyze(&self.samples).ok();
         let voiced = analysis.as_ref().map(|a| a.voiced_samples);
         let p = &self.prefs;
-        let skip = self.session.plan.skip(p, voiced, self.session.integrated());
         let record = &mut self.record;
         let meta = &mut record.meta;
         meta.insert("speechMs".into(), json!(voiced.map(|n| n as f64 / 16.)));
@@ -114,14 +144,13 @@ impl Job {
         }
         record.asr_text = raw.trim().into();
         let text = transcript(&record.asr_text, p, &plan.words);
-        record.llm_text.clear();
         record.status = "done".into();
         let mut output = None;
         let mut sources = Vec::new();
         if text.is_empty() {
             record.status = "no_text".into();
             meta.insert("aiReason".into(), "empty".into());
-        } else if let Some(reason) = skip {
+        } else if let Some(reason) = plan.skip(p, voiced, self.session.integrated(), &text) {
             meta.insert("aiReason".into(), reason.into());
         } else if let Some(profile) = &plan.profile {
             if let ("ask", Some(clock)) = (plan.action, clock) {
@@ -211,18 +240,7 @@ impl Job {
             "skipped"
         };
         meta.insert("aiStatus".into(), status.into());
-        let result = output.unwrap_or(text);
-        let result = finish(plan.action, p, applied, result);
-        if plan.action == "ask" {
-            // The answer may quote private selections or search results. Only
-            // the spoken question belongs in History and Usage.
-            record.char_count = record.asr_text.chars().count();
-        } else {
-            if result != record.asr_text || applied {
-                record.llm_text = result.clone();
-            }
-            record.char_count = result.chars().count();
-        }
+        let result = finish(record, plan.action, p, applied, output.unwrap_or(text));
         Ok(ResultText {
             record: self.record,
             text: result,
@@ -251,6 +269,9 @@ pub fn retry(
         lease,
     }
     .run_until(core, None)?;
+    if result.formatted_empty() {
+        return Err("formatted_empty".into());
+    }
     if result.text.is_empty() {
         return Err("nothing_heard_again".into());
     }
@@ -288,12 +309,34 @@ mod tests {
             "textReplacements".into(),
             json!([{"from":"one","to":"two"},{"from":"two","to":"three"}]),
         );
+        let run =
+            |action, applied| finish(&mut Record::default(), action, &p, applied, "one".into());
         for action in ["translate", "selection"] {
-            assert_eq!(finish(action, &p, true, "one".into()), "three");
-            assert_eq!(finish(action, &p, false, "one".into()), "one");
+            assert_eq!(run(action, true), "three");
+            assert_eq!(run(action, false), "one");
         }
-        assert_eq!(finish("ask", &p, true, "one".into()), "one");
+        assert_eq!(run("ask", true), "one");
     }
+
+    #[test]
+    fn stripped_punctuation_stays_in_history_only_as_raw_recognition() {
+        let mut p = Preferences::default();
+        p.extra.insert(
+            "textPostProcess".into(),
+            json!({"stripTrailingPunctuation":true}),
+        );
+        for raw in ["……", "……\n……"] {
+            let mut record = Record {
+                asr_text: raw.into(),
+                ..Default::default()
+            };
+            let result = finish(&mut record, "dictate", &p, false, raw.into());
+            assert_eq!(result, "");
+            assert_eq!(record.asr_text, raw);
+            assert_eq!(record.meta.get("isEmpty"), Some(&Value::Bool(true)));
+        }
+    }
+
     #[test]
     #[ignore = "requires the verified SenseVoice Small GGUF directory in OFFHAND_TEST_MODELS"]
     fn decode_offline_in_two_languages_and_reload() {

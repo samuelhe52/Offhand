@@ -51,6 +51,7 @@ enum Feedback {
     Muted,
     Timeout,
     Empty,
+    FormattedEmpty,
     Error(String),
     Paste {
         text: String,
@@ -475,7 +476,9 @@ impl Driver {
         let waits = matches!(&feedback, Feedback::Paste { detail, .. }
             if !matches!(detail.as_str(), "copy_failed" | "selection_error"));
         let until = match feedback {
-            Feedback::Empty => Some(Instant::now() + Duration::from_millis(1500)),
+            Feedback::Empty | Feedback::FormattedEmpty => {
+                Some(Instant::now() + Duration::from_millis(1500))
+            }
             Feedback::Paste { .. } if waits => Some(Instant::now() + READING),
             Feedback::Paste { .. }
             | Feedback::TranslationError { .. }
@@ -857,6 +860,7 @@ impl Driver {
                 return self.notice(Feedback::Timeout);
             }
             Err(err) => return self.fault(err),
+            Ok(r) if r.formatted_empty() => return self.notice(Feedback::FormattedEmpty),
             Ok(r) if r.text.is_empty() => return self.notice(Feedback::Empty),
             Ok(r) if r.record.status == "translation_error" => {
                 let msg = if r
@@ -1147,6 +1151,42 @@ mod tests {
             assert_eq!(saved.status, "canceled");
             let pcm = crate::store::read_pcm(&app.recording(&saved.id).unwrap()).unwrap();
             assert_eq!(&pcm[MINIMUM - 2..], &[2, 3]);
+        }
+    }
+
+    #[test]
+    fn empty_notice_distinguishes_formatting_from_silence() {
+        let folder = tempfile::tempdir().unwrap();
+        let (app, _) = crate::app::tests::copying(folder.path());
+        let mut driver = Driver::new(app.clone(), mpsc::channel().0);
+        for (raw, detail) in [("……", "formatted"), ("", "")] {
+            driver.phase = Phase::Processing;
+            driver.pending.insert(
+                driver.turn,
+                Pending {
+                    clock: Arc::new(TurnClock::new(Duration::from_secs(10))),
+                    cancel: tokio_util::sync::CancellationToken::new(),
+                    archived: false,
+                    original: Record::default(),
+                    #[cfg(windows)]
+                    target: None,
+                    request: request(&app),
+                },
+            );
+            driver.complete(
+                driver.turn,
+                Ok(ResultText {
+                    text: String::new(),
+                    record: Record {
+                        asr_text: raw.into(),
+                        ..Default::default()
+                    },
+                    sources: Vec::new(),
+                }),
+            );
+            let view = app.session();
+            assert_eq!(view.phase, crate::Phase::Empty);
+            assert_eq!(view.detail, detail);
         }
     }
 
