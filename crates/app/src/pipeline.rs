@@ -304,6 +304,10 @@ mod tests {
             transcript("ENVÍALO A IÑAKI Y A MARÍA I", &p, &[]),
             "envíalo a iñaki y a maría i"
         );
+        assert_eq!(
+            transcript("OFFHANDを使う。앱OFFHAND로", &p, &["Offhand".into()]),
+            "Offhandを使う。앱Offhand로"
+        );
     }
 
     #[test]
@@ -330,6 +334,7 @@ mod tests {
                 "Plan A B is fine",
                 "选 A 还是 B",
                 "选 A B 两组",
+                "选 A B C 中的一个",
                 "分为 A B C 三类",
                 "支持 A B C 3 类",
                 "A、P、I",

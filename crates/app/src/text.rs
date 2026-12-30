@@ -40,10 +40,12 @@ fn word_char(ch: char) -> bool {
     if ch.is_ascii() {
         return ch.is_ascii_alphanumeric() || ch == '_';
     }
-    // Han prose may touch a term directly. Other letters and combining marks
-    // belong to their word, including accents supplied in decomposed form.
-    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w").expect("word character"));
-    !is_han(ch) && WORD.is_match(ch.encode_utf8(&mut [0; 4]))
+    // Latin words can touch prose in another script. Keep decomposed accents
+    // with their base letter rather than treating them as word boundaries.
+    static WORD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[\p{Latin}\p{M}\p{Nd}\p{Pc}]").expect("Latin word character")
+    });
+    WORD.is_match(ch.encode_utf8(&mut [0; 4]))
 }
 
 fn is_han(ch: char) -> bool {
@@ -58,8 +60,19 @@ fn horizontal(ch: char) -> bool {
         )
 }
 
+fn continues_word(mut chars: impl Iterator<Item = char>) -> bool {
+    match chars.next() {
+        // Contractions are not isolated initials. A possessive can follow an acronym.
+        Some('\'' | '’') => chars
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() && !ch.eq_ignore_ascii_case(&'s')),
+        Some(ch) => word_char(ch),
+        None => false,
+    }
+}
+
 fn initial(mut chars: impl Iterator<Item = char>) -> bool {
-    chars.next().is_some_and(|ch| ch.is_ascii_uppercase()) && !chars.next().is_some_and(word_char)
+    chars.next().is_some_and(|ch| ch.is_ascii_uppercase()) && !continues_word(chars)
 }
 
 fn list_neighbor(mut chars: impl Iterator<Item = char>) -> bool {
@@ -89,6 +102,7 @@ fn enumeration(before: &str, after: &str) -> bool {
     ["分为", "分成", "分别是", "选项"]
         .iter()
         .any(|cue| before.ends_with(cue))
+        || (after.starts_with('中') && (before.ends_with(['选', '从']) || before.ends_with("选择")))
         || after
             .strip_prefix(['两', '二', '三', '四', '五', '六', '2', '3', '4', '5', '6'])
             .is_some_and(|tail| {
@@ -155,7 +169,7 @@ impl<'a> Words<'a> {
             if let Some(&word) = self.spelling.get(&node) {
                 let end = offset + 1;
                 if end >= run
-                    && !text[end..].starts_with(word_char)
+                    && !continues_word(text[end..].chars())
                     && (!split || end == run || word.as_bytes()[0] == first)
                 {
                     found = Some((end, word));
