@@ -45,6 +45,8 @@ Start with SenseVoice Small. Move to a larger model if it mishears you.
 
 A model starts loading the moment you start talking. Under **Advanced** you can choose how long it stays in memory afterwards.
 
+Add names under **Vocabulary** to help Offhand recognize them. Qwen3-ASR and Fun-ASR Nano take up to 50 hints, with your words first. Parakeet takes up to 50 ASCII hints. If only some words fit, click **Recognition hints** to see which ones the model gets. Offhand can still correct spelling after recognition with any model.
+
 ## AI cleanup and privacy
 
 Cleanup is optional and needs an AI service. DeepSeek is quick and cheap, and any OpenAI-compatible address works, including one on your own computer. Add it under **AI**, then choose a style there:
