@@ -38,9 +38,9 @@ class _Clock extends Fake implements DateTime {
   @override
   final year = 2024;
   @override
-  final month = 2;
+  int month = 2;
   @override
-  final day = 29;
+  int day = 29;
   @override
   final timeZoneName = 'Local';
   @override
@@ -512,21 +512,62 @@ void main() {
     expect(find.text('0'), findsOneWidget);
   });
 
-  testApp('Usage offers a retry if History remains unavailable', (
-    tester,
-  ) async {
+  testApp('Usage updates even if Recent cannot be read', (tester) async {
     final core = filled();
     await openApp(tester, core, page: AppPage.usage);
     core.replies.remove('statistics');
     core.replies['query_history'] = (_) => throw CoreError('History is busy');
     await tell(tester, core, 'history-changed');
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+    expect(inPanel(find.text('Retry')), findsNothing);
+  });
+
+  testApp('Recent updates while Usage offers a retry', (tester) async {
+    final core = filled();
+    final desktop = await openApp(tester, core, page: AppPage.usage);
+    core.replies['query_history'] = (_) => [_entry(13)];
+    core.replies['statistics'] = (_) => throw CoreError('History is busy');
+    await tell(tester, core, 'history-changed');
     await tester.pump(const Duration(seconds: 6));
+    expect(desktop.recent.single['id'], 'r13');
     expect(inPanel(find.text('History is busy')), findsOneWidget);
-    core.replies.remove('query_history');
+    core.replies.remove('statistics');
     await tap(tester, inPanel(find.text('Retry')));
     expect(inPanel(find.text('0 dictations')), findsOneWidget);
     expect(find.text('History is busy'), findsNothing);
   });
+
+  testApp(
+    'midnight refreshes resume after failed reads without polling History',
+    (tester) async {
+      final clock = _Clock();
+      final core = FakeCore();
+      core.replies['statistics'] = (_) => <String, Object?>{
+        'today': '2024-02-29',
+      };
+      final desktop = Desktop(core, now: () => clock);
+      addTearDown(desktop.dispose);
+      await desktop.load();
+      core.replies['statistics'] = (_) => throw CoreError('History is busy');
+      await tell(tester, core, 'history-changed');
+      await tester.pump(const Duration(seconds: 6));
+      clock
+        ..month = 3
+        ..day = 1;
+      await tester.pump(const Duration(seconds: 6));
+      core.replies['statistics'] = (_) => <String, Object?>{
+        'today': '2024-03-01',
+      };
+      await tester.pump(const Duration(seconds: 6));
+      expect(desktop.today, DateTime.utc(2024, 2, 29));
+      clock.day = 2;
+      core.replies['statistics'] = (_) => <String, Object?>{
+        'today': '2024-03-02',
+      };
+      await tester.pump(const Duration(seconds: 2));
+      expect(desktop.today, DateTime.utc(2024, 3, 2));
+    },
+  );
 
   testApp('a same-day offset change moves the words to the new hour', (
     tester,

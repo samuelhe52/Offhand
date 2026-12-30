@@ -164,18 +164,13 @@ class Desktop extends ChangeNotifier {
       // The figures of today and of the last days. A timer until midnight
       // would stand still while the computer sleeps.
       if (!ready || _readingHistory != null || _zoneDelay != null) return;
-      if (historyProblem.isNotEmpty) {
-        if (_retryOnce) unawaited(refreshHistory());
-        return;
-      }
       final now = _now();
       if ((now.timeZoneName, now.timeZoneOffset) != _zone) {
         timeChanged();
-      } else if (now.year != today.year ||
-          now.month != today.month ||
-          now.day != today.day) {
+      } else if (_retryOnce ||
+          (now.year, now.month, now.day) != _attemptedDay) {
         unawaited(refreshHistory());
-      } else if (hour != now.hour) {
+      } else if (usageProblem.isEmpty && hour != now.hour) {
         hour = now.hour;
         if (prefs.json['usageRange'] == 'today') notifyListeners();
       }
@@ -272,12 +267,14 @@ class Desktop extends ChangeNotifier {
     refreshHealth().catchError(error),
     readPrefs().catchError(error),
     devices().catchError(error),
-    if (historyProblem.isNotEmpty && _readingHistory == null) refreshHistory(),
+    if (_historyFailed && _readingHistory == null) refreshHistory(),
   ]);
 
   final DateTime Function() _now;
-  // A local DateTime can report a different offset after a system change.
-  // Remember the values at query time, not the instant that supplied them.
+  // Compare with the last attempt, not the last successful snapshot. A
+  // failure must neither hide the next midnight nor force reads every tick.
+  // Copy the zone values: a local DateTime can report a different offset later.
+  (int, int, int)? _attemptedDay;
   (String, Duration)? _zone;
   Timer? _zoneDelay;
 
@@ -296,43 +293,56 @@ class Desktop extends ChangeNotifier {
   /// Local calendar components in UTC, never converted as an instant.
   late DateTime today = _now();
   late int hour = today.hour;
-  Future<List<Object?>>? _readingHistory;
+  Future<(Object?, Object?)>? _readingHistory;
 
   /// Keep the last snapshot on screen. Retry once on the next tick, then
   /// when the window returns or the person asks from Usage.
-  String historyProblem = '';
+  String usageProblem = '';
+  bool _historyFailed = false;
   bool _retryOnce = false;
 
   Future<void> refreshHistory() async {
     if (_zoneDelay != null && ready) return;
     final now = _now();
-    final zone = (now.timeZoneName, now.timeZoneOffset);
-    final request = _readingHistory = Future.wait([
+    _attemptedDay = (now.year, now.month, now.day);
+    _zone = (now.timeZoneName, now.timeZoneOffset);
+    final request = _readingHistory = (
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
-    ]);
+    ).wait;
+
+    // Publish one update, but keep either successful answer if the other
+    // failed. Recent cannot prevent Usage from updating, or vice versa.
+    (Object?, Object?) replies;
+    AsyncError? recentError;
+    AsyncError? usageError;
     try {
-      final [rows, sums] = await request;
-      // An edit or restore can finish before a slower, earlier query.
-      if (request != _readingHistory) return;
+      replies = await request;
+    } on ParallelWaitError<
+      (Object?, Object?),
+      (AsyncError?, AsyncError?)
+    > catch (failure) {
+      replies = failure.values;
+      (recentError, usageError) = failure.errors;
+    }
+    if (request != _readingHistory) return;
+    _readingHistory = null;
+    final failure = usageError ?? recentError;
+    if (failure != null && !ready) throw failure.error;
+
+    final (rows, sums) = replies;
+    if (recentError == null) recent = (rows! as List).cast<Json>();
+    if (usageError == null) {
       totals = Statistics(sums! as Json);
       today = DateTime.parse('${totals.json['today']}T00:00:00Z');
-      _zone = zone;
       hour = now.hour;
-      recent = (rows! as List).cast<Json>();
-      historyProblem = '';
-      historyVersion++;
-      notifyListeners();
-    } catch (failure) {
-      if (request != _readingHistory) return;
-      if (!ready) rethrow;
-      _retryOnce = historyProblem.isEmpty;
-      historyProblem = '$failure';
-      if (_retryOnce && page.value != AppPage.usage) error(failure);
-      notifyListeners();
-    } finally {
-      if (request == _readingHistory) _readingHistory = null;
     }
+    usageProblem = usageError?.error.toString() ?? '';
+    _retryOnce = failure != null && !_historyFailed;
+    _historyFailed = failure != null;
+    if (_retryOnce && page.value != AppPage.usage) error(failure!.error);
+    if (recentError == null || usageError == null) historyVersion++;
+    notifyListeners();
   }
 
   Future<void> weights() async {

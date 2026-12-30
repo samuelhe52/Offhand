@@ -31,12 +31,12 @@ class UsagePage extends StatelessWidget {
           onChanged: (range) => desktop.save({'usageRange': range}),
         ),
         const SizedBox(key: ValueKey('gap'), height: 16),
-        if (desktop.historyProblem.isNotEmpty)
+        if (desktop.usageProblem.isNotEmpty)
           SettingSection(
             key: const ValueKey('problem'),
             rows: [
               WarningRow(
-                desktop.historyProblem,
+                desktop.usageProblem,
                 action: TextButton(
                   onPressed: desktop.refreshHistory,
                   child: Text(l('common.retry')),
