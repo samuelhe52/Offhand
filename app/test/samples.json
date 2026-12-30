@@ -719,9 +719,6 @@
           "豆包",
           "Gemini",
           "LLM",
-          "Token",
-          "Prompt",
-          "Agent",
           "Ollama",
           "千问",
           "大模型",
@@ -731,8 +728,7 @@
           "Claude Code",
           "Hermes",
           "Vibe Coding",
-          "Typeless",
-          "Vibe"
+          "Typeless"
         ]
       }
     ],
