@@ -172,6 +172,39 @@ fn words_are_counted_as_a_word_processor_does() {
 }
 
 #[test]
+fn canceled_audio_becomes_a_dictation_only_after_successful_recovery() {
+    let (_dir, store) = profile();
+    let prefs = Preferences::default();
+    let mut record = Record::new(&prefs, 16000, "dictate");
+    record.status = "canceled".into();
+    store.begin(&prefs, &mut record, &[7; 16000]).unwrap();
+    let db = reader(&store).unwrap();
+    let dictations = || {
+        Filter::new(None, None)
+            .visit(&db, None, 0, |_| Ok(()))
+            .unwrap()
+    };
+    assert_eq!(dictations(), 0);
+    assert!(totals(&db, None).unwrap().days.is_empty());
+    assert!(retry(&store, &record.id, |_, _| Err("offline".into())).is_err());
+    assert_eq!(canceled(&db, 1, 0).unwrap()[0].id, record.id);
+    retry(&store, &record.id, |mut result, pcm| {
+        assert_eq!(pcm, [7; 16000]);
+        result.status = "done".into();
+        result.asr_text = "Recovered words".into();
+        Ok(result)
+    })
+    .unwrap();
+    assert!(canceled(&db, 1, 0).unwrap().is_empty());
+    assert_eq!(dictations(), 1);
+    assert_eq!(totals(&db, None).unwrap().hours.iter().sum::<u64>(), 2);
+    let recovered = load(&db, &record.id).unwrap().1;
+    assert_eq!(recovered.timestamp, record.timestamp);
+    assert_eq!(recovered.asr_text, "Recovered words");
+    assert!(store.recording(&record.id).is_ok());
+}
+
+#[test]
 fn retry_cannot_overwrite_an_edit_or_recreate_a_deleted_entry() {
     let (_dir, store) = profile();
     let item = add(&store, "first");

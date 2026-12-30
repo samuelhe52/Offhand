@@ -94,7 +94,7 @@ impl Filter {
         };
         let mut statement = db
             .prepare(
-                "SELECT data FROM history
+                "SELECT data FROM dictations
             WHERE (?1=0 OR json_extract(data,'$.favorite')=1)
             ORDER BY timestamp DESC, rowid DESC LIMIT ?2 OFFSET ?3",
             )
@@ -132,15 +132,35 @@ impl Filter {
     }
 }
 
+fn canceled(db: &Connection, limit: u32, offset: u32) -> Result<Vec<Record>, String> {
+    let mut statement = db
+        .prepare(
+            "SELECT data FROM history WHERE json_extract(data,'$.status')='canceled'
+             ORDER BY timestamp DESC, rowid DESC LIMIT ? OFFSET ?",
+        )
+        .map_err(message)?;
+    let mut rows = statement.query([limit, offset]).map_err(message)?;
+    let mut records = Vec::new();
+    while let Some(row) = rows.next().map_err(message)? {
+        records.push(decode(
+            row.get_ref(0).map_err(message)?.as_str().map_err(message)?,
+        )?);
+    }
+    Ok(records)
+}
 pub async fn query_history(
     app: &App,
     limit: u32,
     offset: u32,
     keyword: Option<String>,
     favorite_only: Option<bool>,
+    canceled_only: bool,
 ) -> Result<Vec<Record>, String> {
     let core = app.core.clone();
     spawn_blocking(move || {
+        if canceled_only {
+            return canceled(&reader(&core.store)?, limit, offset);
+        }
         let mut records = Vec::new();
         Filter::new(keyword, favorite_only).visit(
             &reader(&core.store)?,
@@ -226,7 +246,7 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
         coalesce(nullif(json_extract(data,'$.appName'),''),json_extract(data,'$.appId')),
         coalesce(nullif(json_extract(data,'$.presetName'),''),nullif(json_extract(data,'$.promptPresetName'),''),
                  nullif(json_extract(data,'$.presetId'),''),json_extract(data,'$.promptPresetId'))
-        FROM history WHERE timestamp>=?1").map_err(message)?;
+        FROM dictations WHERE timestamp>=?1").map_err(message)?;
     let mut rows = statement
         .query([since.unwrap_or(i64::MIN)])
         .map_err(message)?;
@@ -317,6 +337,9 @@ pub struct Patch {
 fn edit(store: &Store, id: &str, patch: Patch) -> Result<(), String> {
     let db = store.lock();
     let (before, mut record) = load(&db, id)?;
+    if record.status == "canceled" {
+        return Err(CHANGED.into());
+    }
     if let Some(value) = patch.favorite {
         record.favorite = value;
     }

@@ -99,6 +99,21 @@ pub struct Store {
 
 pub(crate) const INSERT_AUDIO: &str = "INSERT INTO audio(id,wav,saved_at) VALUES(?,?,?)";
 
+// Recheck the live settings under the same lock as the write. The recorder
+// holds a snapshot taken before the microphone opened.
+fn retention(db: &Connection) -> Result<(bool, bool), String> {
+    db.query_row(
+        "SELECT coalesce(json_extract(data,'$.historyEnabled'),1),
+                coalesce(json_extract(data,'$.audioRetentionEnabled'),1)
+         FROM kv WHERE name='settings'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map(|settings| settings.unwrap_or((true, true)))
+    .map_err(message)
+}
+
 fn reclaim_recording_pages(db: &Connection) -> rusqlite::Result<()> {
     let free: i64 = db.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
     if free == 0 {
@@ -211,6 +226,10 @@ impl Store {
             CREATE TABLE IF NOT EXISTS kv(name TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, data TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS recent ON history(timestamp DESC);
+            CREATE INDEX IF NOT EXISTS canceled_recent ON history(timestamp DESC)
+                WHERE json_extract(data,'$.status')='canceled';
+            CREATE VIEW IF NOT EXISTS dictations AS SELECT rowid AS rowid,* FROM history
+                WHERE json_extract(data,'$.status') IS NOT 'canceled';
             CREATE TABLE IF NOT EXISTS audio(id TEXT PRIMARY KEY REFERENCES history(id) ON DELETE CASCADE, wav BLOB NOT NULL, saved_at INTEGER);
             UPDATE history SET data=json_set(data, '$.status','interrupted') WHERE json_extract(data,'$.status')='processing';").map_err(message)?;
         // Old rows used History time. Leave their age implicit instead of
@@ -273,13 +292,12 @@ impl Store {
         }
         let mut db = self.lock();
         let tx = db.transaction().map_err(message)?;
-        let (history,audio)=tx.query_row("SELECT coalesce(json_extract(data,'$.historyEnabled'),1),coalesce(json_extract(data,'$.audioRetentionEnabled'),1) FROM kv WHERE name='settings'",[],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?))).optional().map_err(message)?.unwrap_or((true,true));
-        if !history {
+        let (history, audio) = retention(&tx)?;
+        let keep_audio = audio && prefs.audio_retention_enabled;
+        if !history || (record.status == "canceled" && !keep_audio) {
             return Ok(());
         }
-        let data = (audio && prefs.audio_retention_enabled)
-            .then(|| wav(pcm))
-            .transpose()?;
+        let data = keep_audio.then(|| wav(pcm)).transpose()?;
         record.has_audio = data.is_some();
         tx.execute(
             "INSERT INTO history VALUES(?,?,?)",
@@ -296,10 +314,33 @@ impl Store {
         }
         tx.commit().map_err(message)
     }
+    // Keep the existing clip and its original expiry. A missing clip (including
+    // one deleted during recognition) must never be rebuilt from the job.
+    pub fn cancel_processing(&self, id: &str) -> Result<(), String> {
+        let db = self.lock();
+        if retention(&db)? == (true, true) {
+            let kept = db
+                .execute(
+                    "UPDATE history SET data=json_set(data,'$.status','canceled','$.favorite',json('false'))
+                     WHERE id=?1 AND json_extract(data,'$.status')='processing'
+                     AND EXISTS(SELECT 1 FROM audio WHERE id=?1)",
+                    [id],
+                )
+                .map_err(message)?;
+            if kept == 1 {
+                return Ok(());
+            }
+        }
+        db.execute(
+            "DELETE FROM history WHERE id=? AND json_extract(data,'$.status')='processing'",
+            [id],
+        )
+        .map_err(message)?;
+        Ok(())
+    }
     pub fn finish(&self, record: &Record) -> Result<(), String> {
         let db = self.lock();
-        let enabled=db.query_row("SELECT coalesce((SELECT json_extract(data,'$.historyEnabled') FROM kv WHERE name='settings'),1)",[],|row|row.get::<_,bool>(0)).map_err(message)?;
-        if !enabled {
+        if !retention(&db)?.0 {
             db.execute("DELETE FROM history WHERE id=?", [&record.id])
                 .map_err(message)?;
             return Ok(());
@@ -352,6 +393,11 @@ impl Store {
                  RETURNING id",
                 )
                 .map_err(message)?;
+            let mut discard = tx
+                .prepare(
+                    "DELETE FROM history WHERE id=? AND json_extract(data,'$.status')='canceled'",
+                )
+                .map_err(message)?;
             let mut clear = tx
                 .prepare(
                     "UPDATE history SET data=json_set(data,'$.hasAudio',json('false')) WHERE id=?",
@@ -360,7 +406,9 @@ impl Store {
             let mut ids = remove.query([before]).map_err(message)?;
             while let Some(row) = ids.next().map_err(message)? {
                 let id = row.get_ref(0).map_err(message)?.as_str().map_err(message)?;
-                clear.execute([id]).map_err(message)?;
+                if discard.execute([id]).map_err(message)? == 0 {
+                    clear.execute([id]).map_err(message)?;
+                }
             }
         }
         tx.commit().map_err(message)?;
@@ -387,6 +435,59 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn canceled_clips_require_both_opt_ins_at_capture_and_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        let enabled = Preferences::default();
+        for disabled in [
+            Preferences {
+                history_enabled: false,
+                ..Preferences::default()
+            },
+            Preferences {
+                audio_retention_enabled: false,
+                ..Preferences::default()
+            },
+        ] {
+            for (start, end) in [(&enabled, &disabled), (&disabled, &enabled)] {
+                db.set("settings", start).unwrap();
+                let mut pending = Record::new(start, 100, "dictate");
+                db.begin(start, &mut pending, &[1; 100]).unwrap();
+                db.set("settings", end).unwrap();
+                db.cancel_processing(&pending.id).unwrap();
+                let mut canceled = Record::new(start, 100, "dictate");
+                canceled.status = "canceled".into();
+                db.begin(start, &mut canceled, &[1; 100]).unwrap();
+                assert!(db.list(1, 0).unwrap().is_empty());
+                assert!(db.recording(&pending.id).is_err());
+                assert!(db.recording(&canceled.id).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn canceled_clips_expire_with_their_rows_and_never_reappear() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        let prefs = Preferences::default();
+        let pending = || {
+            let mut item = Record::new(&prefs, 100, "dictate");
+            db.begin(&prefs, &mut item, &[1; 100]).unwrap();
+            item.id
+        };
+        let expired = pending();
+        let deleted = pending();
+        let canceled = pending();
+        db.delete(&deleted).unwrap();
+        db.cancel_processing(&deleted).unwrap();
+        db.cancel_processing(&canceled).unwrap();
+        db.expire_before(now() + 1).unwrap();
+        db.cancel_processing(&expired).unwrap();
+        assert!(db.list(1, 0).unwrap().is_empty());
+        assert!(db.recording(&canceled).is_err());
+    }
+
     #[test]
     fn disabling_history_while_recognition_runs_discards_the_pending_turn() {
         let dir = tempfile::tempdir().unwrap();
