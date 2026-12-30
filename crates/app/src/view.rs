@@ -113,6 +113,7 @@ pub struct View {
     pub cleanup: Option<bool>,
     /// The AI is at work, not only the speech engine.
     pub thinking: bool,
+    pub cancel_hint: bool,
     pub detail: String,
     pub text: String,
     pub locale: String,
@@ -125,6 +126,17 @@ pub struct View {
     pub sources: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) appearance: Option<CardAppearance>,
+}
+
+impl View {
+    pub(crate) fn escape(&self) -> offhand_keys::Escape {
+        use offhand_keys::Escape;
+        match self.phase {
+            Phase::Idle => Escape::Disabled,
+            phase if phase.busy() => Escape::Confirm(self.turn),
+            _ => Escape::Dismiss(self.turn),
+        }
+    }
 }
 
 #[test]

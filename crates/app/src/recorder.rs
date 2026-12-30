@@ -81,6 +81,7 @@ enum Update<'a> {
         cleanup: Option<bool>,
     },
     Caption(String),
+    CancelHint(bool),
     Processing,
     Writing,
     Grace(u64),
@@ -523,6 +524,21 @@ impl Driver {
         self.idle();
     }
     fn key(&mut self, key: Key) {
+        if let Some(turn) = key.turn {
+            if turn != self.turn || matches!(self.phase, Phase::Idle) {
+                return;
+            }
+            // A final may have arrived between the two threads. Never hide
+            // fresh feedback for an Escape intended for the recording.
+            if matches!(self.phase, Phase::Feedback { .. }) != (key.action == "dismiss") {
+                return;
+            }
+            if key.action == "cancel-hint" {
+                self.host
+                    .present(Update::CancelHint(key.edge == Edge::Down));
+                return;
+            }
+        }
         if key.action == "copy" {
             if key.edge == Edge::Down && matches!(self.phase, Phase::Feedback { .. }) {
                 if let Err(err) = self.host.app.copy_result(self.turn) {
@@ -938,8 +954,35 @@ mod tests {
         Key {
             action: name.into(),
             edge,
+            turn: None,
         }
     }
+    #[test]
+    fn queued_escape_cannot_cancel_the_next_turn_or_dismiss_a_new_result() {
+        let folder = tempfile::tempdir().unwrap();
+        let (app, _) = crate::app::tests::copying(folder.path());
+        let mut driver = Driver::new(app, mpsc::channel().0);
+        let escape = |turn, name| Key {
+            turn: Some(turn),
+            ..key(name, Edge::Down)
+        };
+        driver.turn = 2;
+        driver.phase = Phase::Processing;
+        driver.host.present(Update::Processing);
+        driver.key(escape(1, "cancel-hint"));
+        driver.key(escape(1, "cancel"));
+        assert!(!driver.host.app.session().cancel_hint);
+        assert!(matches!(driver.phase, Phase::Processing));
+        driver.key(escape(2, "cancel-hint"));
+        assert!(driver.host.app.session().cancel_hint);
+        driver.notice(Feedback::Empty);
+        driver.key(escape(2, "cancel"));
+        assert!(!driver.host.app.session().cancel_hint);
+        assert!(matches!(driver.phase, Phase::Feedback { .. }));
+        driver.key(escape(2, "dismiss"));
+        assert!(matches!(driver.phase, Phase::Idle));
+    }
+
     /// The listener only sends it when it may, such as for selected text.
     #[test]
     fn the_copy_key_works_for_every_result() {

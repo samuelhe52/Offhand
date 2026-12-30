@@ -65,7 +65,7 @@ impl Host {
             if let Some(listener) = self.app.keys.lock().unwrap().as_ref() {
                 listener
                     .set_cleanup_enabled(phase == Phase::Recording && self.view.cleanup.is_some());
-                listener.set_cancel_enabled(phase != Phase::Idle);
+                listener.set_escape(self.view.escape());
                 listener.set_copy_enabled(phase == Phase::Paste);
             }
             self.app.busy.store(phase.busy(), Ordering::Release);
@@ -123,6 +123,10 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
             // While recording the next meter tick will publish the caption.
             return view.phase == Phase::Processing;
         }
+        Update::CancelHint(show) => {
+            view.cancel_hint = show;
+            view.phase
+        }
         Update::Processing => {
             view.remaining = 0;
             Phase::Processing
@@ -165,6 +169,9 @@ fn apply(view: &mut View, update: Update<'_>) -> bool {
             phase
         }
     };
+    if !view.phase.busy() {
+        view.cancel_hint = false;
+    }
     if view.phase != Phase::Recording {
         view.cleanup = None;
     }

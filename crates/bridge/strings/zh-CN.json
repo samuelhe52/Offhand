@@ -61,6 +61,7 @@
   "overlay.warnMicMuted": "麦克风已被静音",
   "overlay.toastNoText": "没有听到文字",
   "overlay.preparing": "准备中",
+  "overlay.cancelHint": "再按一次 Esc 取消",
   "overlay.interrupted": "录音已中断",
   "overlay.stop": "停止",
   "overlay.selectionHint": "未修改选中的文字。这里显示的是你说的指令。",

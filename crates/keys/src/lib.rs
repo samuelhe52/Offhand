@@ -1,4 +1,4 @@
-//! Physical shortcut recognition. Only an action and an edge cross the listener
+//! Physical shortcut recognition. Only recognized actions cross the listener
 //! boundary. In particular, the worker never queues native input for processing.
 
 mod binding;
@@ -16,7 +16,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
 };
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, Debug)]
 pub struct Binding {
@@ -35,7 +35,18 @@ pub enum Edge {
 pub struct Event {
     pub action: String,
     pub edge: Edge,
+    /// Escape events may be queued while a different dictation starts.
+    pub turn: Option<u64>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Escape {
+    Disabled,
+    Confirm(u64),
+    Dismiss(u64),
+}
+
+const ESCAPE_WINDOW: Duration = Duration::from_millis(1500);
 
 pub fn validate(bindings: &[Binding]) -> Result<(), String> {
     binding::check(bindings, cfg!(target_os = "macos")).map(drop)
@@ -90,8 +101,8 @@ impl Listener {
         self.shared.lock().set_cleanup_enabled(enabled);
     }
 
-    pub fn set_cancel_enabled(&self, enabled: bool) {
-        self.shared.lock().cancel = enabled;
+    pub fn set_escape(&self, escape: Escape) {
+        self.shared.lock().set_escape(escape);
     }
 
     /// Only claim Cmd+C / Ctrl+C in the foreground target where the card opened.
@@ -143,6 +154,12 @@ impl Shared {
             state.interrupt(); // suspend/resume can lose an entire sequence
         } else {
             state.reconcile(down);
+            if state
+                .escape_until
+                .is_some_and(|until| Instant::now() >= until)
+            {
+                state.disarm_escape();
+            }
         }
         *last = now;
         true
@@ -262,7 +279,8 @@ struct State {
     // whose initial down was passed to the editor.
     down: Vec<Press>,
     modifiers: u16,
-    cancel: bool,
+    escape: Escape,
+    escape_until: Option<Instant>,
     cleanup: bool,
     #[cfg(any(target_os = "macos", windows))]
     copy: Option<native::CopyTarget>,
@@ -277,6 +295,7 @@ fn emit(send: &Sender<Event>, action: &str, edge: Edge) -> bool {
     send.send(Event {
         action: action.to_owned(),
         edge,
+        turn: None,
     })
     .is_ok()
 }
@@ -288,13 +307,64 @@ impl State {
             rules,
             send,
             modifiers: 0,
-            cancel: false,
+            escape: Escape::Disabled,
+            escape_until: None,
             cleanup: false,
             #[cfg(any(target_os = "macos", windows))]
             copy: None,
             paused: false,
             #[cfg(any(windows, test))]
             mask: false,
+        }
+    }
+
+    fn set_escape(&mut self, escape: Escape) {
+        if self.escape != escape {
+            self.escape_until = None;
+            self.escape = escape;
+        }
+    }
+
+    fn escape_event(&self, turn: u64, action: &str, edge: Edge) -> bool {
+        self.send
+            .send(Event {
+                action: action.into(),
+                edge,
+                turn: Some(turn),
+            })
+            .is_ok()
+    }
+
+    fn disarm_escape(&mut self) {
+        if let (Some(_), Escape::Confirm(turn)) = (self.escape_until.take(), self.escape) {
+            self.escape_event(turn, "cancel-hint", Edge::Up);
+        }
+    }
+
+    // Decide here, before the OS routes either edge to the editor (docs-ai 035).
+    fn press_escape(&mut self, now: Instant) -> bool {
+        match self.escape {
+            Escape::Disabled => false,
+            Escape::Dismiss(turn) => self.escape_event(turn, "dismiss", Edge::Down),
+            Escape::Confirm(turn) => {
+                // Leave system chords alone, but allow Escape during push-to-talk.
+                if self.modifiers != 0 {
+                    let held = self.rules.iter().find_map(|rule| match rule.phase {
+                        Phase::Held(bits) if rule.action == "hold" => Some(bits),
+                        _ => None,
+                    });
+                    if held != Some(self.modifiers) {
+                        self.disarm_escape();
+                        return false;
+                    }
+                }
+                if self.escape_until.take().is_some_and(|until| now < until) {
+                    return self.escape_event(turn, "cancel", Edge::Down);
+                }
+                self.escape_until = Some(now + ESCAPE_WINDOW);
+                self.escape_event(turn, "cancel-hint", Edge::Down);
+                false
+            }
         }
     }
 
@@ -311,6 +381,7 @@ impl State {
 
     fn pause(&mut self, paused: bool) {
         if paused && !self.paused {
+            self.disarm_escape();
             self.finish_holds();
         }
         self.paused = paused;
@@ -345,6 +416,7 @@ impl State {
     }
 
     fn interrupt(&mut self) {
+        self.disarm_escape();
         self.finish_holds();
         self.down.clear();
         self.modifiers = 0;
@@ -502,6 +574,9 @@ impl State {
         if repeat {
             return false;
         }
+        if key != Key::Escape {
+            self.disarm_escape();
+        }
         match key {
             Key::Modifier(bit) => self.modifiers |= bit,
             Key::Escape => (),
@@ -524,7 +599,7 @@ impl State {
 
     fn press(&mut self, key: Key, copy: CopyKey) -> bool {
         if key == Key::Escape {
-            return self.cancel && emit(&self.send, "cancel", Edge::Down);
+            return self.press_escape(Instant::now());
         }
         if copy == CopyKey::Recover
             && self.modifiers & COPY_MODIFIERS != 0

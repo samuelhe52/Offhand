@@ -20,7 +20,8 @@ fn expect(rx: &Receiver<Event>, events: &[(&str, Edge)]) {
             rx.try_recv().unwrap(),
             Event {
                 action: action.into(),
-                edge
+                edge,
+                turn: None,
             }
         );
     }
@@ -295,24 +296,123 @@ fn autorepeat_and_extra_modifiers_never_turn_alt_f4_into_a_tap() {
 fn escape_gate_only_admits_a_fresh_press_even_during_a_hold() {
     let (mut s, rx) = setup(vec![bind("hold", "ControlRight", true)]);
     assert!(!s.input(Key::Escape, true, false));
-    s.cancel = true;
+    s.set_escape(Escape::Confirm(3));
     assert!(!s.input(Key::Escape, true, false));
     assert!(!s.input(Key::Escape, false, false));
     s.input(RIGHT_CTRL, true, false);
+    expect(&rx, &[("hold", Edge::Down)]);
+    assert!(!s.input(Key::Escape, true, false));
+    assert!(!s.input(Key::Escape, true, true));
+    assert!(!s.input(Key::Escape, true, false)); // Windows repeats have no flag
+    assert!(!s.input(Key::Escape, false, false));
+    assert_eq!(rx.try_recv().unwrap(), escape(3, "cancel-hint", Edge::Down));
+    s.set_escape(Escape::Confirm(3)); // recording to processing
     assert!(s.input(Key::Escape, true, false));
     assert!(s.input(Key::Escape, true, true));
-    s.cancel = false;
+    s.set_escape(Escape::Disabled);
     assert!(s.input(Key::Escape, false, false));
+    assert_eq!(rx.try_recv().unwrap(), escape(3, "cancel", Edge::Down));
     s.input(RIGHT_CTRL, false, false);
     assert!(!s.input(Key::Escape, true, false));
-    expect(
-        &rx,
-        &[
-            ("hold", Edge::Down),
-            ("cancel", Edge::Down),
-            ("hold", Edge::Up),
-        ],
-    );
+    expect(&rx, &[("hold", Edge::Up)]);
+}
+
+fn escape(turn: u64, action: &str, edge: Edge) -> Event {
+    Event {
+        turn: Some(turn),
+        action: action.into(),
+        edge,
+    }
+}
+
+#[test]
+fn escape_must_be_consecutive_and_in_the_same_active_turn() {
+    let (mut s, rx) = setup(vec![]);
+    s.set_escape(Escape::Confirm(1));
+    for other in [K, LEFT_ALT] {
+        assert!(!s.input(Key::Escape, true, false));
+        assert!(!s.input(Key::Escape, false, false));
+        assert!(!s.input(other, true, false));
+        assert!(!s.input(other, false, false));
+        assert_eq!(rx.try_recv().unwrap(), escape(1, "cancel-hint", Edge::Down));
+        assert_eq!(rx.try_recv().unwrap(), escape(1, "cancel-hint", Edge::Up));
+    }
+    for turn in [1, 2] {
+        s.set_escape(Escape::Confirm(turn));
+        assert!(!s.input(Key::Escape, true, false));
+        assert!(!s.input(Key::Escape, false, false));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            escape(turn, "cancel-hint", Edge::Down)
+        );
+    }
+    s.set_escape(Escape::Dismiss(2));
+    assert!(s.input(Key::Escape, true, false));
+    assert!(s.input(Key::Escape, false, false));
+    assert_eq!(rx.try_recv().unwrap(), escape(2, "dismiss", Edge::Down));
+    expect(&rx, &[]);
+}
+
+#[test]
+fn windows_escape_requires_a_release_and_leaves_system_chords_alone() {
+    let (mut s, rx) = setup(vec![]);
+    s.set_escape(Escape::Confirm(8));
+    let press = |time, down| WindowsKey {
+        key: Key::Escape,
+        vk: 0x1b,
+        scan: 1,
+        injected: false,
+        down,
+        time,
+    };
+    s.input(LEFT_CTRL, true, false);
+    for time in [0, 50] {
+        assert!(!s.windows_key(press(time, true), false, || 0));
+        assert!(!s.windows_key(press(time + 1, false), false, || 0));
+    }
+    s.input(LEFT_CTRL, false, false);
+    expect(&rx, &[]);
+    for time in [100, 700, 750] {
+        assert!(!s.windows_key(press(time, true), false, || 0));
+    }
+    assert!(!s.windows_key(press(760, false), false, || 0));
+    assert_eq!(rx.try_recv().unwrap(), escape(8, "cancel-hint", Edge::Down));
+    assert!(s.windows_key(press(900, true), false, || 0));
+    assert!(s.windows_key(press(950, false), false, || 0));
+    assert_eq!(rx.try_recv().unwrap(), escape(8, "cancel", Edge::Down));
+    expect(&rx, &[]);
+}
+
+#[test]
+fn escape_hint_expires_without_further_input() {
+    let (mut state, rx) = setup(vec![]);
+    state.set_escape(Escape::Confirm(4));
+    assert!(!state.press_escape(Instant::now() - ESCAPE_WINDOW));
+    let shared = Shared {
+        state: Mutex::new(state),
+        stopping: AtomicBool::new(false),
+        #[cfg(windows)]
+        refresh: Default::default(),
+    };
+    assert!(shared.tick(&mut SystemTime::now(), |_| false));
+    for edge in [Edge::Down, Edge::Up] {
+        assert_eq!(rx.try_recv().unwrap(), escape(4, "cancel-hint", edge));
+    }
+    expect(&rx, &[]);
+}
+
+#[test]
+fn a_late_escape_rearms_even_before_the_next_listener_tick() {
+    let (mut s, rx) = setup(vec![]);
+    s.set_escape(Escape::Confirm(7));
+    let now = Instant::now();
+    assert!(!s.press_escape(now));
+    assert!(!s.press_escape(now + ESCAPE_WINDOW));
+    assert!(s.press_escape(now + ESCAPE_WINDOW + Duration::from_millis(200)));
+    for action in ["cancel-hint", "cancel-hint", "cancel"] {
+        assert_eq!(rx.try_recv().unwrap(), escape(7, action, Edge::Down));
+    }
+    expect(&rx, &[]);
 }
 
 const C: Key = Key::Keyboard(if cfg!(target_os = "macos") { 8 } else { b'C' });
@@ -591,7 +691,7 @@ fn secondary_release_finishes_consumed_holds_once_and_rearms_a_missed_tap() {
 fn editor_and_replace_finish_holds_without_retriggering() {
     let (mut s, rx) = setup(vec![bind("hold", "XButton2", true)]);
     let key = Key::Mouse(4);
-    s.cancel = true;
+    s.set_escape(Escape::Confirm(1));
     s.input(LEFT_CTRL, true, false);
     assert!(s.input(key, true, false));
     s.pause(true);

@@ -61,6 +61,7 @@
   "overlay.warnMicMuted": "Microphone is muted",
   "overlay.toastNoText": "No words heard",
   "overlay.preparing": "Preparing",
+  "overlay.cancelHint": "Press Esc again to cancel",
   "overlay.interrupted": "Recording interrupted",
   "overlay.stop": "Stop",
   "overlay.selectionHint": "The selected text wasn’t changed. This is your spoken instruction.",

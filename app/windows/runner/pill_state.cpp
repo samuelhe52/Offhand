@@ -87,6 +87,7 @@ PillState::PillState(const JsonObject& view)
       remaining(static_cast<int>(Number(view, L"remaining"))),
       level(static_cast<float>(Number(view, L"level"))),
       thinking(Boolean(view, L"thinking")),
+      cancel_hint(Boolean(view, L"cancelHint")),
       show_time(Boolean(view, L"showTime")) {
   // It is null while nobody has chosen.
   const JsonValue chosen = Field(view, L"cleanup");
@@ -142,6 +143,7 @@ std::wstring PillState::Time() const {
 }
 
 std::wstring PillState::Mode() const {
+  if (cancel_hint) return Text(L"overlay.cancelHint");
   if (!Recording() && !Working()) return {};
   if (action == L"ask") return Text(L"overlay.modeAsk");
   if (action != L"translate") return {};

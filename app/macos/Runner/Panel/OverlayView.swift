@@ -94,7 +94,9 @@ private struct Indicator: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mode: String? {
-        switch state.action {
+        if state.cancelHint { return Strings.l("overlay.cancelHint") }
+        guard state.kind == .recording || state.kind == .working else { return nil }
+        return switch state.action {
         case "ask": Strings.l("overlay.modeAsk")
         case "translate": target
         default: nil
@@ -136,14 +138,22 @@ private struct Indicator: View {
         .overlay(alignment: .top) {
             VStack(spacing: 5) {
                 Issue(text: model.issue)
-                if let mode, recording || state.kind == .working {
-                    Label(mode, systemImage: "sparkles")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
-                        .background(Color.panel, in: .capsule)
-                        .overlay { Capsule().strokeBorder(Color.hairline) }
-                        .modifier(Reveal())
+                if let mode {
+                    Group {
+                        if state.cancelHint {
+                            Text(mode)
+                        } else {
+                            Label(mode, systemImage: "sparkles")
+                        }
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .frame(height: 22)
+                    .background(Color.panel, in: .capsule)
+                    .overlay { Capsule().strokeBorder(Color.hairline) }
+                    .modifier(Reveal())
+                    .id(state.cancelHint)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
                 if recording, !state.caption.isEmpty {
                     Caption(text: state.caption)
@@ -151,6 +161,7 @@ private struct Indicator: View {
                 }
             }
             .fixedSize()
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: state.cancelHint)
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: state.caption.isEmpty)
             .alignmentGuide(.top) { $0[.bottom] + 5 }
         }

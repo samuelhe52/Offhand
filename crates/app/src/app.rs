@@ -155,8 +155,7 @@ impl App {
     }
 
     fn shortcuts(&self, prefs: &Preferences) -> Result<(), String> {
-        let mut current = self.keys.lock().unwrap();
-        if let Some(listener) = current.as_ref() {
+        if let Some(listener) = self.keys.lock().unwrap().as_ref() {
             return listener.replace(prefs.bindings());
         }
         let (send, keys) = mpsc::channel();
@@ -169,7 +168,11 @@ impl App {
                 }
             }
         });
-        *current = Some(listener);
+        // Permission may arrive during a dictation. As in select_result, take
+        // the view lock first so a phase change cannot miss the new listener.
+        let view = self.view.lock().unwrap();
+        listener.set_escape(view.escape());
+        *self.keys.lock().unwrap() = Some(listener);
         Ok(())
     }
 
@@ -314,6 +317,7 @@ impl App {
         let key = Event {
             action: action.into(),
             edge: Edge::Down,
+            turn: None,
         };
         self.tx
             .send(match turn {

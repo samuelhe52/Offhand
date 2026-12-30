@@ -135,6 +135,7 @@ unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, context: Ref) -> Re
                     false,
                 );
             } else {
+                state.disarm_escape();
                 state.other_down();
             }
             false // swallowing flagsChanged does not remove flags on later keys
