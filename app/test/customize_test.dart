@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/customize/prompts.dart';
+import 'package:offhand/customize/word_editor.dart';
 import 'package:offhand/customize/words.dart';
 import 'package:offhand/editor.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -228,6 +231,31 @@ void main() {
     await openPage(tester, AppPage.home);
     expect(words(), contains('Fern'));
   });
+
+  testApp(
+    'combined exports fit back into word files without splitting a name',
+    (tester) async {
+      final core = FakeCore();
+      final desktop = await openApp(tester, core, page: AppPage.words);
+      desktop.library = {...desktop.library, 'wordFileBytes': 9};
+      answer(
+        tester,
+        'offhand/files',
+        (call) => '/tmp/${call.arguments['name']}',
+      );
+      const words = ['AI', '听写', 'ABC', '测试'];
+      await exportWords(desktop, words);
+      final files = core.argsOf('write_words');
+      final parts = files.map((f) => f['text'] as String);
+      expect(
+        parts.map((s) => utf8.encode(s).length),
+        everyElement(lessThanOrEqualTo(9)),
+      );
+      expect(files.map((f) => f['path']).toSet(), hasLength(files.length));
+      expect(parts.expand(parseWords), orderedEquals(words));
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
 
   testApp('import and export preserve distinct words', (tester) async {
     final core = FakeCore();

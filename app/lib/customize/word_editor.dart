@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -77,20 +79,51 @@ class _NewGroupState extends State<NewGroup> with SavesAndCloses {
   );
 }
 
+/// A combined export can be bigger than any one imported file. Only encode
+/// large lists to find the last complete line that fits each file.
+List<String> _wordFiles(Iterable<String> words, int limit) {
+  final text = '${words.join('\n')}\n';
+  if (text.length * 3 <= limit) return [text];
+  final bytes = utf8.encode(text);
+  if (bytes.length <= limit) return [text];
+  final parts = <String>[];
+  var start = 0;
+  while (bytes.length - start > limit) {
+    final end = bytes.lastIndexOf(10, start + limit);
+    if (end < start) return const []; // One word exceeds the file limit.
+    parts.add(utf8.decoder.convert(bytes, start, end));
+    start = end + 1;
+  }
+  if (start < bytes.length) parts.add(utf8.decoder.convert(bytes, start));
+  return parts;
+}
+
 /// Saves the words chosen in the export menu, one per line.
 Future<void> exportWords(Desktop desktop, Iterable<String> words) async {
   try {
-    final path = await Files.save(
-      title: desktop.t('Export words', '导出词语'),
-      name: 'offhand-hotwords.txt',
-      extensions: _files,
-    );
-    if (path == null) return;
-    await desktop.core.call('write_words', {
-      'path': path,
-      'text': '${words.join('\n')}\n',
-    });
-    desktop.saved(path);
+    final files = _wordFiles(words, desktop.library['wordFileBytes'] as int);
+    if (files.isEmpty) {
+      return desktop.inform(
+        desktop.t(
+          'A single word exceeds the file size limit.',
+          '单个词语超出了文件大小限制。',
+        ),
+      );
+    }
+    final title = desktop.t('Export words', '导出词语');
+    for (final (i, text) in files.indexed) {
+      final part = i + 1;
+      final path = await Files.save(
+        title: files.length == 1 ? title : '$title ($part/${files.length})',
+        name: files.length == 1
+            ? 'offhand-hotwords.txt'
+            : 'offhand-hotwords-$part.txt',
+        extensions: _files,
+      );
+      if (path == null) return;
+      await desktop.core.call('write_words', {'path': path, 'text': text});
+      desktop.saved(path);
+    }
   } catch (failure) {
     desktop.error(failure);
   }
