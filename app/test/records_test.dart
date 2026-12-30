@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
+import 'package:offhand/records/bars.dart';
 import 'package:offhand/records/statistics.dart';
 import 'package:offhand/desktop.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -306,6 +307,53 @@ void main() {
     expect(find.text('Saved history.csv'), findsOneWidget);
     await tap(tester, find.text('Show'));
     expect(core.argsOf('reveal_file_in_folder').single, {'filePath': path});
+  });
+
+  testApp('Home follows Usage after a range change and a reload', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final days = <String, Json>{};
+    for (final (back, words) in [(0, 11), (6, 20), (29, 40), (800, 80)]) {
+      final date = DateTime(_today.year, _today.month, _today.day - back);
+      days['$date'.substring(0, 10)] = {
+        'words': words,
+        'count': 1,
+        'typed': words,
+        'talking': 1,
+        'waiting': 0,
+      };
+    }
+    core.replies['statistics'] = (_) => <String, Object?>{
+      'days': days,
+      'hours': List.filled(24, 0)..[9] = 11,
+    };
+    await openApp(tester, core);
+    expect(find.text('31'), findsOneWidget);
+    for (final (range, words, bars) in [
+      ('Today', '11', 24),
+      ('30 days', '71', 30),
+      ('All time', '151', 0),
+    ]) {
+      await openPage(tester, AppPage.usage);
+      await tap(tester, inPanel(find.bySemanticsLabel(range)));
+      expect(inPanel(find.text(words)), findsOneWidget);
+      if (bars == 0) {
+        expect(inPanel(find.text('${_today.year - 2}')), findsOneWidget);
+      }
+      await closePanel(tester);
+      expect(find.text(words), findsOneWidget);
+      if (bars > 0) {
+        final chart = tester.widget<BarChart>(find.byType(BarChart));
+        expect(chart.bars, hasLength(bars));
+        if (bars == 24) expect(chart.bars[9].value, 11);
+      }
+    }
+    expect((await loadDesktop(core)).prefs.text('usageRange'), 'all');
+    expect(find.text('Past year'), findsOneWidget);
+    days.clear();
+    await tell(tester, core, 'history-changed');
+    expect(find.text('0'), findsOneWidget);
   });
 
   test('time saved leaves out talking and waiting', () {

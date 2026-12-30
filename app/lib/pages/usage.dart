@@ -2,16 +2,15 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:intl/intl.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../app_page.dart';
 import '../core.dart';
 import '../desktop.dart';
-import '../records/bars.dart';
 import '../records/figures.dart';
 import '../records/history_watcher.dart';
 import '../records/statistics.dart';
+import '../records/word_chart.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 
@@ -23,17 +22,13 @@ class UsagePage extends StatefulWidget {
 }
 
 class _UsagePageState extends State<UsagePage> with HistoryWatcher {
-  /// The choices, and how many days each looks back. 0 is everything.
-  static const _ranges = {'today': 1, '7d': 7, '30d': 30, 'all': 0};
-
   /// Rows of one section at most, the most frequent first.
   static const _most = 8;
 
-  String _range = '7d';
-
-  /// What is on screen, which stays until the next answer is there: the range
-  /// it is about, and its figures. `desktop.totals` has those of all time.
-  ({String range, Statistics figures})? _shown;
+  // Only the app and style breakdowns need a separate query. The figures
+  // and chart come from the same daily totals as Home.
+  String? _range;
+  Statistics? _counts;
   String _problem = '';
   int _query = 0;
 
@@ -47,53 +42,59 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (desktop.page.value == page &&
+        _range != desktop.prefs.text('usageRange')) {
+      reload();
+    }
+  }
+
+  @override
   void reload() => unawaited(_load());
 
   Future<void> _load() async {
     final query = ++_query;
-    final range = _range;
+    final range = desktop.prefs.text('usageRange');
+    _counts = null;
+    _range = range;
     _problem = '';
-    if (_ranges[range] == 0) {
-      _shown = (range: range, figures: desktop.totals);
+    if (range == 'all') {
+      _counts = desktop.totals;
       return;
     }
     try {
+      final today = desktop.today;
       final figures = await desktop.core.call('statistics', {
-        'since': lastDays(_ranges[range]!).first.millisecondsSinceEpoch,
+        'since': DateTime(
+          today.year,
+          today.month,
+          today.day - usageDays[range]! + 1,
+        ).millisecondsSinceEpoch,
       });
       if (query != _query) return;
-      setState(
-        () => _shown = (range: range, figures: Statistics(figures! as Json)),
-      );
+      setState(() => _counts = Statistics(figures! as Json));
     } catch (failure) {
       if (query != _query) return;
       setState(() => _problem = '$failure');
     }
   }
 
-  void _choose(String range) {
-    if (range == _range) return;
-    setState(() {
-      _range = range;
-      reload();
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
     final Desktop(:l) = desktop;
-    final shown = _shown;
-    final all = shown?.figures.all ?? const Tally();
+    final period = UsagePeriod(desktop);
+    final all = period.total;
     return AppPageView(
       AppPage.usage,
       sections: [
         SegmentedControl(
           segments: [
-            for (final range in _ranges.keys) (range, l('range.$range')),
+            for (final range in usageDays.keys) (range, l('range.$range')),
           ],
-          value: _range,
-          onChanged: _choose,
+          value: period.range,
+          onChanged: (range) => desktop.save({'usageRange': range}),
         ),
         const SizedBox(key: ValueKey('gap'), height: 16),
         if (_problem.isNotEmpty)
@@ -109,24 +110,24 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
               ),
             ],
           ),
-        if (shown != null) ...[
-          Padding(
-            key: const ValueKey('words'),
-            padding: const EdgeInsets.only(bottom: 12),
-            child: FigureCard(child: _Words(shown.range, shown.figures, all)),
+        Padding(
+          key: const ValueKey('words'),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FigureCard(child: _Words(period)),
+        ),
+        if (all.words > 0)
+          FigureCard(
+            key: const ValueKey('saved'),
+            // The menu brings its own space.
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            child: _Saved(all),
           ),
-          if (all.words > 0)
-            FigureCard(
-              key: const ValueKey('saved'),
-              // The menu brings its own space.
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-              child: _Saved(all),
-            ),
+        if (_counts case final counts?)
           for (final (title, kind) in const [
             ('appUsage', 'apps'),
             ('promptPreset', 'presets'),
           ])
-            if (shown.figures.counts(kind).take(_most).toList() case final rows
+            if (counts.counts(kind).take(_most).toList() case final rows
                 when rows.isNotEmpty)
               SettingSection(
                 key: ValueKey(kind),
@@ -140,7 +141,6 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
                     ),
                 ],
               ),
-        ],
       ],
     );
   }
@@ -148,16 +148,14 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
 
 /// How many words, and when.
 class _Words extends StatelessWidget {
-  const _Words(this.range, this.figures, this.all);
+  const _Words(this.period);
 
-  final String range;
-  final Statistics figures;
-  final Tally all;
+  final UsagePeriod period;
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final (bars, current) = _bars(desktop);
+    final all = period.total;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
@@ -180,95 +178,9 @@ class _Words extends StatelessWidget {
             ),
           ],
         ),
-        // Another range starts from nothing, as its bars mean something else.
-        BarChart(key: ValueKey(range), bars, height: 120, current: current),
+        WordChart(period),
       ],
     );
-  }
-
-  (List<Bar>, int?) _bars(Desktop desktop) {
-    final Desktop(:locale) = desktop;
-    String tip(String time, int words) =>
-        '$time · ${readableWords(desktop, words)}';
-    if (range == 'today') {
-      final hours = DateFormat.j(locale);
-      return (
-        [
-          for (final (hour, words) in figures.hours.indexed)
-            (
-              value: words,
-              label: hour % 6 == 0
-                  ? hours.format(DateTime(2000, 1, 1, hour))
-                  : '',
-              tip: tip(hours.format(DateTime(2000, 1, 1, hour)), words),
-            ),
-        ],
-        DateTime.now().hour,
-      );
-    }
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final first = figures.first ?? today;
-    final span = range == 'all'
-        ? DateTime.utc(today.year, today.month, today.day)
-                  .difference(DateTime.utc(first.year, first.month, first.day))
-                  .inDays +
-              1
-        : _UsagePageState._ranges[range]!;
-    if (span > 60) return (_months(desktop, first, today, tip), null);
-    final days = lastDays(math.max(7, span));
-    final week = days.length <= 7;
-    return (
-      [
-        for (final (index, day) in days.indexed)
-          (
-            value: figures.on(day).words,
-            label: week
-                ? DateFormat.E(locale).format(day)
-                // Counted from today, which always has its name.
-                : (days.length - 1 - index) % (days.length > 31 ? 14 : 7) == 0
-                ? DateFormat.MMMd(locale).format(day)
-                : '',
-            tip: tip(
-              DateFormat.MMMEd(locale).format(day),
-              figures.on(day).words,
-            ),
-          ),
-      ],
-      days.length - 1,
-    );
-  }
-
-  /// The last two years at most.
-  List<Bar> _months(
-    Desktop desktop,
-    DateTime first,
-    DateTime today,
-    String Function(String time, int words) tip,
-  ) {
-    final months = math.min(
-      24,
-      (today.year - first.year) * 12 + today.month - first.month + 1,
-    );
-    final short = DateFormat.MMM(desktop.locale);
-    return [
-      for (var back = months - 1; back >= 0; back--)
-        () {
-          final month = DateTime(today.year, today.month - back);
-          var words = 0;
-          for (var day = month; day.month == month.month;) {
-            words += figures.on(day).words;
-            day = DateTime(day.year, day.month, day.day + 1);
-          }
-          return (
-            value: words,
-            label: months <= 12 || back.isEven && months <= 16 || back % 3 == 0
-                ? short.format(month)
-                : '',
-            tip: tip(DateFormat.yMMM(desktop.locale).format(month), words),
-          );
-        }(),
-    ];
   }
 }
 

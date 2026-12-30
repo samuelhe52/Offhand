@@ -259,7 +259,7 @@ FakeCore filled({Json prefs = const {}}) {
 
 final _usage = {
   'days': {
-    for (final (index, day) in lastDays(14).indexed)
+    for (final (index, day) in lastDays(14, DateTime.now()).indexed)
       // Nothing on some days.
       if (index % 6 != 4)
         '$day'.substring(0, 10): {

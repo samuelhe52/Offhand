@@ -163,8 +163,15 @@ class Desktop extends ChangeNotifier {
       }
       // The figures of today and of the last days. A timer until midnight
       // would stand still while the computer sleeps.
-      if (_day != DateTime.now().day) {
+      if (_readingHistory != null) return;
+      final now = DateTime.now();
+      if (now.year != today.year ||
+          now.month != today.month ||
+          now.day != today.day) {
         unawaited(refreshHistory().catchError(error));
+      } else if (hour != now.hour) {
+        hour = now.hour;
+        if (prefs.json['usageRange'] == 'today') notifyListeners();
       }
     });
   }
@@ -261,19 +268,30 @@ class Desktop extends ChangeNotifier {
     devices().catchError(error),
   ]);
 
-  /// The day of the month when History was last read.
-  int _day = 0;
+  /// The local calendar date of the figures on both Home and Usage.
+  DateTime today = DateTime.now();
+  int hour = DateTime.now().hour;
+  Future<List<Object?>>? _readingHistory;
 
   Future<void> refreshHistory() async {
-    _day = DateTime.now().day;
-    final [rows, sums] = await Future.wait([
+    final now = DateTime.now();
+    final request = _readingHistory = Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
     ]);
-    recent = (rows! as List).cast<Json>();
-    totals = Statistics(sums! as Json);
-    historyVersion++;
-    notifyListeners();
+    try {
+      final [rows, sums] = await request;
+      // An edit or restore can finish before a slower, earlier query.
+      if (request != _readingHistory) return;
+      today = DateTime(now.year, now.month, now.day);
+      hour = now.hour;
+      recent = (rows! as List).cast<Json>();
+      totals = Statistics(sums! as Json);
+      historyVersion++;
+      notifyListeners();
+    } finally {
+      if (request == _readingHistory) _readingHistory = null;
+    }
   }
 
   Future<void> weights() async {

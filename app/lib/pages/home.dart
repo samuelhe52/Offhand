@@ -15,10 +15,9 @@ import '../engines/microphone.dart';
 import '../engines/services.dart';
 import '../glyphs.dart';
 import '../permission_rows.dart';
-import '../records/bars.dart';
 import '../records/dictation.dart';
 import '../records/figures.dart';
-import '../records/statistics.dart';
+import '../records/word_chart.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 import '../shortcut_row.dart';
@@ -115,7 +114,7 @@ class _Dashboard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: _gap,
         children: [
-          row([_Status(blocked: blocked), const _Week()]),
+          row([_Status(blocked: blocked), const _Usage()]),
           row(const [_Microphone(), _Speech(), _Cleanup()]),
         ],
       );
@@ -381,20 +380,24 @@ class _Petals extends CustomPainter {
   bool shouldRepaint(_Petals old) => old.color != color;
 }
 
-/// The words of the last seven days.
-class _Week extends StatelessWidget {
-  const _Week();
+/// The period chosen on Usage, with a shorter chart.
+class _Usage extends StatelessWidget {
+  const _Usage();
 
   @override
   Widget build(BuildContext context) {
     final desktop = Desktop.of(context);
-    final Desktop(:l, :t, :locale, :totals, :prefs) = desktop;
-    final days = lastDays(7);
-    final week = days.fold(const Tally(), (sum, day) => sum + totals.on(day));
-    final saved = week.savedAt(prefs.number('typingSpeed'));
+    final Desktop(:l, :t, :prefs) = desktop;
+    final period = UsagePeriod(desktop);
+    final total = period.total;
+    final saved = total.savedAt(prefs.number('typingSpeed'));
     return FigureCard(
       glyph: AppGlyphs.chart,
-      title: t('Last 7 days', '最近 7 天'),
+      title: switch (period.range) {
+        '7d' => t('Last 7 days', '最近 7 天'),
+        '30d' => t('Last 30 days', '最近 30 天'),
+        _ => l('range.${period.range}'),
+      },
       end: Glyphs.chevronForward,
       label: l('nav.usage'),
       onTap: () => desktop.open(AppPage.usage),
@@ -409,8 +412,8 @@ class _Week extends StatelessWidget {
             children: [
               Expanded(
                 child: Figure(
-                  readableNumber(desktop, week.words),
-                  unit: t(week.words == 1 ? 'word' : 'words', '字'),
+                  readableNumber(desktop, total.words),
+                  unit: t(total.words == 1 ? 'word' : 'words', '字'),
                 ),
               ),
               // Less than a minute says nothing.
@@ -424,16 +427,7 @@ class _Week extends StatelessWidget {
                 ),
             ],
           ),
-          BarChart(height: 52, current: days.length - 1, [
-            for (final day in days)
-              (
-                value: totals.on(day).words,
-                label: DateFormat.E(locale).format(day),
-                tip:
-                    '${DateFormat.MMMEd(locale).format(day)} · '
-                    '${readableWords(desktop, totals.on(day).words)}',
-              ),
-          ]),
+          WordChart(period, compact: true),
         ],
       ),
     );
