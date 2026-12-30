@@ -380,9 +380,9 @@ impl Plan {
         integrated: bool,
         text: &str,
     ) -> Option<&'static str> {
-        // Unicode classifies the midline ellipsis as a math symbol, not punctuation.
+        // The formatter treats ⋯, ~ and ～ as punctuation despite their Unicode math category.
         static CONTENT: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"[^\s\p{P}⋯]").expect("transcript content pattern"));
+            LazyLock::new(|| Regex::new(r"[^\s\p{P}⋯~～]").expect("transcript content pattern"));
 
         if self.action != "dictate" {
             return None;
@@ -683,7 +683,16 @@ mod tests {
         };
         let plan = Plan::new(&p, "dictate", None);
         let skip = |text| plan.skip(&p, Some(16000), false, text);
-        for text in [" \t\n", "...", "……", "⋯⋯", "。？！、　「，」\n—"] {
+        for text in [
+            " \t\n",
+            "...",
+            "……",
+            "⋯⋯",
+            "～～",
+            "〜〜",
+            "~~",
+            "。？！、　「，」\n—",
+        ] {
             assert_eq!(skip(text), Some("punctuation_only"), "{text:?}");
         }
         for text in ["7", "＋", "$", "✓", "谁？", "Why?"] {
