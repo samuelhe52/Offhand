@@ -18,8 +18,37 @@ use crate::{preferences::Preferences, store::message};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Vocabulary {
-    Multilingual,
-    Ascii,
+    FunAsr,
+    Qwen,
+    Parakeet,
+}
+
+impl Vocabulary {
+    // Match the tokenizers in the pinned GGUFs (docs-ai 037). Parakeet skips
+    // unknown terms; a Qwen control token invalidates the entire prompt.
+    pub(crate) fn accepts(self, word: &str) -> bool {
+        match self {
+            Self::Parakeet => word
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b" !\"$%&'*+,-./:=?^_".contains(&b)),
+            _ if word.chars().any(char::is_control) || word.contains("<|") => false,
+            Self::FunAsr => true,
+            Self::Qwen => !word
+                .split('<')
+                .skip(1)
+                .filter_map(|s| s.split_once('>'))
+                .any(|(token, _)| qwen_control(token)),
+        }
+    }
+}
+
+fn qwen_control(token: &str) -> bool {
+    matches!(
+        token,
+        "tts_pad" | "tts_text_bos" | "tts_text_eod" | "tts_text_bos_single"
+    ) || token
+        .strip_prefix("blank")
+        .is_some_and(|id| !id.starts_with(['0', '+']) && matches!(id.parse::<u8>(), Ok(1..=27)))
 }
 
 #[derive(Serialize, Clone, Copy)]
@@ -47,7 +76,7 @@ const MULTI: &[&str] = &["zh", "en", "ja", "ko", "yue"];
 const WEIGHTS: &[Weight] = &[
     Weight {
         id: "parakeet-unified-en-0.6b-gguf",
-        vocabulary: Some(Vocabulary::Ascii),
+        vocabulary: Some(Vocabulary::Parakeet),
         name: "Parakeet Unified EN",
         repo: "handy-computer/parakeet-unified-en-0.6b-gguf",
         revision: "843b1b175ace04f5a89d379c79e2518c0d065b25",
@@ -87,7 +116,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "funasr-nano-2512-gguf",
-        vocabulary: Some(Vocabulary::Multilingual),
+        vocabulary: Some(Vocabulary::FunAsr),
         name: "Fun-ASR Nano",
         repo: "handy-computer/Fun-ASR-Nano-2512-gguf",
         revision: "3f66330195d91d51e9a70703bd21e570bdb19d75",
@@ -103,7 +132,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "qwen3-asr-0.6b-gguf",
-        vocabulary: Some(Vocabulary::Multilingual),
+        vocabulary: Some(Vocabulary::Qwen),
         name: "Qwen3-ASR 0.6B",
         repo: "handy-computer/Qwen3-ASR-0.6B-gguf",
         revision: "7e7c69a577fa2725dfedbe34b5e999336e30a19b",
@@ -116,7 +145,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "qwen3-asr-1.7b-q4-gguf",
-        vocabulary: Some(Vocabulary::Multilingual),
+        vocabulary: Some(Vocabulary::Qwen),
         name: "Qwen3-ASR 1.7B · Q4",
         repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
         revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",
@@ -129,7 +158,7 @@ const WEIGHTS: &[Weight] = &[
     },
     Weight {
         id: "qwen3-asr-1.7b-gguf",
-        vocabulary: Some(Vocabulary::Multilingual),
+        vocabulary: Some(Vocabulary::Qwen),
         name: "Qwen3-ASR 1.7B · Q5",
         repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
         revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",

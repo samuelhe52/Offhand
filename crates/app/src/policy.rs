@@ -69,7 +69,6 @@ fn vocabulary(p: &Preferences, mut spellings: Option<&mut Vec<String>>) -> Optio
     if mode.is_none() && spellings.is_none() {
         return None;
     }
-    let ascii_only = matches!(mode, Some(models::Vocabulary::Ascii));
     let mut seen = HashSet::new();
     let mut additions = Vec::new();
     let mut defaults = Vec::new();
@@ -80,18 +79,15 @@ fn vocabulary(p: &Preferences, mut spellings: Option<&mut Vec<String>>) -> Optio
             }
         }
         let candidates = if user { &mut additions } else { &mut defaults };
-        if mode.is_some()
-            && candidates.len() < LOCAL_HINT_LIMIT
+        if candidates.len() < LOCAL_HINT_LIMIT
             && word.len() <= MAX_HINT_BYTES
-            && (!ascii_only || word.is_ascii())
-            && !word.chars().any(char::is_control)
-            && !word.contains("<|")
+            && mode.is_some_and(|v| v.accepts(word))
             && !candidates.contains(&word)
         {
             candidates.push(word);
         }
     });
-    mode?;
+    let ascii_only = matches!(mode?, models::Vocabulary::Parakeet);
     let words = additions
         .iter()
         .copied()
@@ -811,6 +807,43 @@ mod tests {
         ] {
             p.model = id.into();
             assert!(local_hints(&p).is_none());
+        }
+    }
+
+    #[test]
+    fn local_hints_skip_only_the_tokens_each_model_rejects() {
+        let mut p = Preferences::default();
+        let mut terms = vec![
+            "<blank1>".into(),
+            "X<blank27>Y".into(),
+            "<tts_pad>".into(),
+            "<tts_text_bos>".into(),
+            "<tts_text_eod>".into(),
+            "<tts_text_bos_single>".into(),
+            "<blank28>".into(),
+            "<blank01>".into(),
+            "C#".into(),
+            "@alice".into(),
+            "C++".into(),
+            "O'Neil Jr.".into(),
+        ];
+        terms.extend((0..50).map(|i| format!("Name{i}")));
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"g","words":terms}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"g":true}));
+        for (id, first) in [
+            ("funasr-nano-2512-gguf", 0),
+            ("qwen3-asr-0.6b-gguf", 6),
+            ("qwen3-asr-1.7b-q4-gguf", 6),
+            ("qwen3-asr-1.7b-gguf", 6),
+            ("parakeet-unified-en-0.6b-gguf", 10),
+        ] {
+            p.model = id.into();
+            let hints = local_hints(&p).unwrap();
+            assert_eq!(hints.words, terms[first..first + 50], "{id}");
         }
     }
 
