@@ -94,6 +94,7 @@ extension type const Entry(Json json) {
   bool get hasAudio => json['hasAudio'] == true;
   bool get edited => number('manualEditedAt') != null;
   bool get pending => text('status') == 'processing';
+  bool get canceled => text('status') == 'canceled';
 
   /// The words as the service heard them.
   String get heard => text('asrText');

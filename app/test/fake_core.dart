@@ -97,6 +97,7 @@ class FakeCore implements Core {
         {'id': 'usb', 'name': 'Podcast Microphone', 'default': false},
       ],
       'statistics' => const <String, Object?>{},
+      'query_history' when args['canceledOnly'] == true => const <Json>[],
       'query_history' => [
         for (final (index, text) in const [
           'Could you move our call to Thursday and send me the notes before then',

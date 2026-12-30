@@ -36,7 +36,8 @@ class _History extends FakeCore {
   _History() {
     replies['query_history'] = (args) => [
       for (final entry in entries)
-        if ((args['favoriteOnly'] != true || entry['favorite'] == true) &&
+        if ((args['canceledOnly'] == true) == (entry['status'] == 'canceled') &&
+            (args['favoriteOnly'] != true || entry['favorite'] == true) &&
             '${entry['llmText']}'.toLowerCase().contains(
               '${args['keyword'] ?? ''}'.toLowerCase(),
             ))
@@ -64,6 +65,69 @@ void main() {
     final desktop = await openApp(tester, core, page: AppPage.history);
     return (core, desktop);
   }
+
+  testApp('canceled recordings play, recover and delete separately', (
+    tester,
+  ) async {
+    final core = _History();
+    for (final id in [3, 4]) {
+      core.entries.add({
+        'id': 'r$id',
+        'timestamp': _today.millisecondsSinceEpoch,
+        'status': 'canceled',
+        'hasAudio': true,
+        'durationSec': id.toDouble(),
+        'workMode': 'local',
+      });
+    }
+    core.replies['retry_record'] = (args) {
+      final row = core.entries.singleWhere((e) => e['id'] == args['id']);
+      row.addAll({'status': 'done', 'asrText': 'Recovered words'});
+      core.send('history-changed', null);
+      return null;
+    };
+    core.replies['remove_record'] = (args) {
+      core.entries.removeWhere((entry) => entry['id'] == args['id']);
+      core.send('history-changed', null);
+      return null;
+    };
+    Object? playing;
+    answer(tester, 'offhand/player', (call) {
+      if (call.method == 'load') playing = call.arguments;
+      if (call.method == 'stop') playing = null;
+      return switch (call.method) {
+        'load' => 3.0,
+        'play' => true,
+        'position' => 0.2,
+        _ => null,
+      };
+    });
+    final desktop = await openApp(
+      tester,
+      core,
+      page: AppPage.history,
+      size: smallWindow,
+    );
+    expect(find.textContaining('3.0 s of speech'), findsNothing);
+    await shoot(tester, 'history-toolbar');
+    await tap(tester, find.byTooltip('Canceled recordings'));
+    await _open(tester, '3.0 s of speech', desktop);
+    await tap(tester, find.text('Play'));
+    expect(playing, 'r3');
+    await shoot(tester, 'canceled-recordings');
+    core.failures['retry_record'] = 'Offline';
+    await tap(tester, find.text('Transcribe and recover'));
+    expect(find.textContaining('Offline'), findsOneWidget);
+    await tap(tester, find.text('Transcribe and recover'));
+    expect(playing, isNull);
+    expect(find.textContaining('3.0 s of speech'), findsNothing);
+    await _open(tester, '4.0 s of speech', desktop);
+    await tap(tester, find.text('Delete'));
+    await tap(tester, find.text('Delete').last);
+    expect(find.text(desktop.l('history.emptyCanceled')), findsOneWidget);
+    await tap(tester, find.byTooltip(desktop.l('common.close')));
+    expect(find.text('Recovered words', findRichText: true), findsOneWidget);
+  });
 
   testApp('the answer to an old search is dropped', (tester) async {
     final (core, _) = await history(tester);

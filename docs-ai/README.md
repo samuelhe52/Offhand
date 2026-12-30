@@ -20,3 +20,4 @@ Why the app works the way it does. Each entry has a plan, written before the cha
 | 032 · CI time | Implemented | [Plan](032-ci/000-plan.md) | [Action](032-ci/001-action.md) |
 | 033 · Flutter tests | Implemented | [Plan](033-flutter-tests/000-plan.md) | [Action](033-flutter-tests/001-action.md) |
 | 034 · Mac recorder across Spaces | Implemented | [Plan](034-mac-recorder/000-plan.md) | [Action](034-mac-recorder/001-action.md) |
+| 035 · Recoverable cancellation | Implemented | [Plan](035-cancellation/000-plan.md) | [Action](035-cancellation/001-action.md) |
