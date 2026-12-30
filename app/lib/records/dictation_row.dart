@@ -361,6 +361,8 @@ class _NoWords extends StatelessWidget {
                 ? l('common.processing')
                 : entry.canceled
                 ? entry.details(desktop)
+                : !failed && entry.heard.isNotEmpty
+                ? desktop.t('No text to insert', '没有可插入的文字')
                 : !failed
                 ? l('record.noSpeech')
                 : entry.timedOut

@@ -46,7 +46,7 @@ fn finish(
     action: &str,
     p: &Preferences,
     applied: bool,
-    result: String,
+    mut result: String,
 ) -> String {
     record.llm_text.clear();
     if action == "ask" {
@@ -55,17 +55,19 @@ fn finish(
         record.char_count = record.asr_text.chars().count();
         return result;
     }
-    let result = if action == "dictate" || (applied && matches!(action, "translate" | "selection"))
-    {
-        text::finish(&result, p, !applied)
-    } else {
-        result
-    };
-    if result != record.asr_text || applied {
-        record.llm_text.push_str(&result);
-        // Without this flag History falls back to the raw transcript for empty output.
+    if action == "dictate" || (applied && matches!(action, "translate" | "selection")) {
+        result = text::finish(&result, p, !applied);
+        // Formatting can leave only line breaks. Neither paste nor retry should use them.
         if result.trim().is_empty() {
+            result.clear();
+        }
+    }
+    if result != record.asr_text || applied {
+        if result.is_empty() {
+            // Otherwise History falls back to the raw transcript.
             record.meta.insert("isEmpty".into(), true.into());
+        } else {
+            record.llm_text.push_str(&result);
         }
     }
     record.char_count = result.chars().count();
@@ -314,14 +316,16 @@ mod tests {
             "textPostProcess".into(),
             json!({"stripTrailingPunctuation":true}),
         );
-        let mut record = Record {
-            asr_text: "……".into(),
-            ..Default::default()
-        };
-        let result = finish(&mut record, "dictate", &p, false, "……".into());
-        assert!(result.is_empty());
-        assert_eq!(record.asr_text, "……");
-        assert_eq!(record.meta.get("isEmpty"), Some(&Value::Bool(true)));
+        for raw in ["……", "……\n……"] {
+            let mut record = Record {
+                asr_text: raw.into(),
+                ..Default::default()
+            };
+            let result = finish(&mut record, "dictate", &p, false, raw.into());
+            assert_eq!(result, "");
+            assert_eq!(record.asr_text, raw);
+            assert_eq!(record.meta.get("isEmpty"), Some(&Value::Bool(true)));
+        }
     }
 
     #[test]

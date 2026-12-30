@@ -263,14 +263,18 @@ void main() {
     tester,
   ) async {
     final core = _History();
-    core.entries.first.addAll({
-      'asrText': '……',
-      'llmText': '',
-      'aiStatus': 'skipped',
-      'aiReason': 'punctuation_only',
-    });
+    for (final entry in core.entries) {
+      entry.addAll({
+        'asrText': '……',
+        'llmText': '',
+        'aiStatus': 'skipped',
+        'aiReason': 'punctuation_only',
+      });
+    }
+    core.entries.last['isEmpty'] = true;
     final desktop = await openApp(tester, core, page: AppPage.history);
-    await _open(tester, '……', desktop);
+    expect(find.text('……', findRichText: true), findsOneWidget);
+    await _open(tester, 'No text to insert', desktop);
     expect(find.textContaining('only punctuation, no cleanup'), findsOneWidget);
   });
 
