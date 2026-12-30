@@ -98,11 +98,19 @@ fn capitals(s: &str) -> &str {
     &s[..end]
 }
 
-fn enumeration(before: &str, after: &str) -> bool {
-    ["分为", "分成", "分别是", "选项"]
-        .iter()
-        .any(|cue| before.ends_with(cue))
-        || (after.starts_with('中') && (before.ends_with(['选', '从']) || before.ends_with("选择")))
+fn previous_word(before: &str) -> &str {
+    before.split_whitespace().next_back().unwrap_or_default()
+}
+
+fn enumeration(before: &str, run: &str, after: &str) -> bool {
+    // A label followed by the subject of the next clause: “option A I will …”.
+    (run[1..].trim_start_matches(horizontal) == "I"
+        && previous_word(before).eq_ignore_ascii_case("option"))
+        || ["分为", "分成", "分别是", "选项"]
+            .iter()
+            .any(|cue| before.ends_with(cue))
+        || (after.starts_with(['中', '里'])
+            && (before.ends_with(['选', '从']) || before.ends_with("选择")))
         || after
             .strip_prefix(['两', '二', '三', '四', '五', '六', '2', '3', '4', '5', '6'])
             .is_some_and(|tail| {
@@ -117,19 +125,22 @@ const TECHNICAL: &[&str] = &[
     "SSH", "SSL", "TCP", "TLS", "TTS", "UI", "URI", "URL", "USB", "UX", "VPN", "XML",
 ];
 
-fn append_run(out: &mut String, run: &str, chinese: bool, lower: bool) {
+fn article_context(before: &str) -> bool {
+    let word = previous_word(before);
+    ["need", "want", "use", "have", "get", "buy", "with", "for"]
+        .iter()
+        .any(|cue| word.eq_ignore_ascii_case(cue))
+}
+
+fn append_acronym(out: &mut String, run: &str, chinese: bool) -> bool {
     let start = out.len();
     out.extend(run.chars().filter(char::is_ascii_uppercase).take(7));
     let word = &out[start..];
     if (chinese && (3..=6).contains(&word.len())) || TECHNICAL.contains(&word) {
-        return;
+        return true;
     }
     out.truncate(start);
-    if lower && !chinese {
-        out.extend(run.chars().map(|ch| ch.to_ascii_lowercase()));
-    } else {
-        out.push_str(run);
-    }
+    false
 }
 
 #[derive(Default)]
@@ -235,7 +246,14 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
         let address_initial = initial(text[at..].chars());
         let mut copied = 0;
         for (i, ch) in s.char_indices() {
-            if i < copied || !ch.is_ascii_alphanumeric() || s[..i].ends_with(word_char) {
+            let prefix = &s[..i];
+            if i < copied
+                || !ch.is_ascii_alphanumeric()
+                || prefix
+                    .strip_suffix(['\'', '’'])
+                    .unwrap_or(prefix)
+                    .ends_with(word_char)
+            {
                 continue;
             }
             let tail = &s[i..];
@@ -243,10 +261,10 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
             if run.is_empty() && root.spelling.is_empty() {
                 continue;
             }
-            let before = s[..i].trim_end_matches(horizontal);
+            let before = prefix.trim_end_matches(horizontal);
             let after = tail[run.len()..].trim_start_matches(horizontal);
             let literal = if run.len() > 1
-                && (enumeration(before, after) || (after.is_empty() && address_initial))
+                && (enumeration(before, run, after) || (after.is_empty() && address_initial))
             {
                 Some((run.len(), run))
             } else {
@@ -270,8 +288,17 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
             plain(&s[copied..i], &mut out);
             if run.len() == 1 {
                 out.push_str(run);
-            } else {
-                append_run(&mut out, run, chinese, lower);
+            } else if !append_acronym(&mut out, run, chinese) {
+                if chinese {
+                    out.push_str(run);
+                } else if run.starts_with('A') && article_context(before) {
+                    // Only after the complete run failed, leave the article in
+                    // plain prose and scan the remainder as one English run.
+                    copied = i;
+                    continue;
+                } else {
+                    plain(run, &mut out);
+                }
             }
             copied = i + run.len();
         }

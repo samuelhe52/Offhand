@@ -235,6 +235,9 @@ fn join_complete_initialisms_only_in_their_own_context() {
     );
     for input in [
         "Meet J R R tomorrow. 中文",
+        "A G P U",
+        "Spell A G P U",
+        "We need X G P U",
         "不是 A B C D E F G 缩写",
         "用 a p i 和 A p I 接口",
         "fooA P I, A P I2, _A P I",

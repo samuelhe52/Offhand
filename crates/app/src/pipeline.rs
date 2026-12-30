@@ -289,6 +289,20 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_english_words_do_not_swallow_known_acronyms() {
+        let p = Preferences::default();
+        assert_eq!(
+            transcript("I NEED A G P U TO RENDER THIS", &p, &[]),
+            "i need a GPU to render this"
+        );
+        let words = ["AGpu", "Qrz", "Pi"].map(String::from);
+        assert_eq!(
+            transcript("WE NEED A G P U, USE A Q R Z AND USE A P I", &p, &words),
+            "we need AGpu, use a Qrz and use API"
+        );
+    }
+
+    #[test]
     fn punctuation_alone_does_not_make_a_list() {
         let p = Preferences::default();
         assert_eq!(
@@ -335,6 +349,7 @@ mod tests {
                 "选 A 还是 B",
                 "选 A B 两组",
                 "选 A B C 中的一个",
+                "从 A B C 里选一个",
                 "分为 A B C 三类",
                 "支持 A B C 3 类",
                 "A、P、I",
