@@ -6,4 +6,6 @@ The range belongs to this device. Changing it in Usage updates Home and survives
 
 Today groups words by local clock hour. Seven and thirty days use calendar days, including today. All time keeps lifetime totals even on Home, where only the past year's activity fits. The preview names that shorter period; Usage shows the calendar years with the newest first. Each day has a date and word count for hover and accessibility. Empty days stay visible; days outside the interval have no cell.
 
+Use the same snapshot for totals and app and style shares. A recording restored from a machine whose clock was ahead counts toward lifetime figures, but not today’s or earlier dates. A system time-zone change invalidates the snapshot even when two zones have the same offset today: their rules for earlier dates can differ.
+
 Reopened a temporary profile to check persistence. Checked synthetic History at midnight, leap day and year boundaries, including a narrow window, an empty year and multiple years. Inspected the English and Chinese Home and Usage renders, including dark mode and reduced motion.
