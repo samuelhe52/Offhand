@@ -34,17 +34,10 @@ impl ResultText {
 }
 
 fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
-    if p.flag("lowercaseAllCaps")
+    let lower = p.flag("lowercaseAllCaps")
         && !raw.chars().any(char::is_lowercase)
-        && raw.chars().any(char::is_uppercase)
-    {
-        let lower = raw.to_lowercase();
-        if words.is_empty() {
-            return lower;
-        }
-        return text::restore_hotwords(&lower, words);
-    }
-    text::restore_hotwords(raw, words)
+        && raw.chars().any(char::is_uppercase);
+    text::restore_hotwords(raw, words, lower)
 }
 
 fn finish(
@@ -293,13 +286,108 @@ mod tests {
     fn only_all_caps_speech_is_lowercased_before_restoring_spellings() {
         let mut p = Preferences::default();
         assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "café at 5!");
+        assert_eq!(
+            transcript("USE G P U FOR X Y Z", &p, &[]),
+            "use GPU for x y z"
+        );
         assert_eq!(transcript("Try NASA", &p, &[]), "Try NASA");
         assert_eq!(
             transcript("TRY OFFHAND", &p, &["Offhand".into()]),
             "try Offhand"
         );
+        let words = ["OpenAI", "iPhone"].map(String::from);
+        let input = "PLEASE OPEN AI SETTINGS ON MY I PHONE";
+        assert_eq!(
+            transcript(input, &p, &words),
+            "please open ai settings on my iPhone"
+        );
+        assert_eq!(
+            transcript("I HAVE A I PHONE", &p, &words),
+            "i have a iPhone"
+        );
         p.extra.insert("lowercaseAllCaps".into(), false.into());
         assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "CAFÉ AT 5!");
+        assert_eq!(
+            transcript(input, &p, &words),
+            "PLEASE OpenAI SETTINGS ON MY I PHONE"
+        );
+    }
+
+    #[test]
+    fn ordinary_english_words_do_not_swallow_known_acronyms() {
+        let p = Preferences::default();
+        assert_eq!(
+            transcript("I NEED A G P U TO RENDER THIS", &p, &[]),
+            "i need a GPU to render this"
+        );
+        assert_eq!(
+            transcript("I NEED A G P U 来加速, USE A Q R Z 来测试", &p, &[]),
+            "i need a GPU 来加速, use AQRZ 来测试"
+        );
+        let words = ["AGpu", "Qrz", "Pi"].map(String::from);
+        assert_eq!(
+            transcript("WE NEED A G P U, USE A Q R Z AND USE A P I", &p, &words),
+            "we need AGpu, use a Qrz and use API"
+        );
+    }
+
+    #[test]
+    fn punctuation_alone_does_not_make_a_list() {
+        let p = Preferences::default();
+        assert_eq!(
+            transcript("YES, A NEW ONE. OPTIONS: A, B, C.", &p, &[]),
+            "yes, a new one. options: A, B, C."
+        );
+    }
+
+    #[test]
+    fn split_acronyms_respect_non_ascii_word_boundaries() {
+        let p = Preferences::default();
+        assert_eq!(
+            transcript("ENVÍALO A IÑAKI Y A MARÍA I", &p, &[]),
+            "envíalo a iñaki y a maría i"
+        );
+        assert_eq!(
+            transcript("OFFHANDを使う。앱OFFHAND로", &p, &["Offhand".into()]),
+            "Offhandを使う。앱Offhand로"
+        );
+    }
+
+    #[test]
+    fn split_acronyms_keep_their_spelling_without_prompt_hints_or_cleanup() {
+        let mut p = Preferences {
+            ai_enabled: false,
+            ..Preferences::default()
+        };
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"work","words":["AcMe","Ai","Offhand"]}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"work":true}));
+        for (lower, verb) in [(true, "try"), (false, "TRY")] {
+            p.extra.insert("lowercaseAllCaps".into(), lower.into());
+            let plan = Plan::new(&p, "dictate", None);
+            let raw = "TRY A C M E, A I, A P I, OFFHAND: HTTPS://EXAMPLE.ORG/GPU";
+            assert_eq!(
+                transcript(raw, &p, &plan.words),
+                format!("{verb} AcMe, Ai, API, Offhand: HTTPS://EXAMPLE.ORG/GPU")
+            );
+            for input in [
+                "Plan A B is fine",
+                "选 A 还是 B",
+                "选 A B 两组",
+                "选 A B C 中的一个",
+                "从 A B C 里选一个",
+                "请在 A B C 之间任选一个",
+                "分为 A B C 三类",
+                "支持 A B C 3 类",
+                "A、P、I",
+                "A, B, C",
+            ] {
+                assert_eq!(transcript(input, &p, &["ABC".into()]), input);
+            }
+        }
     }
 
     #[test]
