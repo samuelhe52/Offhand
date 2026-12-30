@@ -16,6 +16,7 @@ pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
         // How large the window draws everything, from 0.8 to 1.4.
         "interfaceScale": 0.9,
         "sidebarCollapsed": false,
+        "usageRange": "7d",
         // Words a minute, which Usage compares dictation with.
         "typingSpeed": 50,
         "logRetentionDays": 30,
@@ -188,6 +189,10 @@ fn a_setting_has_its_default_until_it_is_saved() {
     let odd = saved(json!({"overlayWidth":"","logRetentionDays":"7","overlayShowDuration":null}));
     assert_eq!(odd.text("overlayWidth"), "short");
     assert_eq!(odd.number("logRetentionDays"), 30);
+    assert_eq!(
+        shown(json!({"usageRange":"year"}))["usageRange"],
+        new["usageRange"]
+    );
     assert!(odd.flag("overlayShowDuration"));
     let part = shown(json!({"textPostProcess":{"autoSegment":false}}));
     assert_eq!(part["textPostProcess"]["autoSegment"], false);
@@ -196,6 +201,23 @@ fn a_setting_has_its_default_until_it_is_saved() {
     assert_eq!(warm["accentColor"], "#bd4c0a");
     let chosen = shown(json!({"theme":"claude","accentColor":"#e0457b"}));
     assert_eq!(chosen["accentColor"], "#e0457b");
+}
+
+#[test]
+fn usage_range_survives_reopening_the_profile() {
+    use crate::store::Store;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::open(dir.path()).unwrap();
+    let patch = Map::from_iter([("usageRange".into(), json!("all"))]);
+    let prefs = db.prefs().unwrap().with(patch).unwrap();
+    prefs.check().unwrap();
+    db.set("settings", &prefs).unwrap();
+    drop(db);
+    let reopened = Store::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened.prefs().unwrap().visible().extra["usageRange"],
+        "all"
+    );
 }
 
 #[test]
@@ -212,6 +234,11 @@ fn only_known_settings_can_be_saved() {
     // Smaller or larger, the slider that puts it right could not be used.
     assert!(sized(0.).is_err() && sized(9.).is_err());
     assert!(change(json!({"typingSpeed":0})).unwrap().check().is_err());
+    assert!(change(json!({"usageRange":"year"})).is_err());
+}
+
+fn usage_range(value: &Value) -> bool {
+    matches!(value.as_str(), Some("today" | "7d" | "30d" | "all"))
 }
 
 impl Preferences {
@@ -223,6 +250,9 @@ impl Preferences {
         let known = |key: &String| DEFAULTS.contains_key(key) || settings.contains_key(key);
         if let Some(key) = patch.keys().find(|key| !known(key)) {
             return Err(format!("Unknown setting: {key}"));
+        }
+        if patch.get("usageRange").is_some_and(|v| !usage_range(v)) {
+            return Err("Unsupported setting".into());
         }
         settings.extend(patch);
         serde_json::from_value(all).map_err(message)
@@ -279,6 +309,7 @@ impl Preferences {
         debug_assert!(default.is_some(), "{key} is missing from DEFAULTS");
         let default = default.unwrap_or(&Value::Null);
         match self.extra.get(key) {
+            Some(saved) if key == "usageRange" && !usage_range(saved) => default,
             Some(saved)
                 if default.is_null()
                     || discriminant(saved) == discriminant(default) && saved != "" =>

@@ -78,13 +78,18 @@ fn literal_search_paginates_matches_and_editing_updates_statistics() {
     )
     .unwrap();
     store.delete(&other.id).unwrap();
-    let stats = totals(&db, None).unwrap();
+    let local = DateTime::from_timestamp_millis(first.timestamp)
+        .unwrap()
+        .with_timezone(&Local);
+    let stats = totals_on(&db, None, local.date_naive()).unwrap();
     let [day] = stats.days.values().collect::<Vec<_>>()[..] else {
         panic!("Both are from one day");
     };
     // The one that was edited to nothing counts, but not how long it was.
     assert_eq!((day.count, day.words, day.talking), (2, 2, 1.0));
-    assert_eq!(stats.hours.iter().sum::<u64>(), 2);
+    assert_eq!(stats.hours[local.hour() as usize], 2);
+    let tomorrow = local.date_naive().succ_opt().unwrap();
+    assert_eq!(totals_on(&db, None, tomorrow).unwrap().hours, [0; 24]);
     assert_eq!((stats.apps["Notes"], stats.presets["clean"]), (2, 2));
     let later = totals(&db, Some(first.timestamp + 1)).unwrap();
     assert!(later.days.is_empty());
@@ -197,7 +202,16 @@ fn canceled_audio_becomes_a_dictation_only_after_successful_recovery() {
     .unwrap();
     assert!(canceled(&db, 1, 0).unwrap().is_empty());
     assert_eq!(dictations(), 1);
-    assert_eq!(totals(&db, None).unwrap().hours.iter().sum::<u64>(), 2);
+    assert_eq!(
+        totals(&db, None)
+            .unwrap()
+            .days
+            .values()
+            .next()
+            .unwrap()
+            .words,
+        2
+    );
     let recovered = load(&db, &record.id).unwrap().1;
     assert_eq!(recovered.timestamp, record.timestamp);
     assert_eq!(recovered.asr_text, "Recovered words");

@@ -1071,6 +1071,7 @@
     "translate.targetLanguage": "en",
     "typingSpeed": 50,
     "ui.language": "system",
+    "usageRange": "7d",
     "webdav.confirmedFolder": "",
     "webdav.confirmedUser": "",
     "webdav.enabled": false,

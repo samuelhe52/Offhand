@@ -182,7 +182,7 @@ pub async fn query_history(
 pub struct Statistics {
     /// By the day in the person's own time zone, such as `2026-12-24`.
     days: BTreeMap<String, Day>,
-    /// The words of each hour of the day.
+    /// Today's words by local hour, even when Home asks for all of History.
     hours: [u64; 24],
     /// How many dictations each app and each style had.
     apps: BTreeMap<String, u64>,
@@ -229,6 +229,14 @@ fn count_words(text: &str) -> (u64, f64) {
 }
 
 fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
+    totals_on(db, since, Local::now().date_naive())
+}
+
+fn totals_on(
+    db: &Connection,
+    since: Option<i64>,
+    today: chrono::NaiveDate,
+) -> Result<Statistics, String> {
     let mut result = Statistics::default();
     // Every attempt counts as one. Only those with a text say how long the
     // person talked and waited. An edit of selected text counts by what was
@@ -270,7 +278,9 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
             day.typed += typed;
             day.talking += row.get::<_, f64>(2).map_err(message)?.max(0.);
             day.waiting += row.get::<_, f64>(3).map_err(message)?.max(0.) / 1000.;
-            result.hours[local.hour() as usize] += words;
+            if local.date_naive() == today {
+                result.hours[local.hour() as usize] += words;
+            }
         }
         for (index, counts) in [(4, &mut result.apps), (5, &mut result.presets)] {
             if let Ok(name) = row.get_ref(index).map_err(message)?.as_str() {
