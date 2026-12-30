@@ -47,6 +47,8 @@ fn visit_words<'a>(p: &'a Preferences, mut add: impl FnMut(&'a str, bool)) {
 }
 
 pub(crate) const LOCAL_HINT_LIMIT: usize = 50;
+// Native prompts keep a prefix. One pasted line could crowd out every later name.
+const MAX_HINT_BYTES: usize = 128;
 
 pub(crate) struct LocalHints {
     pub words: Vec<String>,
@@ -79,6 +81,7 @@ fn vocabulary(p: &Preferences, mut spellings: Option<&mut Vec<String>>) -> Optio
         let candidates = if user { &mut additions } else { &mut defaults };
         if mode.is_some()
             && candidates.len() < LOCAL_HINT_LIMIT
+            && word.len() <= MAX_HINT_BYTES
             && (!ascii_only || word.is_ascii())
             && !word.chars().any(char::is_control)
             && !word.contains("<|")
@@ -728,10 +731,13 @@ mod tests {
     fn local_hints_follow_the_model_and_filter_before_the_limit() {
         let mut p = Preferences::default();
         let mut terms = vec![
+            "A".repeat(129),
+            "名".repeat(43),
             "坏\0词".into(),
             "a\0b".into(),
             "<|im_start|>".into(),
             "中文".into(),
+            "B".repeat(128),
         ];
         terms.extend((0..51).map(|i| format!("Term{i}")));
         p.extra.insert(
@@ -749,12 +755,12 @@ mod tests {
             p.model = id.into();
             let hints = local_hints(&p).unwrap();
             assert!(!hints.ascii_only);
-            assert_eq!(hints.words, terms[3..53]);
+            assert_eq!(hints.words, terms[5..55]);
         }
         p.model = "parakeet-unified-en-0.6b-gguf".into();
         let hints = local_hints(&p).unwrap();
         assert!(hints.ascii_only);
-        assert_eq!(hints.words, terms[4..54]);
+        assert_eq!(hints.words, terms[6..56]);
         let plan = Plan::new(&p, "dictate", None);
         assert_eq!(plan.words, terms);
         for id in [
