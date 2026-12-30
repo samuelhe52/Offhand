@@ -28,17 +28,10 @@ pub struct ResultText {
 }
 
 fn transcript(raw: &str, p: &Preferences, words: &[String]) -> String {
-    if p.flag("lowercaseAllCaps")
+    let lower = p.flag("lowercaseAllCaps")
         && !raw.chars().any(char::is_lowercase)
-        && raw.chars().any(char::is_uppercase)
-    {
-        let lower = raw.to_lowercase();
-        if words.is_empty() {
-            return lower;
-        }
-        return text::restore_hotwords(&lower, words);
-    }
-    text::restore_hotwords(raw, words)
+        && raw.chars().any(char::is_uppercase);
+    text::restore_hotwords(raw, words, lower)
 }
 
 fn finish(action: &str, p: &Preferences, applied: bool, result: String) -> String {
@@ -272,6 +265,10 @@ mod tests {
     fn only_all_caps_speech_is_lowercased_before_restoring_spellings() {
         let mut p = Preferences::default();
         assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "café at 5!");
+        assert_eq!(
+            transcript("USE G P U FOR X Y Z", &p, &[]),
+            "use GPU for x y z"
+        );
         assert_eq!(transcript("Try NASA", &p, &[]), "Try NASA");
         assert_eq!(
             transcript("TRY OFFHAND", &p, &["Offhand".into()]),
@@ -279,6 +276,39 @@ mod tests {
         );
         p.extra.insert("lowercaseAllCaps".into(), false.into());
         assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "CAFÉ AT 5!");
+    }
+
+    #[test]
+    fn split_acronyms_keep_their_spelling_without_prompt_hints_or_cleanup() {
+        let mut p = Preferences {
+            ai_enabled: false,
+            ..Preferences::default()
+        };
+        p.extra.insert(
+            "customHotwordThemes".into(),
+            json!([{"id":"work","words":["AcMe","Ai","Offhand"]}]),
+        );
+        p.extra
+            .insert("customThemeActive".into(), json!({"work":true}));
+        for (lower, verb) in [(true, "try"), (false, "TRY")] {
+            p.extra.insert("lowercaseAllCaps".into(), lower.into());
+            let plan = Plan::new(&p, "dictate", None);
+            let raw = "TRY A C M E, A I, A P I, OFFHAND: HTTPS://EXAMPLE.ORG/GPU";
+            assert_eq!(
+                finish("dictate", &p, false, transcript(raw, &p, &plan.words)),
+                format!("{verb} AcMe, Ai, API, Offhand: HTTPS://EXAMPLE.ORG/GPU")
+            );
+            for input in [
+                "Plan A B is fine",
+                "选 A 还是 B",
+                "选 A B 两组",
+                "分为 A B C 三类",
+                "A、P、I",
+                "A, B, C",
+            ] {
+                assert_eq!(transcript(input, &p, &["ABC".into()]), input);
+            }
+        }
     }
 
     #[test]

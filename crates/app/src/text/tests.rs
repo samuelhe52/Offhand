@@ -214,7 +214,35 @@ fn restore_longest_technical_word_without_merging_ordinary_speech() {
     let words = ["SayIt", "SayItPro", "GPT5", "你好", "123"].map(String::from);
     let input = "I say it. Say Item，Say it Pro，sayit，GPT 5，1 2 3，sayit@example.com";
     assert_eq!(
-        restore_hotwords(input, &words),
+        restore_hotwords(input, &words, false),
         "I say it. Say Item，SayItPro，SayIt，GPT5，1 2 3，sayit@example.com"
     );
+}
+
+#[test]
+fn join_complete_initialisms_only_in_their_own_context() {
+    assert_eq!(
+        restore_hotwords(
+            "A P I, G P U, U I, M C P, C P U, L L M, U R L, S D K, A I",
+            &[],
+            false
+        ),
+        "API, GPU, UI, MCP, CPU, LLM, URL, SDK, AI"
+    );
+    assert_eq!(
+        restore_hotwords("使用Q\tR  Z和 A B C D E F 模块，X Y Z接口", &[], false),
+        "使用QRZ和 ABCDEF 模块，XYZ接口"
+    );
+    for input in [
+        "Meet J R R tomorrow. 中文",
+        "不是 A B C D E F G 缩写",
+        "用 a p i 和 A p I 接口",
+        "fooA P I, A P I2, _A P I",
+        "https://example.org/A P I or A P I@example.org",
+    ] {
+        assert_eq!(restore_hotwords(input, &[], false), input);
+    }
+    for input in ["A P I X and X A P I", "A P\nI"] {
+        assert_eq!(restore_hotwords(input, &["API".into()], false), input);
+    }
 }

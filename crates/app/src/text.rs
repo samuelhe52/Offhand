@@ -40,6 +40,66 @@ fn word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+fn is_han(ch: char) -> bool {
+    matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+}
+
+fn horizontal(ch: char) -> bool {
+    ch.is_whitespace()
+        && !matches!(
+            ch,
+            '\n' | '\r' | '\x0b' | '\x0c' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+}
+
+// Take the whole run, even when only a prefix (or suffix) is a known term.
+// Otherwise an ambiguous "A P I X" can turn into "API X". (docs-ai 038)
+fn capitals(s: &str) -> &str {
+    let mut rest = s;
+    let mut end = 0;
+    while rest.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && !rest.as_bytes().get(1).is_some_and(|&b| word_byte(b))
+    {
+        let tail = &rest[1..];
+        end = s.len() - tail.len();
+        rest = tail.trim_start_matches(horizontal);
+        if rest.len() == tail.len() {
+            break;
+        }
+    }
+    &s[..end]
+}
+
+fn enumeration(before: &str, after: &str) -> bool {
+    ["分为", "分成", "分别是", "选项"]
+        .iter()
+        .any(|cue| before.ends_with(cue))
+        || after
+            .strip_prefix(['两', '二', '三', '四', '五', '六', '2', '3', '4', '5', '6'])
+            .is_some_and(|tail| tail.starts_with(['组', '类', '项', '种', '个', '档', '级']))
+}
+
+const TECHNICAL: &[&str] = &[
+    "AI", "API", "ASR", "CLI", "CPU", "CSS", "DNS", "GPU", "GPT", "GUI", "HTML", "HTTP", "HTTPS",
+    "IDE", "IP", "JSON", "LLM", "MCP", "ML", "NLP", "OCR", "OS", "PDF", "RAM", "RPC", "SDK", "SQL",
+    "SSH", "SSL", "TCP", "TLS", "TTS", "UI", "URI", "URL", "USB", "UX", "VPN", "XML",
+];
+
+fn append_run(out: &mut String, run: &str, chinese: bool, lower: bool) {
+    let start = out.len();
+    out.extend(run.chars().filter(char::is_ascii_uppercase).take(7));
+    let word = &out[start..];
+    if (chinese && (3..=6).contains(&word.len())) || TECHNICAL.contains(&word) {
+        return;
+    }
+    out.truncate(start);
+    if lower && !chinese {
+        out.extend(run.chars().map(|ch| ch.to_ascii_lowercase()));
+    } else {
+        out.push_str(run);
+    }
+}
+
 #[derive(Default)]
 struct Words<'a> {
     edges: HashMap<(usize, u8), usize>,
@@ -47,12 +107,12 @@ struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    fn longest(&self, text: &str) -> Option<(usize, &'a str)> {
+    fn longest(&self, text: &str, run: usize) -> Option<(usize, &'a str)> {
         let mut node = 0;
         let mut found = None;
         let mut split = false;
         for (offset, ch) in text.char_indices() {
-            if ch.is_whitespace() {
+            if horizontal(ch) {
                 split = true;
                 continue;
             }
@@ -65,8 +125,9 @@ impl<'a> Words<'a> {
             node = child;
             if let Some(&word) = self.spelling.get(&node) {
                 let end = offset + 1;
-                if !text.as_bytes().get(end).is_some_and(|&b| word_byte(b))
-                    && (!split || word.as_bytes()[0] == text.as_bytes()[0])
+                if end >= run
+                    && !text.as_bytes().get(end).is_some_and(|&b| word_byte(b))
+                    && (!split || end == run || word.as_bytes()[0] == text.as_bytes()[0])
                 {
                     found = Some((end, word));
                 }
@@ -76,11 +137,18 @@ impl<'a> Words<'a> {
     }
 }
 
-/// Applied to recognition, before optional cleanup. A split word needs the same
-/// initial case, so the ordinary phrase “say it” isn't turned into a product name.
-pub fn restore_hotwords(text: &str, words: &[String]) -> String {
-    if words.is_empty() || !text.bytes().any(|b| b.is_ascii_alphabetic()) {
-        return text.to_owned();
+/// Except for spelled-out capitals, a split word needs the same initial case
+/// so the ordinary phrase “say it” isn't turned into a product name.
+pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
+    if !text
+        .bytes()
+        .any(|b| b.is_ascii_uppercase() || (!words.is_empty() && b.is_ascii_lowercase()))
+    {
+        return if lower {
+            text.to_lowercase()
+        } else {
+            text.to_owned()
+        };
     }
     let mut root = Words::default();
     for word in words.iter().map(|w| w.trim()) {
@@ -101,27 +169,63 @@ pub fn restore_hotwords(text: &str, words: &[String]) -> String {
         }
         root.spelling.insert(node, word);
     }
-    let mut out = String::with_capacity(text.len());
-    spans(text, |s, protected| {
-        let mut copied = 0;
-        if !protected {
-            for (i, ch) in s.char_indices() {
-                if i < copied
-                    || !ch.is_ascii_alphanumeric()
-                    || (i > 0 && word_byte(s.as_bytes()[i - 1]))
-                {
-                    continue;
-                }
-                if let Some((len, word)) = root.longest(&s[i..]) {
-                    out.push_str(&s[copied..i]);
-                    out.push_str(word);
-                    copied = i + len;
-                }
-            }
+    // Only lowercase unmatched prose. Addresses and restored spellings are literal.
+    let plain = |s: &str, out: &mut String| {
+        if !lower {
+            out.push_str(s);
+        } else if s.is_ascii() {
+            out.extend(s.bytes().map(|b| b.to_ascii_lowercase() as char));
+        } else {
+            out.push_str(&s.to_lowercase());
         }
-        out.push_str(&s[copied..]);
-    });
-    out
+    };
+    prose(text, |s, out| {
+        let mut copied = 0;
+        for (i, ch) in s.char_indices() {
+            if i < copied
+                || !ch.is_ascii_alphanumeric()
+                || (i > 0 && word_byte(s.as_bytes()[i - 1]))
+            {
+                continue;
+            }
+            let tail = &s[i..];
+            let run = capitals(tail);
+            if run.is_empty() && root.spelling.is_empty() {
+                continue;
+            }
+            let before = s[..i].trim_end_matches(horizontal);
+            let after = tail[run.len()..].trim_start_matches(horizontal);
+            let literal = if run.len() > 1 && enumeration(before, after) {
+                Some((run.len(), run))
+            } else {
+                root.longest(tail, run.len())
+            };
+            if let Some((len, word)) = literal {
+                plain(&s[copied..i], out);
+                out.push_str(word);
+                copied = i + len;
+                continue;
+            }
+            if run.is_empty() {
+                continue;
+            }
+            let chinese = before.ends_with(is_han) || after.starts_with(is_han);
+            let separators = ['、', '，', ',', '；', ';', '.', '·', '-'];
+            if run.len() == 1
+                && !(chinese || before.ends_with(separators) || after.starts_with(separators))
+            {
+                continue;
+            }
+            plain(&s[copied..i], out);
+            if run.len() == 1 {
+                out.push_str(run);
+            } else {
+                append_run(out, run, chinese, lower);
+            }
+            copied = i + run.len();
+        }
+        plain(&s[copied..], out);
+    })
 }
 
 const TOPICS: &[&str] = &[
@@ -248,7 +352,7 @@ fn chinese(text: &str, segment: bool, numbers: bool) -> String {
                 ':' if han => '：',
                 _ => ch,
             });
-            han = matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}');
+            han = is_han(ch);
         }
     });
     if segment {
