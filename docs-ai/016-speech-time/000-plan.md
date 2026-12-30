@@ -21,3 +21,7 @@ Test silence, quiet speech, a pause between syllables, an incomplete last frame,
 For both live dictation and History, test an Omni clip below the minimum with a saved prompt. Expect the prompt in the recognition request and no separate cleanup request.
 
 Record the speech estimate and the reason for a skipped call separately from total duration. Do not log the audio or transcript. The detector estimates speech; it cannot prove who spoke.
+
+## Amendments
+
+- Updated 2026-12-31: positive speech time alone cannot authorize cleanup of punctuation — see [002](002-punctuation.md).
