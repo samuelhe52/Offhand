@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
 import 'package:offhand/records/bars.dart';
@@ -31,6 +32,22 @@ Json _entry(int number, {Json more = const {}}) => {
   'hasAudio': true,
   ...more,
 };
+
+/// The same instant and date before and after the system clock changes zone.
+class _Clock extends Fake implements DateTime {
+  @override
+  final year = 2024;
+  @override
+  final month = 2;
+  @override
+  final day = 29;
+  @override
+  final timeZoneName = 'Local';
+  @override
+  Duration timeZoneOffset = const Duration(hours: -8);
+  @override
+  int get hour => 17 + timeZoneOffset.inHours;
+}
 
 /// A core with these dictations, the latest first.
 class _History extends FakeCore {
@@ -325,7 +342,16 @@ void main() {
       };
     }
     core.replies['statistics'] = (_) => <String, Object?>{
+      'today': '$_today'.substring(0, 10),
       'days': days,
+      'apps': {
+        'today': [
+          ['Mail', 1],
+        ],
+        '30d': [
+          ['Mail', 2],
+        ],
+      },
       'hours': List.filled(24, 0)..[9] = 11,
     };
     await openApp(tester, core);
@@ -338,6 +364,12 @@ void main() {
       await openPage(tester, AppPage.usage);
       await tap(tester, inPanel(find.bySemanticsLabel(range)));
       expect(inPanel(find.text(words)), findsOneWidget);
+      if (range == 'Today') expect(inPanel(find.text('100%')), findsOneWidget);
+      if (range == '30 days') {
+        expect(inPanel(find.text('67%')), findsOneWidget);
+        await tester.pumpAndSettle();
+        await shoot(tester, 'usage-shares');
+      }
       if (bars == 0) {
         expect(inPanel(find.text('${_today.year - 2}')), findsOneWidget);
       }
@@ -354,6 +386,45 @@ void main() {
     days.clear();
     await tell(tester, core, 'history-changed');
     expect(find.text('0'), findsOneWidget);
+  });
+
+  testApp('empty Usage exposes dates through today, not tomorrow', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: {'usageRange': 'all'});
+    final desktop = await openApp(tester, core, page: AppPage.usage);
+    final today = desktop.today;
+    final format = DateFormat.yMMMEd('en');
+    Iterable<Object> labels(int add) {
+      final date = DateTime(today.year, today.month, today.day + add);
+      final label = '${format.format(date)} · 0 words';
+      return find.semantics
+          .byPredicate((node) => node.label == label)
+          .evaluate();
+    }
+
+    expect(labels(0), hasLength(1));
+    expect(labels(1), isEmpty);
+    await shoot(tester, 'usage-empty');
+  });
+
+  testApp('a same-day offset change moves the words to the new hour', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final clock = _Clock();
+    core.replies['statistics'] = (_) => <String, Object?>{
+      'today': '2024-02-29',
+      'hours': List.filled(24, 0)..[clock.hour] = 16,
+    };
+    final desktop = Desktop(core, now: () => clock);
+    addTearDown(desktop.dispose);
+    await desktop.load();
+    expect(desktop.totals.hours[9], 16);
+    clock.timeZoneOffset = const Duration(hours: -5);
+    await tester.pump(const Duration(seconds: 2));
+    expect(desktop.totals.hours[9], 0);
+    expect(desktop.totals.hours[12], 16);
   });
 
   test('time saved leaves out talking and waiting', () {

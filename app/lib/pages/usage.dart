@@ -1,84 +1,18 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../app_page.dart';
-import '../core.dart';
 import '../desktop.dart';
 import '../records/figures.dart';
-import '../records/history_watcher.dart';
 import '../records/statistics.dart';
 import '../records/word_chart.dart';
 import '../rows.dart';
 import '../shell/page.dart';
 
-class UsagePage extends StatefulWidget {
+class UsagePage extends StatelessWidget {
   const UsagePage({super.key});
-
-  @override
-  State<UsagePage> createState() => _UsagePageState();
-}
-
-class _UsagePageState extends State<UsagePage> with HistoryWatcher {
-  /// Rows of one section at most, the most frequent first.
-  static const _most = 8;
-
-  // Only the app and style breakdowns need a separate query. The figures
-  // and chart come from the same daily totals as Home.
-  String? _range;
-  Statistics? _counts;
-  String _problem = '';
-  int _query = 0;
-
-  @override
-  AppPage get page => AppPage.usage;
-
-  @override
-  void dispose() {
-    _query++;
-    super.dispose();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (desktop.page.value == page &&
-        _range != desktop.prefs.text('usageRange')) {
-      reload();
-    }
-  }
-
-  @override
-  void reload() => unawaited(_load());
-
-  Future<void> _load() async {
-    final query = ++_query;
-    final range = desktop.prefs.text('usageRange');
-    _counts = null;
-    _range = range;
-    _problem = '';
-    if (range == 'all') {
-      _counts = desktop.totals;
-      return;
-    }
-    try {
-      final today = desktop.today;
-      final figures = await desktop.core.call('statistics', {
-        'since': DateTime(
-          today.year,
-          today.month,
-          today.day - usageDays[range]! + 1,
-        ).millisecondsSinceEpoch,
-      });
-      if (query != _query) return;
-      setState(() => _counts = Statistics(figures! as Json));
-    } catch (failure) {
-      if (query != _query) return;
-      setState(() => _problem = '$failure');
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,19 +31,6 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
           onChanged: (range) => desktop.save({'usageRange': range}),
         ),
         const SizedBox(key: ValueKey('gap'), height: 16),
-        if (_problem.isNotEmpty)
-          SettingSection(
-            key: const ValueKey('problem'),
-            rows: [
-              WarningRow(
-                _problem,
-                action: TextButton(
-                  onPressed: () => setState(reload),
-                  child: Text(l('common.retry')),
-                ),
-              ),
-            ],
-          ),
         Padding(
           key: const ValueKey('words'),
           padding: const EdgeInsets.only(bottom: 12),
@@ -122,25 +43,24 @@ class _UsagePageState extends State<UsagePage> with HistoryWatcher {
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
             child: _Saved(all),
           ),
-        if (_counts case final counts?)
-          for (final (title, kind) in const [
-            ('appUsage', 'apps'),
-            ('promptPreset', 'presets'),
-          ])
-            if (counts.counts(kind).take(_most).toList() case final rows
-                when rows.isNotEmpty)
-              SettingSection(
-                key: ValueKey(kind),
-                title: l('stats.$title'),
-                rows: [
-                  for (final MapEntry(:key, value: times) in rows)
-                    SettingRow(
-                      key: ValueKey(key),
-                      title: key,
-                      trailing: _Share(times, of: all.count),
-                    ),
-                ],
-              ),
+        for (final (title, kind) in const [
+          ('appUsage', 'apps'),
+          ('promptPreset', 'presets'),
+        ])
+          if (period.figures.counts(kind, period.range) case final rows
+              when rows.isNotEmpty)
+            SettingSection(
+              key: ValueKey(kind),
+              title: l('stats.$title'),
+              rows: [
+                for (final MapEntry(:key, value: times) in rows)
+                  SettingRow(
+                    key: ValueKey(key),
+                    title: key,
+                    trailing: _Share(times, of: all.count),
+                  ),
+              ],
+            ),
       ],
     );
   }

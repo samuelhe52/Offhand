@@ -10,7 +10,7 @@ import 'records/statistics.dart';
 /// The app's state: settings, permissions, devices and recent dictations.
 /// Pages read it with [Desktop.of] and rebuild when it changes.
 class Desktop extends ChangeNotifier {
-  Desktop(this.core) {
+  Desktop(this.core, {this._now = DateTime.now}) {
     _events = core.events.listen(_hear);
   }
 
@@ -163,11 +163,12 @@ class Desktop extends ChangeNotifier {
       }
       // The figures of today and of the last days. A timer until midnight
       // would stand still while the computer sleeps.
-      if (_readingHistory != null) return;
-      final now = DateTime.now();
+      if (!ready || _readingHistory != null) return;
+      final now = _now();
       if (now.year != today.year ||
           now.month != today.month ||
-          now.day != today.day) {
+          now.day != today.day ||
+          (now.timeZoneName, now.timeZoneOffset) != _zone) {
         unawaited(refreshHistory().catchError(error));
       } else if (hour != now.hour) {
         hour = now.hour;
@@ -268,13 +269,19 @@ class Desktop extends ChangeNotifier {
     devices().catchError(error),
   ]);
 
-  /// The local calendar date of the figures on both Home and Usage.
-  DateTime today = DateTime.now();
-  int hour = DateTime.now().hour;
+  final DateTime Function() _now;
+  // A local DateTime can report a different offset after a system change.
+  // Remember the values at query time, not the instant that supplied them.
+  (String, Duration)? _zone;
+
+  /// Local calendar components in UTC, never converted as an instant.
+  late DateTime today = _now();
+  late int hour = today.hour;
   Future<List<Object?>>? _readingHistory;
 
   Future<void> refreshHistory() async {
-    final now = DateTime.now();
+    final now = _now();
+    final zone = (now.timeZoneName, now.timeZoneOffset);
     final request = _readingHistory = Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
@@ -283,10 +290,11 @@ class Desktop extends ChangeNotifier {
       final [rows, sums] = await request;
       // An edit or restore can finish before a slower, earlier query.
       if (request != _readingHistory) return;
-      today = DateTime(now.year, now.month, now.day);
+      totals = Statistics(sums! as Json);
+      today = DateTime.parse('${totals.json['today']}T00:00:00Z');
+      _zone = zone;
       hour = now.hour;
       recent = (rows! as List).cast<Json>();
-      totals = Statistics(sums! as Json);
       historyVersion++;
       notifyListeners();
     } finally {

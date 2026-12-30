@@ -88,14 +88,15 @@ extension type const Statistics(Json json) {
       (json['hours'] as List?)?.cast<int>() ?? List.filled(24, 0);
 
   /// How many dictations each app or style had, the most frequent first.
-  List<MapEntry<String, int>> counts(String key) =>
-      _part(key).cast<String, int>().entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
+  List<MapEntry<String, int>> counts(String key, String range) => [
+    for (final row in _part(key)[range] as List? ?? const [])
+      MapEntry(row[0] as String, row[1] as int),
+  ];
 }
 
 /// Today and the [count] - 1 days before it, by the calendar: a day can have
 /// more or less than 24 hours.
 List<DateTime> lastDays(int count, DateTime today) => [
   for (var back = count - 1; back >= 0; back--)
-    DateTime(today.year, today.month, today.day - back),
+    DateTime.utc(today.year, today.month, today.day - back),
 ];

@@ -99,9 +99,11 @@ class _YearState extends State<_Year> {
         colors.primary.withValues(alpha: alpha),
     ];
     final detail = DateFormat.yMMMEd(desktop.locale);
+    late final empty = readableWords(desktop, 0);
     String tip(int index) {
       final date = widget.day(index);
-      return '${detail.format(date)} · ${readableWords(desktop, figures.wordsOn(date))}';
+      final words = figures.wordsOn(date);
+      return '${detail.format(date)} · ${words == 0 ? empty : readableWords(desktop, words)}';
     }
 
     final pointed = _pointed;
@@ -263,14 +265,13 @@ class _Grid extends CustomPainter {
     final length = year.length;
     return (size) => [
       for (var i = 0; i < length; i++)
-        if (year.figures.wordsOn(year.day(i)) > 0)
-          CustomPainterSemantics(
-            rect: _cell(size, i),
-            properties: SemanticsProperties(
-              label: tip(i),
-              textDirection: TextDirection.ltr,
-            ),
+        CustomPainterSemantics(
+          rect: _cell(size, i),
+          properties: SemanticsProperties(
+            label: tip(i),
+            textDirection: TextDirection.ltr,
           ),
+        ),
     ];
   }
 
