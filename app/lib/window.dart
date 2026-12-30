@@ -25,6 +25,9 @@ abstract final class AppWindow {
   /// Whether keys go to this window. The app can be active without it.
   static Stream<bool> get focus => _focus.stream;
 
+  static final _timeChanges = StreamController<void>.broadcast();
+  static Stream<void> get timeChanges => _timeChanges.stream;
+
   /// Whether the system asks for less motion. Flutter does not hear that on a
   /// Mac.
   static final still = ValueNotifier(false);
@@ -54,6 +57,8 @@ abstract final class AppWindow {
           _fn.add(call.arguments as bool);
         case 'focus':
           _focus.add(call.arguments as bool);
+        case 'timeChanged':
+          _timeChanges.add(null);
         case 'still':
           still.value = call.arguments as bool;
         case 'color':

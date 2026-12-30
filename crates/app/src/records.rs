@@ -184,6 +184,10 @@ pub struct Statistics {
     today: String,
     /// By the day in the person's own time zone, such as `2026-12-24`.
     days: BTreeMap<String, Day>,
+    /// Restored timestamps ahead of this clock count toward lifetime usage,
+    /// but must not extend the calendar or change its color scale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    future: Option<Day>,
     /// Today's words by local hour, even when Home asks for all of History.
     hours: [u64; 24],
     apps: Rankings,
@@ -192,7 +196,12 @@ pub struct Statistics {
 
 // A single SQLite snapshot supplies both sides of each percentage. Send
 // only the eight rows shown per range, not every app used on every day.
-const RANGES: [(&str, i64); 4] = [("today", 1), ("7d", 7), ("30d", 30), ("all", i64::MAX)];
+const RANGES: [(&str, std::ops::Range<i64>); 4] = [
+    ("today", 0..1),
+    ("7d", 0..7),
+    ("30d", 0..30),
+    ("all", i64::MIN..i64::MAX),
+];
 type Counts = BTreeMap<String, [u64; RANGES.len()]>;
 type Rankings = BTreeMap<&'static str, Vec<(String, u64)>>;
 
@@ -289,11 +298,11 @@ fn totals_on(db: &Connection, today: chrono::NaiveDate) -> Result<Statistics, St
         let local = instant.with_timezone(&Local);
         let date = local.date_naive();
         let age = (today - date).num_days();
-        // Restored History can be ahead of this computer's clock.
-        if age < 0 {
-            continue;
-        }
-        let day = result.days.entry(date.to_string()).or_default();
+        let day = if age < 0 {
+            result.future.get_or_insert_default()
+        } else {
+            result.days.entry(date.to_string()).or_default()
+        };
         day.count += 1;
         let (words, typed) = row
             .get_ref(1)
@@ -321,7 +330,7 @@ fn totals_on(db: &Connection, today: chrono::NaiveDate) -> Result<Statistics, St
                 None => counts.entry(name.to_owned()).or_default(),
             };
             for (i, (_, days)) in RANGES.iter().enumerate() {
-                if age < *days {
+                if days.contains(&age) {
                     times[i] += 1;
                 }
             }

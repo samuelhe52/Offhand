@@ -92,6 +92,13 @@ fn literal_search_paginates_matches_and_editing_updates_statistics() {
     assert_eq!(totals_on(&db, tomorrow).unwrap().hours, [0; 24]);
     assert_eq!(stats.apps["today"], [("Notes".to_owned(), 2)]);
     assert_eq!(stats.presets["today"], [("clean".to_owned(), 2)]);
+    let early = totals_on(&db, local.date_naive().pred_opt().unwrap()).unwrap();
+    assert!(early.days.is_empty());
+    assert_eq!(early.hours, [0; 24]);
+    let future = early.future.unwrap();
+    assert_eq!((future.count, future.words, future.talking), (2, 2, 1.0));
+    assert_eq!(early.apps["all"], stats.apps["all"]);
+    assert!(early.apps["30d"].is_empty());
     assert!(store.recording(&other.id).is_err());
 }
 
@@ -116,16 +123,20 @@ fn usage_counts_failed_attempts_but_not_their_duration_as_dictation() {
         .begin(&Preferences::default(), &mut failed, &[1; 8000])
         .unwrap();
     let db = reader(&store).unwrap();
-    // A clock correction puts Mail in the future. Neither the lifetime
-    // count nor its app/style breakdown should include it yet.
+    // A clock correction puts Mail in the future. It still belongs to
+    // lifetime usage, not to the calendar or any recent period.
     let today = DateTime::from_timestamp_millis(first.timestamp)
         .unwrap()
         .with_timezone(&Local)
         .date_naive();
     let before = totals_on(&db, today).unwrap();
     assert_eq!(before.days.len(), 1);
-    assert_eq!(before.apps["all"], [("Notes".to_owned(), 1)]);
-    assert_eq!(before.presets["all"], [("clean".to_owned(), 1)]);
+    assert_eq!(before.apps["all"].len(), 2);
+    assert_eq!(before.presets["all"].len(), 2);
+    for range in ["today", "7d", "30d"] {
+        assert_eq!(before.apps[range], [("Notes".to_owned(), 1)]);
+        assert_eq!(before.presets[range], [("clean".to_owned(), 1)]);
+    }
     let later = DateTime::from_timestamp_millis(failed.timestamp)
         .unwrap()
         .with_timezone(&Local)

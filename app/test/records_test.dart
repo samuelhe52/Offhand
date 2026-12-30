@@ -436,6 +436,61 @@ void main() {
     await shoot(tester, 'usage-empty');
   });
 
+  testApp('only lifetime totals include History ahead of the clock', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: {'usageRange': 'all'});
+    core.replies['statistics'] = (_) => <String, Object?>{
+      'today': '$_today'.substring(0, 10),
+      'future': {
+        'words': 93,
+        'count': 2,
+        'typed': 91,
+        'talking': 4,
+        'waiting': 3,
+      },
+    };
+    final desktop = await openApp(tester, core);
+    expect(find.text('93'), findsOneWidget);
+    expect(desktop.totals.peak, 0);
+    expect(desktop.totals.first, isNull);
+    await openPage(tester, AppPage.usage);
+    expect(inPanel(find.text('2 dictations')), findsOneWidget);
+    expect(inPanel(find.text('${_today.year}')), findsOneWidget);
+    await tap(tester, inPanel(find.bySemanticsLabel('30 days')));
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+  });
+
+  testApp(
+    'changing zones can move a dictation into this week without an offset change',
+    (tester) async {
+      final core = FakeCore();
+      var back = 7;
+      core.replies['statistics'] = (_) {
+        final date = DateTime.utc(_today.year, _today.month, _today.day - back);
+        return <String, Object?>{
+          'today': '$_today'.substring(0, 10),
+          'days': {
+            '$date'.substring(0, 10): {
+              'words': 45,
+              'count': 1,
+              'typed': 45,
+              'talking': 10,
+              'waiting': 1,
+            },
+          },
+        };
+      };
+      await openApp(tester, core);
+      expect(find.text('0'), findsOneWidget);
+      back = 6;
+      await fromWindow(tester, 'timeChanged', null);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text('45'), findsOneWidget);
+    },
+  );
+
   testApp('a same-day offset change moves the words to the new hour', (
     tester,
   ) async {

@@ -69,10 +69,14 @@ extension type const Statistics(Json json) {
       '${day.year}-${'${day.month}'.padLeft(2, '0')}-'
       '${'${day.day}'.padLeft(2, '0')}';
 
-  /// All days together.
-  Tally get all =>
-      _part('days').values
-          .fold(const Tally(), (sum, day) => sum + Tally.of(day! as Json));
+  /// All saved History, including entries dated ahead of the local clock.
+  Tally get all {
+    final future = json['future'] as Json?;
+    return _part('days').values.fold(
+      future == null ? const Tally() : Tally.of(future),
+      (sum, day) => sum + Tally.of(day! as Json),
+    );
+  }
 
   /// The day of the first dictation.
   DateTime? get first {

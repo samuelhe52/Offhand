@@ -129,6 +129,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_CLOSE:
       ShowWindow(window_, SW_HIDE);
       return 0;
+    case WM_TIMECHANGE:
+      if (channel_) channel_->InvokeMethod("timeChanged", nullptr);
+      break;
     case WM_ENDSESSION:
       if (wparam) Quit();
       return 0;

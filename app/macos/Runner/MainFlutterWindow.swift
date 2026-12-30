@@ -72,7 +72,16 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(timeZoneChanged),
+            name: .NSSystemTimeZoneDidChange, object: nil)
         super.awakeFromNib()
+    }
+
+    @objc private func timeZoneChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.channel?.invokeMethod("timeChanged", arguments: nil)
+        }
     }
 
     @objc private func displayOptionsChanged() {

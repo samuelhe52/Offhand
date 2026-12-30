@@ -168,7 +168,7 @@ class Desktop extends ChangeNotifier {
       if (now.year != today.year ||
           now.month != today.month ||
           now.day != today.day ||
-          (now.timeZoneName, now.timeZoneOffset) != _zone) {
+          (now.timeZoneName, now.timeZoneOffset, _clockVersion) != _zone) {
         unawaited(refreshHistory().catchError(error));
       } else if (hour != now.hour) {
         hour = now.hour;
@@ -272,7 +272,13 @@ class Desktop extends ChangeNotifier {
   final DateTime Function() _now;
   // A local DateTime can report a different offset after a system change.
   // Remember the values at query time, not the instant that supplied them.
-  (String, Duration)? _zone;
+  (String, Duration, int)? _zone;
+
+  // Two zones can agree now but place past dictations on different days.
+  // Coalesce system notifications at the next clock check, including any
+  // received during a History read.
+  int _clockVersion = 0;
+  void timeChanged() => _clockVersion++;
 
   /// Local calendar components in UTC, never converted as an instant.
   late DateTime today = _now();
@@ -281,7 +287,7 @@ class Desktop extends ChangeNotifier {
 
   Future<void> refreshHistory() async {
     final now = _now();
-    final zone = (now.timeZoneName, now.timeZoneOffset);
+    final zone = (now.timeZoneName, now.timeZoneOffset, _clockVersion);
     final request = _readingHistory = Future.wait([
       core.call('query_history', {'limit': 5, 'offset': 0}),
       core.call('statistics'),
