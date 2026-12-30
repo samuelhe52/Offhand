@@ -78,16 +78,27 @@ fn literal_search_paginates_matches_and_editing_updates_statistics() {
     )
     .unwrap();
     store.delete(&other.id).unwrap();
-    let stats = totals(&db, None).unwrap();
+    let local = DateTime::from_timestamp_millis(first.timestamp)
+        .unwrap()
+        .with_timezone(&Local);
+    let stats = totals_on(&db, local.date_naive()).unwrap();
     let [day] = stats.days.values().collect::<Vec<_>>()[..] else {
         panic!("Both are from one day");
     };
     // The one that was edited to nothing counts, but not how long it was.
     assert_eq!((day.count, day.words, day.talking), (2, 2, 1.0));
-    assert_eq!(stats.hours.iter().sum::<u64>(), 2);
-    assert_eq!((stats.apps["Notes"], stats.presets["clean"]), (2, 2));
-    let later = totals(&db, Some(first.timestamp + 1)).unwrap();
-    assert!(later.days.is_empty());
+    assert_eq!(stats.hours[local.hour() as usize], 2);
+    let tomorrow = local.date_naive().succ_opt().unwrap();
+    assert_eq!(totals_on(&db, tomorrow).unwrap().hours, [0; 24]);
+    assert_eq!(stats.apps["today"], [("Notes".to_owned(), 2)]);
+    assert_eq!(stats.presets["today"], [("clean".to_owned(), 2)]);
+    let early = totals_on(&db, local.date_naive().pred_opt().unwrap()).unwrap();
+    assert!(early.days.is_empty());
+    assert_eq!(early.hours, [0; 24]);
+    let future = early.future.unwrap();
+    assert_eq!((future.count, future.words, future.talking), (2, 2, 1.0));
+    assert_eq!(early.apps["all"], stats.apps["all"]);
+    assert!(early.apps["30d"].is_empty());
     assert!(store.recording(&other.id).is_err());
 }
 
@@ -112,17 +123,41 @@ fn usage_counts_failed_attempts_but_not_their_duration_as_dictation() {
         .begin(&Preferences::default(), &mut failed, &[1; 8000])
         .unwrap();
     let db = reader(&store).unwrap();
-    let shown = |since| {
-        let days = totals(&db, since).unwrap().days;
-        days.into_values()
-            .map(|day| (day.count, day.words, day.talking, day.waiting))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(shown(None), [(1, 1, 1.0, 1.5), (1, 0, 0.0, 0.0)]);
-    assert_eq!(shown(Some(failed.timestamp)), [(1, 0, 0.0, 0.0)]);
-    let recent = totals(&db, Some(failed.timestamp)).unwrap();
-    assert_eq!((recent.apps["Mail"], recent.presets["Memo"]), (1, 1));
-    assert!(!recent.apps.contains_key("Notes"));
+    // A clock correction puts Mail in the future. It still belongs to
+    // lifetime usage, not to the calendar or any recent period.
+    let today = DateTime::from_timestamp_millis(first.timestamp)
+        .unwrap()
+        .with_timezone(&Local)
+        .date_naive();
+    let before = totals_on(&db, today).unwrap();
+    assert_eq!(before.days.len(), 1);
+    assert_eq!(before.apps["all"].len(), 2);
+    assert_eq!(before.presets["all"].len(), 2);
+    for range in ["today", "7d", "30d"] {
+        assert_eq!(before.apps[range], [("Notes".to_owned(), 1)]);
+        assert_eq!(before.presets[range], [("clean".to_owned(), 1)]);
+    }
+    let later = DateTime::from_timestamp_millis(failed.timestamp)
+        .unwrap()
+        .with_timezone(&Local)
+        .date_naive();
+    let recent = totals_on(&db, later).unwrap();
+    let shown: Vec<_> = recent
+        .days
+        .values()
+        .map(|day| (day.count, day.words, day.talking, day.waiting))
+        .collect();
+    assert_eq!(shown, [(1, 1, 1.0, 1.5), (1, 0, 0.0, 0.0)]);
+    assert_eq!(recent.apps["today"], [("Mail".to_owned(), 1)]);
+    assert_eq!(recent.presets["today"], [("Memo".to_owned(), 1)]);
+    assert_eq!(recent.apps["7d"].len(), 2);
+    // The seventh and thirtieth days include today.
+    let week = totals_on(&db, today + chrono::Days::new(7)).unwrap();
+    assert_eq!(week.apps["7d"], [("Mail".to_owned(), 1)]);
+    assert_eq!(week.apps["30d"].len(), 2);
+    let month = totals_on(&db, today + chrono::Days::new(30)).unwrap();
+    assert_eq!(month.apps["30d"], [("Mail".to_owned(), 1)]);
+    assert_eq!(month.apps["all"].len(), 2);
 }
 
 #[test]
@@ -132,7 +167,7 @@ fn an_edit_of_selected_text_counts_only_what_was_said() {
     edit.llm_text = "A long passage that the person had written before".into();
     edit.meta.insert("action".into(), json!("selection"));
     store.finish(&edit).unwrap();
-    let days = totals(&reader(&store).unwrap(), None).unwrap().days;
+    let days = totals(&reader(&store).unwrap()).unwrap().days;
     assert_eq!(days.values().map(|day| day.words).collect::<Vec<_>>(), [3]);
 }
 
@@ -148,7 +183,7 @@ fn waiting_for_an_answer_is_not_dictating() {
         question.meta.insert(name.into(), value);
     }
     store.finish(&question).unwrap();
-    let days = totals(&reader(&store).unwrap(), None).unwrap().days;
+    let days = totals(&reader(&store).unwrap()).unwrap().days;
     assert_eq!(
         days.values().map(|day| day.waiting).collect::<Vec<_>>(),
         [0.5]
@@ -185,7 +220,7 @@ fn canceled_audio_becomes_a_dictation_only_after_successful_recovery() {
             .unwrap()
     };
     assert_eq!(dictations(), 0);
-    assert!(totals(&db, None).unwrap().days.is_empty());
+    assert!(totals(&db).unwrap().days.is_empty());
     assert!(retry(&store, &record.id, |_, _| Err("offline".into())).is_err());
     assert_eq!(canceled(&db, 1, 0).unwrap()[0].id, record.id);
     retry(&store, &record.id, |mut result, pcm| {
@@ -197,7 +232,7 @@ fn canceled_audio_becomes_a_dictation_only_after_successful_recovery() {
     .unwrap();
     assert!(canceled(&db, 1, 0).unwrap().is_empty());
     assert_eq!(dictations(), 1);
-    assert_eq!(totals(&db, None).unwrap().hours.iter().sum::<u64>(), 2);
+    assert_eq!(totals(&db).unwrap().days.values().next().unwrap().words, 2);
     let recovered = load(&db, &record.id).unwrap().1;
     assert_eq!(recovered.timestamp, record.timestamp);
     assert_eq!(recovered.asr_text, "Recovered words");

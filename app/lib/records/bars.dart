@@ -96,6 +96,13 @@ class _BarChartState extends State<BarChart> {
                       child: OverflowBox(
                         minWidth: 0,
                         maxWidth: double.infinity,
+                        alignment: bars.length <= 7
+                            ? Alignment.center
+                            : index == 0
+                            ? Alignment.centerLeft
+                            : index == bars.length - 1
+                            ? Alignment.centerRight
+                            : Alignment.center,
                         child: Text(
                           bar.label,
                           softWrap: false,

@@ -30,6 +30,8 @@ Press Esc twice within 1.5 seconds to cancel. The first press shows a reminder w
 
 If an app refuses the text, it is still on your clipboard.
 
+Click the word count on **Home** to open **Usage**. Home remembers the range you choose there. Choose **All time** to see which days you dictated the most.
+
 ## Choosing a model
 
 Start with SenseVoice Small. Move to a larger model if it mishears you.

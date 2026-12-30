@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import '../core.dart';
 
+/// Days in each Usage range. All time has no lower bound.
+const usageDays = {'today': 1, '7d': 7, '30d': 30, 'all': 0};
+
 /// How much was dictated in one day or in several.
 class Tally {
   const Tally({
@@ -56,37 +59,48 @@ extension type const Statistics(Json json) {
     _ => const Tally(),
   };
 
+  int wordsOn(DateTime day) =>
+      (_part('days')[_name(day)] as Json?)?['words'] as int? ?? 0;
+
+  int get peak => _part('days').values
+      .fold(0, (peak, day) => math.max(peak, (day! as Json)['words']! as int));
+
   static String _name(DateTime day) =>
       '${day.year}-${'${day.month}'.padLeft(2, '0')}-'
       '${'${day.day}'.padLeft(2, '0')}';
 
-  /// All days together.
-  Tally get all =>
-      _part('days').values
-          .fold(const Tally(), (sum, day) => sum + Tally.of(day! as Json));
+  /// All saved History, including entries dated ahead of the local clock.
+  Tally get all {
+    final future = json['future'] as Json?;
+    return _part('days').values.fold(
+      future == null ? const Tally() : Tally.of(future),
+      (sum, day) => sum + Tally.of(day! as Json),
+    );
+  }
 
   /// The day of the first dictation.
-  DateTime? get first => switch (_part('days').keys.toList()..sort()) {
-    [final day, ...] => DateTime.parse(day),
-    _ => null,
-  };
+  DateTime? get first {
+    String? first;
+    for (final day in _part('days').keys) {
+      if (first == null || day.compareTo(first) < 0) first = day;
+    }
+    return first == null ? null : DateTime.parse(first);
+  }
 
-  /// The words of each hour of the day.
+  /// Today's words by local hour, even in the lifetime figures.
   List<int> get hours =>
       (json['hours'] as List?)?.cast<int>() ?? List.filled(24, 0);
 
   /// How many dictations each app or style had, the most frequent first.
-  List<MapEntry<String, int>> counts(String key) =>
-      _part(key).cast<String, int>().entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
+  List<MapEntry<String, int>> counts(String key, String range) => [
+    for (final row in _part(key)[range] as List? ?? const [])
+      MapEntry(row[0] as String, row[1] as int),
+  ];
 }
 
 /// Today and the [count] - 1 days before it, by the calendar: a day can have
 /// more or less than 24 hours.
-List<DateTime> lastDays(int count) {
-  final now = DateTime.now();
-  return [
-    for (var back = count - 1; back >= 0; back--)
-      DateTime(now.year, now.month, now.day - back),
-  ];
-}
+List<DateTime> lastDays(int count, DateTime today) => [
+  for (var back = count - 1; back >= 0; back--)
+    DateTime.utc(today.year, today.month, today.day - back),
+];

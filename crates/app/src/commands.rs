@@ -124,7 +124,7 @@ impl App {
                 )
                 .await,
             ),
-            "statistics" => value(records::statistics(self, arg(a, "since")?).await),
+            "statistics" => value(records::statistics(self).await),
             "edit_record" => {
                 value(records::edit_record(self, arg(a, "id")?, arg(a, "patch")?).await)
             }

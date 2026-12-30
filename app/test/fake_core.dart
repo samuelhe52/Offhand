@@ -96,7 +96,9 @@ class FakeCore implements Core {
         {'id': 'built-in', 'name': 'MacBook Pro Microphone', 'default': true},
         {'id': 'usb', 'name': 'Podcast Microphone', 'default': false},
       ],
-      'statistics' => const <String, Object?>{},
+      'statistics' => <String, Object?>{
+        'today': '${DateTime.now()}'.substring(0, 10),
+      },
       'query_history' when args['canceledOnly'] == true => const <Json>[],
       'query_history' => [
         for (final (index, text) in const [
@@ -258,8 +260,9 @@ FakeCore filled({Json prefs = const {}}) {
 }
 
 final _usage = {
+  'today': '${DateTime.now()}'.substring(0, 10),
   'days': {
-    for (final (index, day) in lastDays(14).indexed)
+    for (final (index, day) in lastDays(14, DateTime.now()).indexed)
       // Nothing on some days.
       if (index % 6 != 4)
         '$day'.substring(0, 10): {
@@ -274,6 +277,21 @@ final _usage = {
     2, 0, 0, 0, 0, 1, 4, 18, 64, 120, 142, 96, //
     40, 88, 131, 150, 122, 90, 44, 30, 52, 47, 28, 15,
   ],
-  'presets': const {'Clean': 400, 'Letters': 300, 'For coding agents': 2},
-  'apps': const {'Zed': 520, 'Mail': 110, '微信': 54, 'Safari': 20},
+  'presets': {
+    for (final range in usageDays.keys)
+      range: [
+        ['Clean', 4],
+        ['Letters', 3],
+        ['For coding agents', 2],
+      ],
+  },
+  'apps': {
+    for (final range in usageDays.keys)
+      range: [
+        ['Zed', 5],
+        ['Mail', 2],
+        ['微信', 1],
+        ['Safari', 1],
+      ],
+  },
 };

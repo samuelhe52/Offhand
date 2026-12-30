@@ -188,11 +188,13 @@ Finder wayTo(Desktop desktop, AppPage page) => page.isTab
               : desktop.l(page.title),
         ),
       )
-    : find.text(
-        page == AppPage.usage
-            ? desktop.t('Last 7 days', '最近 7 天')
-            : desktop.l(page.title),
-      );
+    : page == AppPage.usage
+    ? find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.label == desktop.l(page.title),
+      )
+    : find.text(desktop.l(page.title));
 
 /// What of [finder] is in the panel in front.
 Finder inPanel(Finder finder) =>

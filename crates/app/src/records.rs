@@ -180,13 +180,48 @@ pub async fn query_history(
 /// What the interface shows of a time of History.
 #[derive(Default, Serialize)]
 pub struct Statistics {
+    /// The local date used for every range in this snapshot.
+    today: String,
     /// By the day in the person's own time zone, such as `2026-12-24`.
     days: BTreeMap<String, Day>,
-    /// The words of each hour of the day.
+    /// Restored timestamps ahead of this clock count toward lifetime usage,
+    /// but must not extend the calendar or change its color scale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    future: Option<Day>,
+    /// Today's words by local hour, even when Home asks for all of History.
     hours: [u64; 24],
-    /// How many dictations each app and each style had.
-    apps: BTreeMap<String, u64>,
-    presets: BTreeMap<String, u64>,
+    apps: Rankings,
+    presets: Rankings,
+}
+
+// A single SQLite snapshot supplies both sides of each percentage. Send
+// only the eight rows shown per range, not every app used on every day.
+const RANGES: [(&str, std::ops::Range<i64>); 4] = [
+    ("today", 0..1),
+    ("7d", 0..7),
+    ("30d", 0..30),
+    ("all", i64::MIN..i64::MAX),
+];
+type Counts = BTreeMap<String, [u64; RANGES.len()]>;
+type Rankings = BTreeMap<&'static str, Vec<(String, u64)>>;
+
+fn rankings(counts: &Counts) -> Rankings {
+    let mut result = Rankings::new();
+    for (i, (range, _)) in RANGES.iter().enumerate() {
+        let mut rows: Vec<_> = counts
+            .iter()
+            .filter(|(_, times)| times[i] > 0)
+            .map(|(name, times)| (std::cmp::Reverse(times[i]), name))
+            .collect();
+        rows.sort_unstable();
+        let top = rows
+            .into_iter()
+            .take(8)
+            .map(|(n, name)| (name.clone(), n.0))
+            .collect();
+        result.insert(*range, top);
+    }
+    result
 }
 
 #[derive(Default, Serialize)]
@@ -228,8 +263,16 @@ fn count_words(text: &str) -> (u64, f64) {
     )
 }
 
-fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
-    let mut result = Statistics::default();
+fn totals(db: &Connection) -> Result<Statistics, String> {
+    totals_on(db, Local::now().date_naive())
+}
+
+fn totals_on(db: &Connection, today: chrono::NaiveDate) -> Result<Statistics, String> {
+    let mut result = Statistics {
+        today: today.to_string(),
+        ..Statistics::default()
+    };
+    let (mut apps, mut presets) = (Counts::new(), Counts::new());
     // Every attempt counts as one. Only those with a text say how long the
     // person talked and waited. An edit of selected text counts by what was
     // said, because the person had written the rest before. An
@@ -246,19 +289,20 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
         coalesce(nullif(json_extract(data,'$.appName'),''),json_extract(data,'$.appId')),
         coalesce(nullif(json_extract(data,'$.presetName'),''),nullif(json_extract(data,'$.promptPresetName'),''),
                  nullif(json_extract(data,'$.presetId'),''),json_extract(data,'$.promptPresetId'))
-        FROM dictations WHERE timestamp>=?1").map_err(message)?;
-    let mut rows = statement
-        .query([since.unwrap_or(i64::MIN)])
-        .map_err(message)?;
+        FROM dictations").map_err(message)?;
+    let mut rows = statement.query([]).map_err(message)?;
     while let Some(row) = rows.next().map_err(message)? {
         let Some(instant) = DateTime::from_timestamp_millis(row.get(0).map_err(message)?) else {
             continue;
         };
         let local = instant.with_timezone(&Local);
-        let day = result
-            .days
-            .entry(local.date_naive().to_string())
-            .or_default();
+        let date = local.date_naive();
+        let age = (today - date).num_days();
+        let day = if age < 0 {
+            result.future.get_or_insert_default()
+        } else {
+            result.days.entry(date.to_string()).or_default()
+        };
         day.count += 1;
         let (words, typed) = row
             .get_ref(1)
@@ -270,26 +314,36 @@ fn totals(db: &Connection, since: Option<i64>) -> Result<Statistics, String> {
             day.typed += typed;
             day.talking += row.get::<_, f64>(2).map_err(message)?.max(0.);
             day.waiting += row.get::<_, f64>(3).map_err(message)?.max(0.) / 1000.;
-            result.hours[local.hour() as usize] += words;
+            if age == 0 {
+                result.hours[local.hour() as usize] += words;
+            }
         }
-        for (index, counts) in [(4, &mut result.apps), (5, &mut result.presets)] {
-            if let Ok(name) = row.get_ref(index).map_err(message)?.as_str() {
-                if !name.is_empty() {
-                    if let Some(count) = counts.get_mut(name) {
-                        *count += 1;
-                    } else {
-                        counts.insert(name.to_owned(), 1);
-                    }
+        for (index, counts) in [(4, &mut apps), (5, &mut presets)] {
+            let Ok(name) = row.get_ref(index).map_err(message)?.as_str() else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let times = match counts.get_mut(name) {
+                Some(times) => times,
+                None => counts.entry(name.to_owned()).or_default(),
+            };
+            for (i, (_, days)) in RANGES.iter().enumerate() {
+                if days.contains(&age) {
+                    times[i] += 1;
                 }
             }
         }
     }
+    result.apps = rankings(&apps);
+    result.presets = rankings(&presets);
     Ok(result)
 }
 
-pub async fn statistics(app: &App, since: Option<i64>) -> Result<Statistics, String> {
+pub async fn statistics(app: &App) -> Result<Statistics, String> {
     let core = app.core.clone();
-    spawn_blocking(move || totals(&reader(&core.store)?, since))
+    spawn_blocking(move || totals(&reader(&core.store)?))
         .await
         .map_err(message)?
 }

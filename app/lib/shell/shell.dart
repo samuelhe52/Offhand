@@ -53,6 +53,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   late final AppLifecycleListener _lifecycle;
   late final StreamSubscription<AppPage> _menus;
+  late final StreamSubscription<void> _timeChanges;
   late Desktop _desktop;
   ThemeMode? _mode;
   bool _inField = false;
@@ -61,6 +62,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     _menus = AppWindow.pages.listen((page) => _desktop.open(page));
+    _timeChanges = AppWindow.timeChanges.listen((_) => _desktop.timeChanged());
     unawaited(AppWindow.connect());
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_desktop.returned()),
@@ -94,6 +96,7 @@ class _ShellState extends State<Shell> {
     FocusManager.instance.removeListener(_reportField);
     _lifecycle.dispose();
     unawaited(_menus.cancel());
+    unawaited(_timeChanges.cancel());
     super.dispose();
   }
 

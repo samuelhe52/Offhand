@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:offhand/app_page.dart';
 import 'package:offhand/core.dart';
+import 'package:offhand/records/bars.dart';
 import 'package:offhand/records/statistics.dart';
 import 'package:offhand/desktop.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -30,6 +32,22 @@ Json _entry(int number, {Json more = const {}}) => {
   'hasAudio': true,
   ...more,
 };
+
+/// The same instant and date before and after the system clock changes zone.
+class _Clock extends Fake implements DateTime {
+  @override
+  final year = 2024;
+  @override
+  int month = 2;
+  @override
+  int day = 29;
+  @override
+  final timeZoneName = 'Local';
+  @override
+  Duration timeZoneOffset = const Duration(hours: -8);
+  @override
+  int get hour => 17 + timeZoneOffset.inHours;
+}
 
 /// A core with these dictations, the latest first.
 class _History extends FakeCore {
@@ -334,6 +352,240 @@ void main() {
     expect(find.text('Saved history.csv'), findsOneWidget);
     await tap(tester, find.text('Show'));
     expect(core.argsOf('reveal_file_in_folder').single, {'filePath': path});
+  });
+
+  testApp('Home follows Usage after a range change and a reload', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final days = <String, Json>{};
+    for (final (back, words) in [(0, 11), (6, 20), (29, 40), (800, 80)]) {
+      final date = DateTime(_today.year, _today.month, _today.day - back);
+      days['$date'.substring(0, 10)] = {
+        'words': words,
+        'count': 1,
+        'typed': words,
+        'talking': 1,
+        'waiting': 0,
+      };
+    }
+    core.replies['statistics'] = (_) => <String, Object?>{
+      'today': '$_today'.substring(0, 10),
+      'days': days,
+      'apps': {
+        'today': [
+          ['Mail', 1],
+        ],
+        '30d': [
+          ['Mail', 2],
+        ],
+      },
+      'hours': List.filled(24, 0)..[9] = 11,
+    };
+    await openApp(tester, core);
+    expect(find.text('31'), findsOneWidget);
+    for (final (range, words, bars) in [
+      ('Today', '11', 24),
+      ('30 days', '71', 30),
+      ('All time', '151', 0),
+    ]) {
+      await openPage(tester, AppPage.usage);
+      await tap(tester, inPanel(find.bySemanticsLabel(range)));
+      expect(inPanel(find.text(words)), findsOneWidget);
+      if (range == 'Today') expect(inPanel(find.text('100%')), findsOneWidget);
+      if (range == '30 days') {
+        expect(inPanel(find.text('67%')), findsOneWidget);
+        await tester.pumpAndSettle();
+        await shoot(tester, 'usage-shares');
+      }
+      if (bars == 0) {
+        expect(inPanel(find.text('${_today.year - 2}')), findsOneWidget);
+      }
+      await closePanel(tester);
+      expect(find.text(words), findsOneWidget);
+      if (bars > 0) {
+        final chart = tester.widget<BarChart>(find.byType(BarChart));
+        expect(chart.bars, hasLength(bars));
+        if (bars == 24) expect(chart.bars[9].value, 11);
+      }
+    }
+    expect((await loadDesktop(core)).prefs.text('usageRange'), 'all');
+    expect(find.text('Past year'), findsOneWidget);
+    days.clear();
+    await tell(tester, core, 'history-changed');
+    expect(find.text('0'), findsOneWidget);
+  });
+
+  testApp('empty Usage exposes dates through today, not tomorrow', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: {'usageRange': 'all'});
+    final desktop = await openApp(tester, core, page: AppPage.usage);
+    final today = desktop.today;
+    final format = DateFormat.yMMMEd('en');
+    Iterable<Object> labels(int add) {
+      final date = DateTime(today.year, today.month, today.day + add);
+      final label = '${format.format(date)} · 0 words';
+      return find.semantics
+          .byPredicate((node) => node.label == label)
+          .evaluate();
+    }
+
+    expect(labels(0), hasLength(1));
+    expect(labels(1), isEmpty);
+    await shoot(tester, 'usage-empty');
+  });
+
+  testApp('only lifetime totals include History ahead of the clock', (
+    tester,
+  ) async {
+    final core = FakeCore(prefs: {'usageRange': 'all'});
+    core.replies['statistics'] = (_) => <String, Object?>{
+      'today': '$_today'.substring(0, 10),
+      'future': {
+        'words': 93,
+        'count': 2,
+        'typed': 91,
+        'talking': 4,
+        'waiting': 3,
+      },
+    };
+    final desktop = await openApp(tester, core);
+    expect(find.text('93'), findsOneWidget);
+    expect(desktop.totals.peak, 0);
+    expect(desktop.totals.first, isNull);
+    await openPage(tester, AppPage.usage);
+    expect(inPanel(find.text('2 dictations')), findsOneWidget);
+    expect(inPanel(find.text('${_today.year}')), findsOneWidget);
+    await tap(tester, inPanel(find.bySemanticsLabel('30 days')));
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+  });
+
+  testApp(
+    'changing zones can move a dictation into this week without an offset change',
+    (tester) async {
+      final core = FakeCore();
+      var back = 7;
+      core.replies['statistics'] = (_) {
+        final date = DateTime.utc(_today.year, _today.month, _today.day - back);
+        return <String, Object?>{
+          'today': '$_today'.substring(0, 10),
+          'days': {
+            '$date'.substring(0, 10): {
+              'words': 45,
+              'count': 1,
+              'typed': 45,
+              'talking': 10,
+              'waiting': 1,
+            },
+          },
+        };
+      };
+      await openApp(tester, core);
+      expect(find.text('0'), findsOneWidget);
+      // The clock tick and a History edit both arrive while the native
+      // worker can still return the old zone's dates.
+      await tester.pump(const Duration(milliseconds: 900));
+      await fromWindow(tester, 'timeChanged', null);
+      await tester.pump(const Duration(milliseconds: 200));
+      core.send('history-changed', null);
+      await tester.pump(const Duration(milliseconds: 800));
+      back = 6;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text('45'), findsOneWidget);
+    },
+  );
+
+  testApp('Usage catches up after a transient failure reading a restore', (
+    tester,
+  ) async {
+    final core = filled();
+    await openApp(tester, core, page: AppPage.usage);
+    core.replies.remove('statistics');
+    core.failures['statistics'] = 'History is busy';
+    await tell(tester, core, 'history-changed', {'replaced': true});
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+    await closePanel(tester);
+    expect(find.text('0'), findsOneWidget);
+  });
+
+  testApp('Usage updates even if Recent cannot be read', (tester) async {
+    final core = filled();
+    await openApp(tester, core, page: AppPage.usage);
+    core.replies.remove('statistics');
+    core.replies['query_history'] = (_) => throw CoreError('History is busy');
+    await tell(tester, core, 'history-changed');
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+    expect(inPanel(find.text('Retry')), findsNothing);
+  });
+
+  testApp('Recent updates while Usage offers a retry', (tester) async {
+    final core = filled();
+    final desktop = await openApp(tester, core, page: AppPage.usage);
+    core.replies['query_history'] = (_) => [_entry(13)];
+    core.replies['statistics'] = (_) => throw CoreError('History is busy');
+    await tell(tester, core, 'history-changed');
+    await tester.pump(const Duration(seconds: 6));
+    expect(desktop.recent.single['id'], 'r13');
+    expect(inPanel(find.text('History is busy')), findsOneWidget);
+    core.replies.remove('statistics');
+    await tap(tester, inPanel(find.text('Retry')));
+    expect(inPanel(find.text('0 dictations')), findsOneWidget);
+    expect(find.text('History is busy'), findsNothing);
+  });
+
+  testApp(
+    'midnight refreshes resume after failed reads without polling History',
+    (tester) async {
+      final clock = _Clock();
+      final core = FakeCore();
+      core.replies['statistics'] = (_) => <String, Object?>{
+        'today': '2024-02-29',
+      };
+      final desktop = Desktop(core, now: () => clock);
+      addTearDown(desktop.dispose);
+      await desktop.load();
+      core.replies['statistics'] = (_) => throw CoreError('History is busy');
+      await tell(tester, core, 'history-changed');
+      await tester.pump(const Duration(seconds: 6));
+      clock
+        ..month = 3
+        ..day = 1;
+      await tester.pump(const Duration(seconds: 6));
+      core.replies['statistics'] = (_) => <String, Object?>{
+        'today': '2024-03-01',
+      };
+      await tester.pump(const Duration(seconds: 6));
+      expect(desktop.today, DateTime.utc(2024, 2, 29));
+      clock.day = 2;
+      core.replies['statistics'] = (_) => <String, Object?>{
+        'today': '2024-03-02',
+      };
+      await tester.pump(const Duration(seconds: 2));
+      expect(desktop.today, DateTime.utc(2024, 3, 2));
+    },
+  );
+
+  testApp('a same-day offset change moves the words to the new hour', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final clock = _Clock();
+    core.replies['statistics'] = (_) => <String, Object?>{
+      'today': '2024-02-29',
+      'hours': List.filled(24, 0)..[clock.hour] = 16,
+    };
+    final desktop = Desktop(core, now: () => clock);
+    addTearDown(desktop.dispose);
+    await desktop.load();
+    expect(desktop.totals.hours[9], 16);
+    clock.timeZoneOffset = const Duration(hours: -5);
+    await tester.pump(const Duration(seconds: 4));
+    expect(desktop.totals.hours[9], 0);
+    expect(desktop.totals.hours[12], 16);
   });
 
   test('time saved leaves out talking and waiting', () {

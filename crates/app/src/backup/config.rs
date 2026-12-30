@@ -490,6 +490,8 @@ const LEFT_OUT: &[&str] = &[
     // Both suit one screen.
     "interfaceScale",
     "sidebarCollapsed",
+    // Keep the local dashboard view when restoring settings.
+    "usageRange",
     "selectedMic",
     "serviceChecks",
 ];
