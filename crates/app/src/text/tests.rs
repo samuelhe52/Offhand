@@ -220,6 +220,35 @@ fn restore_longest_technical_word_without_merging_ordinary_speech() {
 }
 
 #[test]
+fn contractions_are_not_initials_but_acronyms_can_be_possessive() {
+    assert_eq!(
+        restore_hotwords("IT'S G P U ACCELERATED. I’M USING 'A P I'.", &[], true),
+        "it's GPU accelerated. i’m using 'API'."
+    );
+    let words = ["AI".to_owned()];
+    for vocabulary in [&[][..], words.as_slice()] {
+        assert_eq!(
+            restore_hotwords(
+                "For option A I'm in. For plan A I’ll check the G P U's clock.",
+                vocabulary,
+                false
+            ),
+            "For option A I'm in. For plan A I’ll check the GPU's clock."
+        );
+    }
+}
+
+#[test]
+fn option_labels_do_not_merge_with_the_next_clause() {
+    for input in [
+        "If you choose option A I will send the details",
+        "If you pick plan A I will send the details",
+    ] {
+        assert_eq!(restore_hotwords(input, &["AI".into()], false), input);
+    }
+}
+
+#[test]
 fn join_complete_initialisms_only_in_their_own_context() {
     assert_eq!(
         restore_hotwords(
@@ -232,6 +261,15 @@ fn join_complete_initialisms_only_in_their_own_context() {
     assert_eq!(
         restore_hotwords("使用Q\tR  Z和 A B C D E F 模块，X Y Z接口", &[], false),
         "使用QRZ和 ABCDEF 模块，XYZ接口"
+    );
+    assert_eq!(restore_hotwords("选 G P U", &[], false), "选 GPU");
+    assert_eq!(
+        restore_hotwords("需要 A G P U 加速", &[], false),
+        "需要 AGPU 加速"
+    );
+    assert_eq!(
+        restore_hotwords("从 X Y Z 中选", &[], false),
+        "从 X Y Z 中选"
     );
     for input in [
         "Meet J R R tomorrow. 中文",

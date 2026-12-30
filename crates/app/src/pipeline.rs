@@ -301,6 +301,10 @@ mod tests {
             transcript(input, &p, &words),
             "please open ai settings on my iPhone"
         );
+        assert_eq!(
+            transcript("I HAVE A I PHONE", &p, &words),
+            "i have a iPhone"
+        );
         p.extra.insert("lowercaseAllCaps".into(), false.into());
         assert_eq!(transcript("CAFÉ AT 5!", &p, &[]), "CAFÉ AT 5!");
         assert_eq!(
@@ -315,6 +319,10 @@ mod tests {
         assert_eq!(
             transcript("I NEED A G P U TO RENDER THIS", &p, &[]),
             "i need a GPU to render this"
+        );
+        assert_eq!(
+            transcript("I NEED A G P U 来加速, USE A Q R Z 来测试", &p, &[]),
+            "i need a GPU 来加速, use AQRZ 来测试"
         );
         let words = ["AGpu", "Qrz", "Pi"].map(String::from);
         assert_eq!(
@@ -371,6 +379,7 @@ mod tests {
                 "选 A B 两组",
                 "选 A B C 中的一个",
                 "从 A B C 里选一个",
+                "请在 A B C 之间任选一个",
                 "分为 A B C 三类",
                 "支持 A B C 3 类",
                 "A、P、I",

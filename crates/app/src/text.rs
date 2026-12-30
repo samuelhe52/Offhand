@@ -105,12 +105,15 @@ fn previous_word(before: &str) -> &str {
 fn enumeration(before: &str, run: &str, after: &str) -> bool {
     // A label followed by the subject of the next clause: “option A I will …”.
     (run[1..].trim_start_matches(horizontal) == "I"
-        && previous_word(before).eq_ignore_ascii_case("option"))
+        && ["option", "plan"]
+            .iter()
+            .any(|cue| previous_word(before).eq_ignore_ascii_case(cue)))
         || ["分为", "分成", "分别是", "选项"]
             .iter()
             .any(|cue| before.ends_with(cue))
         || (after.starts_with(['中', '里'])
             && (before.ends_with(['选', '从']) || before.ends_with("选择")))
+        || (before.ends_with('在') && after.starts_with("之间"))
         || after
             .strip_prefix(['两', '二', '三', '四', '五', '六', '2', '3', '4', '5', '6'])
             .is_some_and(|tail| {
@@ -132,15 +135,13 @@ fn article_context(before: &str) -> bool {
         .any(|cue| word.eq_ignore_ascii_case(cue))
 }
 
-fn append_acronym(out: &mut String, run: &str, chinese: bool) -> bool {
-    let start = out.len();
-    out.extend(run.chars().filter(char::is_ascii_uppercase).take(7));
-    let word = &out[start..];
-    if (chinese && (3..=6).contains(&word.len())) || TECHNICAL.contains(&word) {
-        return true;
-    }
-    out.truncate(start);
-    false
+fn technical(run: &str) -> Option<(usize, &'static str)> {
+    let letters = run.bytes().filter(u8::is_ascii_uppercase);
+    TECHNICAL
+        .iter()
+        .copied()
+        .find(|word| letters.clone().eq(word.bytes()))
+        .map(|word| (run.len(), word))
 }
 
 #[derive(Default)]
@@ -188,6 +189,37 @@ impl<'a> Words<'a> {
             }
         }
         found
+    }
+
+    fn recognized(
+        &self,
+        text: &str,
+        run: &str,
+        before: &str,
+        lower: bool,
+    ) -> Option<(std::ops::Range<usize>, &'a str)> {
+        if let Some((end, word)) = self.longest(text, run.len(), lower) {
+            return Some((0..end, word));
+        }
+        if run.len() < 2 {
+            return None;
+        }
+        let whole = technical(run);
+        // An article may precede a known term, even before Chinese prose.
+        // Keep a known whole run unless a spelling extends beyond it (A I PHONE).
+        if run.starts_with('A') && article_context(before) {
+            let rest = run[1..].trim_start_matches(horizontal);
+            let start = run.len() - rest.len();
+            if let Some((len, word)) = self
+                .longest(&text[start..], rest.len(), lower)
+                .or_else(|| technical(rest))
+            {
+                if whole.is_none() || len > rest.len() {
+                    return Some((start..start + len, word));
+                }
+            }
+        }
+        whole.map(|(end, word)| (0..end, word))
     }
 }
 
@@ -266,14 +298,14 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
             let literal = if run.len() > 1
                 && (enumeration(before, run, after) || (after.is_empty() && address_initial))
             {
-                Some((run.len(), run))
+                Some((0..run.len(), run))
             } else {
-                root.longest(tail, run.len(), lower)
+                root.recognized(tail, run, before, lower)
             };
-            if let Some((len, word)) = literal {
-                plain(&s[copied..i], &mut out);
+            if let Some((range, word)) = literal {
+                plain(&s[copied..i + range.start], &mut out);
                 out.push_str(word);
-                copied = i + len;
+                copied = i + range.end;
                 continue;
             }
             if run.is_empty() {
@@ -288,17 +320,15 @@ pub fn restore_hotwords(text: &str, words: &[String], lower: bool) -> String {
             plain(&s[copied..i], &mut out);
             if run.len() == 1 {
                 out.push_str(run);
-            } else if !append_acronym(&mut out, run, chinese) {
-                if chinese {
+            } else if chinese {
+                let start = out.len();
+                out.extend(run.chars().filter(char::is_ascii_uppercase).take(7));
+                if !(3..=6).contains(&(out.len() - start)) {
+                    out.truncate(start);
                     out.push_str(run);
-                } else if run.starts_with('A') && article_context(before) {
-                    // Only after the complete run failed, leave the article in
-                    // plain prose and scan the remainder as one English run.
-                    copied = i;
-                    continue;
-                } else {
-                    plain(run, &mut out);
                 }
+            } else {
+                plain(run, &mut out);
             }
             copied = i + run.len();
         }
