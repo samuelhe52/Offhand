@@ -47,7 +47,7 @@ class UsagePage extends StatelessWidget {
         Padding(
           key: const ValueKey('words'),
           padding: const EdgeInsets.only(bottom: 12),
-          child: FigureCard(child: _Words(period)),
+          child: FigureCard(child: Growing(child: _Words(period))),
         ),
         if (all.words > 0)
           FigureCard(

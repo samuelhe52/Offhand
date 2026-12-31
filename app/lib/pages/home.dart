@@ -96,26 +96,43 @@ class _Dashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final wide = box.maxWidth >= _wide;
-      Widget row(List<Widget> cards) => wide
-          ? IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: _gap,
-                children: [for (final card in cards) Expanded(child: card)],
-              ),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: _gap,
-              children: cards,
-            );
+      final status = _Status(blocked: blocked);
+      const choices = [_Microphone(), _Speech(), _Cleanup()];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: _gap,
         children: [
-          row([_Status(blocked: blocked), const _Usage()]),
-          row(const [_Microphone(), _Speech(), _Cleanup()]),
+          if (box.maxWidth < _wide) ...[
+            status,
+            const _Usage(),
+            ...choices,
+          ] else ...[
+            // Only stretch Status. Usage needs a free height to move the
+            // rest of the page on each frame as its chart changes.
+            Table(
+              columnWidths: const {1: FixedColumnWidth(_gap)},
+              children: [
+                TableRow(
+                  children: [
+                    TableCell(
+                      verticalAlignment:
+                          TableCellVerticalAlignment.intrinsicHeight,
+                      child: status,
+                    ),
+                    const SizedBox.shrink(),
+                    const _Usage(),
+                  ],
+                ),
+              ],
+            ),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: _gap,
+                children: [for (final card in choices) Expanded(child: card)],
+              ),
+            ),
+          ],
         ],
       );
     },
@@ -307,6 +324,8 @@ class _DictateButtonState extends State<_DictateButton>
       message: widget.label,
       excludeFromSemantics: true,
       child: Semantics(
+        // Keep the action separate from the status text in the same cell.
+        container: true,
         button: true,
         enabled: enabled,
         label: widget.label,
@@ -401,34 +420,36 @@ class _Usage extends StatelessWidget {
       end: Glyphs.chevronForward,
       label: l('nav.usage'),
       onTap: () => desktop.open(AppPage.usage),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: 12,
-            children: [
-              Expanded(
-                child: Figure(
-                  readableNumber(desktop, total.words),
-                  unit: t(total.words == 1 ? 'word' : 'words', '字'),
-                ),
-              ),
-              // Less than a minute says nothing.
-              if (saved >= 60)
-                Text(
-                  t(
-                    '${readableTime(desktop, saved)} saved',
-                    '节省 ${readableTime(desktop, saved)}',
+      child: Growing(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: Figure(
+                    readableNumber(desktop, total.words),
+                    unit: t(total.words == 1 ? 'word' : 'words', '字'),
                   ),
-                  style: context.listCaptionStyle,
                 ),
-            ],
-          ),
-          WordChart(period, compact: true),
-        ],
+                // Less than a minute says nothing.
+                if (saved >= 60)
+                  Text(
+                    t(
+                      '${readableTime(desktop, saved)} saved',
+                      '节省 ${readableTime(desktop, saved)}',
+                    ),
+                    style: context.listCaptionStyle,
+                  ),
+              ],
+            ),
+            WordChart(period, compact: true),
+          ],
+        ),
       ),
     );
   }
