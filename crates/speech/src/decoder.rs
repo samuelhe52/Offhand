@@ -506,6 +506,22 @@ fn strip_wrappers(text: &mut String) {
         text.drain(start..start + 2 + end + 2);
         cursor = start;
     }
+
+    // FunASR Nano can emit /sil alone or between words. Keep literal paths.
+    let mut cursor = 0;
+    while let Some(index) = text[cursor..].find("/sil") {
+        let start = cursor + index;
+        let end = start + "/sil".len();
+        let rest = &text[end..];
+        if (start == 0 || text[..start].ends_with(char::is_whitespace))
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            text.drain(start..text.len() - rest.trim_start().len());
+            cursor = start;
+        } else {
+            cursor = end;
+        }
+    }
 }
 
 fn append(output: &mut String, text: String) {
@@ -788,6 +804,26 @@ mod tests {
         assert_eq!(window(8_000, 0), 8 * HZ);
     }
 
+    #[test]
+    fn silence_markers_leave_only_spoken_words() {
+        let mut text = String::new();
+        let parts = [
+            "/sil",
+            "/sil /sil",
+            "very. /sil clever",
+            "/sil",
+            "or ingenious.",
+        ];
+        for part in parts {
+            let mut chunk = part.to_owned();
+            strip_wrappers(&mut chunk);
+            append(&mut text, chunk);
+        }
+        assert_eq!(text, "very. clever or ingenious.");
+        let mut paths = String::from("/sil/file /silver tmp/sil");
+        strip_wrappers(&mut paths);
+        assert_eq!(paths, "/sil/file /silver tmp/sil");
+    }
     #[test]
     fn join_chunks_without_leaking_tags_or_losing_literal_markup() {
         let mut text = String::new();
